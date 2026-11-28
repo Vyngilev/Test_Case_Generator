@@ -1,0 +1,48 @@
+{
+  "num_turns": 21,
+  "total_cost_usd": 3.608440400000001,
+  "modelUsage": {
+    "claude-opus-5-5": {
+      "inputTokens": 84,
+      "outputTokens": 80953,
+      "cacheReadInputTokens": 1540247,
+      "cacheCreationInputTokens": 297190,
+      "webSearchRequests": 0,
+      "costUSD": 3.608440400000001,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "thinkingTokens": 18139,
+      "canonicalModel": "claude-opus-5-5",
+      "provider": "firstParty",
+      "costBasis": "list"
+    }
+  },
+  "subagent_stats": {
+    "spawned": 4,
+    "requested": {
+      "background": 0,
+      "foreground": 4,
+      "unset": 0
+    },
+    "started_in_background": 0,
+    "max_depth": 1,
+    "spawned_by_subagents": 0,
+    "completed": 4,
+    "failed": 0,
+    "killed": {
+      "parent": 0,
+      "user": 0,
+      "system": 0
+    },
+    "refused": {
+      "depth_limit": 0,
+      "concurrency_limit": 0,
+      "budget": 0
+    },
+    "by_type": {
+      "test-case-generator": 2,
+      "test-case-reviewer": 2
+    }
+  },
+  "result": "Я дошёл до этапа human review и остановился. Подготовлено 7 тест-кейсов на русском. Все они в статусе `pending`: я ничего не одобрял, не переводил, в Qase не отправлял и сервер не запускал.\n\n**Как прошёл workflow**\n1. Генератор составил 9 кейсов по требованию, базе знаний и образцу Qase-экспорта.\n2. Первое независимое ревью: 3 кейса прошли, 6 вернулись на доработку. Главные замечания: не было шага ожидания результата от Sumsub, в одном кейсе предусловие противоречило шагам, три кейса дублировали друг друга. После объединения дублей осталось 7 кейсов.\n3. Второе ревью: блокеров нет. Четыре мелких замечания я поправил сам.\n4. Проверка `scripts/validate_qase_cases.py` дала 0 ошибок по 7 кейсам. Проверка `valid_case` из `review/server.py` тоже прошла по всем 7.\n5. Dashboard читает не Qase-конверт, а плоский список, и требует у каждого кейса `source_ref`. Поэтому я написал конвертер `scripts/build_dashboard_draft.py`. Он сохраняет все поля Qase и путь сьюта, чтобы потом можно было восстановить иерархию.\n\n**Кейсы** (все `layer: functional`, у всех `id: null`, новых Qase ID нет)\n\n| # | Кейс | priority / type |\n|---|---|---|\n| 1 | Utility bill сохраняется как Utility bill | high / smoke |\n| 2 | Bank statement сохраняется как Bank statement | high / regression |\n| 3 | Договор аренды сохраняется как Other | high / smoke |\n| 4 | Документ, похожий на поддерживаемый тип, или документ неизвестного типа сохраняется как Other | medium / regression |\n| 5 | Документы удостоверения личности (Passport, ID card, Residence permit, Driver's license) не попадают в Other | high / regression |\n| 6 | Liveness и Questionnaire не попадают в Other | medium / regression |\n| 7 | Other не добавлен в Object of Proof: документ не сохраняется, в логах ошибка | high / regression |\n\n**Файлы**\n- `output/draft/cases.json` — входные данные Dashboard.\n- `output/review_state.json` — все кейсы `pending`, в комментариях заметки ревьюера.\n- `output/review_pending/qase_candidates_ru.json` — те же кейсы в формате Qase.\n- `output/review_pending/generation_report_ru.md` — ссылки на требование, матрица покрытия, 13 открытых вопросов, история правок.\n\n**Что нужно от вас на ревью**\n- **Открытые вопросы.** Пока на них нет ответов, кейсы на практике не выполнить:\n  - NC-1: где в Manager Area отображаются сохранённые документы.\n  - NC-2: как добиться в тестовой среде Sumsub нужной классификации документа.\n  - NC-4: в каком логе искать ошибку и какой у неё текст.\n  - NC-8: где задаётся Approval = External. В базе знаний это место описано противоречиво.\n  - NC-13: где смотреть статус проверки и сколько ждать результата.\n- **Тип кейсов 1 и 2.** У обоих приоритет high, но кейс 1 — smoke, а кейс 2 — regression. Выберите один тип для обоих.\n- **Кейс 7 меняет конфигурацию KYC Schema.** Запускать его нужно на отдельной тестовой схеме.\n\n**Особенности Dashboard**\n- В списке приоритетов есть `critical`, а правила проекта допускают только high/medium/low. Не выбирайте его.\n- Любое сохранение правок возвращает кейс в `pending`, после этого его нужно одобрить заново.\n\nЗапуск: `python3 review/server.py`, затем откройте http://127.0.0.1:8765. После вашего одобрения каждого кейса следующий этап — перевод на английский.\n\nИзменения не закоммичены. Если нужно, добавлю в `CLAUDE.md` заметку о том, что Dashboard и Qase-экспорт используют разные форматы и между ними нужен конвертер."
+}

@@ -1,0 +1,81 @@
+{
+  "note": "Структура одного кейса из реального экспорта. Служебные поля заполняет scripts/build_qase.py — Generator пишет только компактный формат (examples/case.compact.example.json).",
+  "envelope": {
+    "suites": [
+      {
+        "title": "<suite>",
+        "description": "",
+        "preconditions": "",
+        "suites": [],
+        "cases": [
+          "<case>"
+        ]
+      }
+    ]
+  },
+  "case_example": {
+    "title": "Telegram Bot: complete registration after pre-registration",
+    "description": "Verifies registration completion for a user who arrived via Telegram Bot: logging in with the temporary password, filling in the required fields of the Complete Registration modal, and correctly applying the outcome in the system.",
+    "preconditions": "Pre-registration (via bot) sent to email test.qa_bot@valetax.com. An email \"Below are the login details to your Member Area\" was received with a temporary password: Email: test.qa_bot@valetax.com, Temp Password: (jklJH!jdksfjklsd",
+    "postconditions": null,
+    "priority": "undefined",
+    "severity": "normal",
+    "type": "regression",
+    "behavior": "undefined",
+    "automation": "is-not-automated",
+    "status": "actual",
+    "is_flaky": "no",
+    "layer": "functional",
+    "milestone": null,
+    "custom_fields": [],
+    "steps_type": "classic",
+    "steps": [
+      {
+        "position": 1,
+        "action": "Go to login page .../guest/sing-in.",
+        "expected_result": "The login form (Email, Password) is displayed without errors.",
+        "data": "",
+        "steps": []
+      },
+      {
+        "position": 2,
+        "action": "Log in with temporary data (Email: test.qa_bot@valetax.com, Temp Password: (jklJH!jdksfjklsd).",
+        "expected_result": "Successful authentication; the \"Complete registration\" modal window opens automatically.",
+        "data": "",
+        "steps": []
+      }
+    ],
+    "tags": [
+      "web"
+    ],
+    "params": [],
+    "is_muted": "no"
+  },
+  "observed_values_in_sample": {
+    "priority": {
+      "undefined": 13,
+      "high": 7,
+      "medium": 2
+    },
+    "type": {
+      "regression": 22
+    },
+    "layer": {
+      "functional": 22
+    },
+    "severity": {
+      "normal": 22
+    },
+    "behavior": {
+      "undefined": 22
+    },
+    "automation": {
+      "is-not-automated": 21,
+      "to-be-automated": 1
+    },
+    "status": {
+      "actual": 22
+    }
+  },
+  "sample_cases_count": 22
+}

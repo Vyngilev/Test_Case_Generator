@@ -1,0 +1,357 @@
+{
+  "suites": [
+    {
+      "title": "Manager Area",
+      "description": "",
+      "preconditions": "",
+      "suites": [
+        {
+          "title": "KYC",
+          "description": "",
+          "preconditions": "",
+          "suites": [
+            {
+              "title": "Sumsub",
+              "description": "",
+              "preconditions": "",
+              "suites": [],
+              "cases": [
+                {
+                  "title": "Sumsub KYC: Proof of Address без сопоставления с Utility bill и Bank statement сохраняется как Other",
+                  "description": "Отправить через Sumsub документ Proof of Address, не сопоставляемый ни с Utility bill, ни с Bank statement (например, договор аренды; выписка или справка — тестовые данные, не фиксированный список), при настроенном типе Other в KYC Schema. Ожидаемый результат: документ сохраняется и отображается с типом Other.",
+                  "preconditions": "В KYC Schema добавлен тип: Document type = Other, Kind = Other.\nТип Other добавлен в Object of Proof, соответствующий Proof of Address (раздел KYC Schema).\nЕсть тестовый applicant Sumsub, подключённый к этой KYC Schema.\nЕсть документ подтверждения адреса (например, договор аренды), не классифицируемый Sumsub как Utility bill или Bank statement.",
+                  "postconditions": null,
+                  "priority": "high",
+                  "severity": "normal",
+                  "type": "smoke",
+                  "behavior": "undefined",
+                  "automation": "is-not-automated",
+                  "status": "actual",
+                  "is_flaky": "no",
+                  "layer": "functional",
+                  "milestone": null,
+                  "custom_fields": [],
+                  "steps_type": "classic",
+                  "steps": [
+                    {
+                      "position": 1,
+                      "action": "Отправить документ Proof of Address через Sumsub-флоу тестового пользователя.",
+                      "expected_result": "",
+                      "data": "Договор аренды",
+                      "steps": []
+                    },
+                    {
+                      "position": 2,
+                      "action": "Дождаться передачи результата из Sumsub и открыть KYC-данные пользователя.",
+                      "expected_result": "Документ сохранён и отображается с типом Other в Object of Proof для Proof of Address.",
+                      "data": "",
+                      "steps": []
+                    }
+                  ],
+                  "tags": [
+                    "kyc",
+                    "sumsub",
+                    "proof-of-address",
+                    "other"
+                  ],
+                  "params": [],
+                  "is_muted": "no"
+                },
+                {
+                  "title": "Sumsub KYC: сопоставленный Utility bill сохраняется как Utility bill, а не Other",
+                  "description": "Отправить через Sumsub Proof of Address, сопоставляемый с Utility bill. Ожидаемый результат: документ сохраняется с типом Utility bill и не попадает в Other.",
+                  "preconditions": "В KYC Schema для Object of Proof Proof of Address настроен тип Utility bill.\nТип Other также добавлен в этот Object of Proof.\nЕсть тестовый applicant Sumsub, подключённый к этой KYC Schema.\nЕсть документ, который Sumsub классифицирует как Utility bill.",
+                  "postconditions": null,
+                  "priority": "high",
+                  "severity": "normal",
+                  "type": "regression",
+                  "behavior": "undefined",
+                  "automation": "is-not-automated",
+                  "status": "actual",
+                  "is_flaky": "no",
+                  "layer": "functional",
+                  "milestone": null,
+                  "custom_fields": [],
+                  "steps_type": "classic",
+                  "steps": [
+                    {
+                      "position": 1,
+                      "action": "Отправить документ Proof of Address через Sumsub-флоу тестового пользователя.",
+                      "expected_result": "",
+                      "data": "Документ, классифицируемый Sumsub как Utility bill",
+                      "steps": []
+                    },
+                    {
+                      "position": 2,
+                      "action": "Открыть KYC-данные пользователя после обработки результата Sumsub.",
+                      "expected_result": "Документ сохранён с типом Utility bill; тип Other не присвоен.",
+                      "data": "",
+                      "steps": []
+                    }
+                  ],
+                  "tags": [
+                    "kyc",
+                    "sumsub",
+                    "proof-of-address",
+                    "utility-bill"
+                  ],
+                  "params": [],
+                  "is_muted": "no"
+                },
+                {
+                  "title": "Sumsub KYC: сопоставленный Bank statement сохраняется как Bank statement, а не Other",
+                  "description": "Отправить через Sumsub Proof of Address, сопоставляемый с Bank statement. Ожидаемый результат: документ сохраняется с типом Bank statement и не попадает в Other.",
+                  "preconditions": "В KYC Schema для Object of Proof Proof of Address настроен тип Bank statement.\nТип Other также добавлен в этот Object of Proof.\nЕсть тестовый applicant Sumsub, подключённый к этой KYC Schema.\nЕсть документ, который Sumsub классифицирует как Bank statement.",
+                  "postconditions": null,
+                  "priority": "high",
+                  "severity": "normal",
+                  "type": "regression",
+                  "behavior": "undefined",
+                  "automation": "is-not-automated",
+                  "status": "actual",
+                  "is_flaky": "no",
+                  "layer": "functional",
+                  "milestone": null,
+                  "custom_fields": [],
+                  "steps_type": "classic",
+                  "steps": [
+                    {
+                      "position": 1,
+                      "action": "Отправить документ Proof of Address через Sumsub-флоу тестового пользователя.",
+                      "expected_result": "",
+                      "data": "Документ, классифицируемый Sumsub как Bank statement",
+                      "steps": []
+                    },
+                    {
+                      "position": 2,
+                      "action": "Открыть KYC-данные пользователя после обработки результата Sumsub.",
+                      "expected_result": "Документ сохранён с типом Bank statement; тип Other не присвоен.",
+                      "data": "",
+                      "steps": []
+                    }
+                  ],
+                  "tags": [
+                    "kyc",
+                    "sumsub",
+                    "proof-of-address",
+                    "bank-statement"
+                  ],
+                  "params": [],
+                  "is_muted": "no"
+                },
+                {
+                  "title": "Sumsub KYC: при отсутствии Other в Object of Proof неопознанный Proof of Address не сохраняется и не отображается",
+                  "description": "Отправить через Sumsub неопознанный Proof of Address, когда тип Other не добавлен в Object of Proof. Ожидаемый результат: документ не сохраняется и не отображается в KYC-данных пользователя.",
+                  "preconditions": "В KYC Schema тип Other (Document type = Other, Kind = Other) НЕ добавлен в Object of Proof для Proof of Address.\nЕсть тестовый applicant Sumsub, подключённый к этой KYC Schema.\nЕсть документ подтверждения адреса (договор аренды), не классифицируемый как Utility bill или Bank statement.",
+                  "postconditions": null,
+                  "priority": "high",
+                  "severity": "normal",
+                  "type": "regression",
+                  "behavior": "undefined",
+                  "automation": "is-not-automated",
+                  "status": "actual",
+                  "is_flaky": "no",
+                  "layer": "functional",
+                  "milestone": null,
+                  "custom_fields": [],
+                  "steps_type": "classic",
+                  "steps": [
+                    {
+                      "position": 1,
+                      "action": "Отправить документ Proof of Address через Sumsub-флоу тестового пользователя.",
+                      "expected_result": "",
+                      "data": "Договор аренды",
+                      "steps": []
+                    },
+                    {
+                      "position": 2,
+                      "action": "Открыть KYC-данные пользователя после обработки результата Sumsub.",
+                      "expected_result": "Документ в KYC-данных пользователя не отображается ни в одном типе, включая Other.",
+                      "data": "",
+                      "steps": []
+                    },
+                    {
+                      "position": 3,
+                      "action": "Проверить хранилище документов пользователя.",
+                      "expected_result": "Документ не сохранён.",
+                      "data": "",
+                      "steps": []
+                    }
+                  ],
+                  "tags": [
+                    "kyc",
+                    "sumsub",
+                    "proof-of-address",
+                    "other",
+                    "negative",
+                    "config"
+                  ],
+                  "params": [],
+                  "is_muted": "no"
+                },
+                {
+                  "title": "Sumsub KYC: ошибка в логах при отсутствии типа Other в конфигурации схемы",
+                  "description": "Отправить через Sumsub неопознанный Proof of Address при незаполненной конфигурации Other и проверить логи. Ожидаемый результат: в логах присутствует ошибка об отсутствии типа Other в конфигурации схемы.",
+                  "preconditions": "В KYC Schema тип Other НЕ добавлен в Object of Proof для Proof of Address.\nЕсть тестовый applicant Sumsub, подключённый к этой KYC Schema.\nЕсть документ подтверждения адреса, не классифицируемый как Utility bill или Bank statement.\nЕсть доступ к логам приложения, обрабатывающего результаты Sumsub.",
+                  "postconditions": null,
+                  "priority": "medium",
+                  "severity": "normal",
+                  "type": "regression",
+                  "behavior": "undefined",
+                  "automation": "is-not-automated",
+                  "status": "actual",
+                  "is_flaky": "no",
+                  "layer": "functional",
+                  "milestone": null,
+                  "custom_fields": [],
+                  "steps_type": "classic",
+                  "steps": [
+                    {
+                      "position": 1,
+                      "action": "Отправить документ Proof of Address через Sumsub-флоу тестового пользователя.",
+                      "expected_result": "",
+                      "data": "Договор аренды",
+                      "steps": []
+                    },
+                    {
+                      "position": 2,
+                      "action": "Найти в логах записи, относящиеся к обработке этого документа.",
+                      "expected_result": "В логах есть ошибка об отсутствии типа Other в конфигурации схемы.",
+                      "data": "",
+                      "steps": []
+                    }
+                  ],
+                  "tags": [
+                    "kyc",
+                    "sumsub",
+                    "proof-of-address",
+                    "other",
+                    "logs",
+                    "negative"
+                  ],
+                  "params": [],
+                  "is_muted": "no"
+                },
+                {
+                  "title": "Sumsub KYC: Identity Document не попадает в Other",
+                  "description": "Отправить через Sumsub документы, удостоверяющие личность (Passport, National ID / ID card, Residence permit, Driver's license), при настроенном типе Other. Ожидаемый результат: ни один из документов не сохранён с типом Other.",
+                  "preconditions": "В KYC Schema добавлен тип: Document type = Other, Kind = Other, и он включён в Object of Proof для Proof of Address.\nЕсть тестовый applicant Sumsub, подключённый к этой KYC Schema.\nЕсть тестовые Passport, National ID / ID card, Residence permit и Driver's license.",
+                  "postconditions": null,
+                  "priority": "high",
+                  "severity": "normal",
+                  "type": "regression",
+                  "behavior": "undefined",
+                  "automation": "is-not-automated",
+                  "status": "actual",
+                  "is_flaky": "no",
+                  "layer": "functional",
+                  "milestone": null,
+                  "custom_fields": [],
+                  "steps_type": "classic",
+                  "steps": [
+                    {
+                      "position": 1,
+                      "action": "Пройти верификацию Identity Document через Sumsub.",
+                      "expected_result": "",
+                      "data": "Passport",
+                      "steps": []
+                    },
+                    {
+                      "position": 2,
+                      "action": "Пройти верификацию Identity Document через Sumsub.",
+                      "expected_result": "",
+                      "data": "National ID / ID card",
+                      "steps": []
+                    },
+                    {
+                      "position": 3,
+                      "action": "Пройти верификацию Identity Document через Sumsub.",
+                      "expected_result": "",
+                      "data": "Residence permit",
+                      "steps": []
+                    },
+                    {
+                      "position": 4,
+                      "action": "Пройти верификацию Identity Document через Sumsub.",
+                      "expected_result": "",
+                      "data": "Driver's license",
+                      "steps": []
+                    },
+                    {
+                      "position": 5,
+                      "action": "Открыть KYC-данные пользователя после обработки результатов Sumsub.",
+                      "expected_result": "Ни один из документов не сохранён с типом Other.",
+                      "data": "",
+                      "steps": []
+                    }
+                  ],
+                  "tags": [
+                    "kyc",
+                    "sumsub",
+                    "identity-document",
+                    "other",
+                    "negative"
+                  ],
+                  "params": [],
+                  "is_muted": "no"
+                },
+                {
+                  "title": "Sumsub KYC: Liveness и Questionnaire не попадают в Other",
+                  "description": "Пройти через Sumsub Liveness и Questionnaire при настроенном типе Other. Ожидаемый результат: результаты Liveness и Questionnaire не сохраняются как документы типа Other.",
+                  "preconditions": "В KYC Schema добавлен тип: Document type = Other, Kind = Other, и он включён в Object of Proof для Proof of Address.\nЕсть тестовый applicant Sumsub, подключённый к этой KYC Schema.\nВ уровне верификации Sumsub включены шаги Liveness и Questionnaire.",
+                  "postconditions": null,
+                  "priority": "medium",
+                  "severity": "normal",
+                  "type": "regression",
+                  "behavior": "undefined",
+                  "automation": "is-not-automated",
+                  "status": "actual",
+                  "is_flaky": "no",
+                  "layer": "functional",
+                  "milestone": null,
+                  "custom_fields": [],
+                  "steps_type": "classic",
+                  "steps": [
+                    {
+                      "position": 1,
+                      "action": "Пройти шаг Liveness в Sumsub.",
+                      "expected_result": "",
+                      "data": "",
+                      "steps": []
+                    },
+                    {
+                      "position": 2,
+                      "action": "Заполнить и отправить Questionnaire в Sumsub.",
+                      "expected_result": "",
+                      "data": "",
+                      "steps": []
+                    },
+                    {
+                      "position": 3,
+                      "action": "Открыть KYC-данные пользователя после обработки результатов Sumsub.",
+                      "expected_result": "В Other нет записей, созданных из Liveness или Questionnaire.",
+                      "data": "",
+                      "steps": []
+                    }
+                  ],
+                  "tags": [
+                    "kyc",
+                    "sumsub",
+                    "liveness",
+                    "questionnaire",
+                    "other",
+                    "negative"
+                  ],
+                  "params": [],
+                  "is_muted": "no"
+                }
+              ]
+            }
+          ],
+          "cases": []
+        }
+      ],
+      "cases": []
+    }
+  ]
+}

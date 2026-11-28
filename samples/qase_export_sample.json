@@ -1,0 +1,1396 @@
+{
+  "suites": [
+    {
+      "id": 841,
+      "title": "Referral Tools",
+      "description": "",
+      "preconditions": "",
+      "suites": [
+        {
+          "id": 842,
+          "title": "Telegram Bot",
+          "description": "",
+          "preconditions": "",
+          "suites": [],
+          "cases": [
+            {
+              "id": 582,
+              "title": "Telegram Bot: connect bot using empty, invalid and valid token",
+              "description": "Verifies the full flow of connecting a Telegram Bot via BotFather - token validation in all states (empty/invalid/valid), saving the bot, and reflecting the created bot in both Member Area and Manager Area.",
+              "preconditions": "Telegram Bot = Allow; Multiple Telegram Bots = Forbid; Limit on additional Telegram Bots = empty/0. Telegram Bot section is available in Member Area -> Profile -> Partnership -> Summary -> Referrals -> Telegram Bot. User has no configured Telegram Bot.",
+              "postconditions": "- The Telegram bot has been successfully connected and is displayed in the Partnership -> Summary section.\n- The user can copy or deactivate the Telegram bot.\n- After refreshing the page, the data is saved.",
+              "priority": "undefined",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Open Member Area -> Profile -> Partnership -> Summary -> Referrals -> Telegram Bot.",
+                  "expected_result": "Telegram Bot section is displayed. Create Telegram Bot button is visible.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Click Create Telegram Bot.",
+                  "expected_result": "Create Telegram Bot pop-up opens. Instruction, BotFather button/link, Bot Token field, Check button are displayed. Save button is disabled.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Go to https://t.me/BotFather.",
+                  "expected_result": "The official Telegram Bot for token creation is now live.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "Leave Bot Token field empty and click Check.",
+                  "expected_result": "Error is shown: `The field is required`. Save button remains disabled.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 5,
+                  "action": "Enter invalid token and click Check.",
+                  "expected_result": "Error is shown: `Token is invalid`. Save button remains disabled.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 6,
+                  "action": "Enter valid Bot Token and click Check.",
+                  "expected_result": "Message is shown: `Token is valid`. Telegram Bot link is displayed. Save button becomes enabled.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 7,
+                  "action": "Click Save.",
+                  "expected_result": "Message is shown: `Token has been saved.` Pop-up closes. Create Telegram Bot button is replaced with Telegram Bot settings button.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 8,
+                  "action": "Open Telegram Bot settings.",
+                  "expected_result": "Bot link is displayed with copy option. Deactivate Telegram Bot option is available.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 9,
+                  "action": "Refresh page.",
+                  "expected_result": "Telegram Bot data is still displayed. Settings button remains visible.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 10,
+                  "action": "Check Manager Area -> Partnership -> Telegram Bots.",
+                  "expected_result": "Created bot is displayed for the current partner.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "title": "Telegram Bot: hide Telegram Bot section when forbidden",
+              "description": "Verifies that when Telegram Bot is forbidden, the corresponding section is fully unavailable to the user.",
+              "preconditions": "Telegram Bot = Forbid (at Node or User level).",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Open Partnership -> Summary -> Referral Tools.",
+                  "expected_result": "The Telegram Bot block is not displayed at all.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 1822,
+              "title": "Telegram Bot: hide Create button when Multiple Telegram Bots is forbidden",
+              "description": "Verifies that when multiple bots are forbidden, the Create button is hidden once the user already has an active bot.",
+              "preconditions": "Telegram Bot = Allow; Multiple Telegram Bots = Forbid; Limit on additional Telegram Bots = empty; user already has 1 active Telegram Bot.",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Open Member Area -> Profile -> Partnership -> Summary -> Referrals -> Telegram Bot.",
+                  "expected_result": "Telegram Bot section is displayed.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Check available actions.",
+                  "expected_result": "Create Telegram Bot button is hidden. Telegram Bot settings button is displayed.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 1823,
+              "title": "Telegram Bot: allow bot creation within configured limit",
+              "description": "Verifies that the user can create bots up to the total allowed count, calculated as Limit + 1.",
+              "preconditions": "Telegram Bot = Allow; Multiple Telegram Bots = Allow; Limit on additional Telegram Bots = 2; Total allowed Telegram Bots = 3; Formula: Limit on additional Telegram Bots + 1.",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Open Telegram Bot section.",
+                  "expected_result": "Create Telegram Bot button is visible.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Create first Telegram Bot with valid token.",
+                  "expected_result": "Bot is saved. Bot link is displayed. Create Telegram Bot button is still visible because limit is not reached.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Create second Telegram Bot with another valid token.",
+                  "expected_result": "Bot is saved. Two active bots are displayed / available in settings. Create Telegram Bot button is still visible.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "Create third Telegram Bot with another valid token.",
+                  "expected_result": "Bot is saved. Three active bots exist.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 5,
+                  "action": "Check Create Telegram Bot button.",
+                  "expected_result": "Create Telegram Bot button is hidden because allowed number of bots is reached.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 1824,
+              "title": "Telegram Bot: hide Create button when bot limit equals total allowed count",
+              "description": "Verifies the boundary case where Limit on additional Telegram Bots = 0, meaning the user is allowed exactly one bot.",
+              "preconditions": "Telegram Bot = Allow; Multiple Telegram Bots = Allow; Limit on additional Telegram Bots = 0; Total allowed Telegram Bots = 1; user has no active bots.",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Open Telegram Bot section with no bots.",
+                  "expected_result": "Create Telegram Bot button is visible.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Create 1 Telegram Bot.",
+                  "expected_result": "Bot is saved successfully.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Check Telegram Bot section.",
+                  "expected_result": "Create Telegram Bot button is hidden, because total allowed bots = 1.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 1825,
+              "title": "Telegram Bot: reject bot creation with already used token",
+              "description": "Verifies that the system cannot be bypassed by reusing a token already bound to another bot.",
+              "preconditions": "Telegram Bot = Allow; the partner already has an active bot created with token A.",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Click Create Telegram Bot.",
+                  "expected_result": "Create Telegram Bot pop-up opens.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Enter already used token A and click Check / Save.",
+                  "expected_result": "Bot is not saved. Error is shown: `You have already created bot with this token`.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Check list of bots.",
+                  "expected_result": "Duplicate bot is not added. Existing bot remains unchanged.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "title": "Telegram Bot: manage multiple active bots independently",
+              "description": "Verifies that when several bots exist, managing one (viewing settings, deactivating) does not affect the others.",
+              "preconditions": "Multiple Telegram Bots = Allow, Limit = 2; user already has 2 active bots.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Open settings for the first bot in the list.",
+                  "expected_result": "Only the selected bot's data is displayed (link, Deactivate option).",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Deactivate the first bot.",
+                  "expected_result": "Bot is deactivated, message \"Telegram Bot has been deactivated\" is shown.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Check the state of the second bot.",
+                  "expected_result": "The second bot remains active and available with no changes.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 592,
+              "title": "Telegram Bot: deactivate active bot",
+              "description": "Verifies that an active bot is deactivated correctly through the confirmation dialog, that deactivation is irreversible, and that the bot's status is updated in Manager Area.",
+              "preconditions": "User has 1 or more active Telegram Bots.",
+              "postconditions": null,
+              "priority": "undefined",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Open Telegram Bot settings for selected bot.",
+                  "expected_result": "Bot link and Deactivate option are displayed.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Click Deactivate.",
+                  "expected_result": "Confirmation dialog opens. Title: `Deactivate`. Text: `Are you sure you want to deactivate the Telegram Bot?`. Buttons: `Deactivate` / `Cancel`.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Click Cancel.",
+                  "expected_result": "Dialog closes with no changes.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "Click Deactivate again and confirm.",
+                  "expected_result": "Message is shown: `Telegram Bot has been deactivated`.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 5,
+                  "action": "If user has no other active bots.",
+                  "expected_result": "Telegram Bot settings button is replaced with Create Telegram Bot button.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 6,
+                  "action": "If user has other active bots.",
+                  "expected_result": "Other active bots remain available. Only selected bot is deactivated.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 7,
+                  "action": "If bot limit was reached before deactivation.",
+                  "expected_result": "Create Telegram Bot button becomes visible again after deactivation.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 8,
+                  "action": "Check for a reactivation option on the deactivated bot.",
+                  "expected_result": "No reactivation option is present (the action is irreversible).",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 9,
+                  "action": "Check the bot's status in Manager Area -> Partnership -> Telegram Bots.",
+                  "expected_result": "The bot's status has changed to disabled.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 711,
+              "title": "Telegram Bot: send registration email notifications",
+              "description": "Verifies all emails related to pre-registration and registration completion via Telegram Bot: \"Complete your registration at Valetax\" (immediately after pre-registration), \"Demo Account Creation\" (after successful pre-registration), \"User Registration Complete\" (after registration completes, to the new user), and \"New client registered below you\" (to the inviting user).",
+              "preconditions": null,
+              "postconditions": null,
+              "priority": "undefined",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Open the registration form by invitation. Enter NEW_CLIENT_EMAIL. Enter the correct captcha. Click Register.",
+                  "expected_result": "Receives a message \"Complete your registration at Valetax\" with a temporary password.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Check the inbox after successful pre-registration.",
+                  "expected_result": "Receives a \"Demo Account Creation\" email.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Enter the login and temporary password. Fill out the Complete Registration form. Click Save.",
+                  "expected_result": "The new user receives \"User Registration Complete\"; the inviting partner receives \"New client registered below you\".",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 590,
+              "title": "Telegram Bot: complete pre-registration via bot",
+              "description": "Verifies the user pre-registration flow via a Telegram Bot conversation, including email validation and handling of a re-entered, already-registered email address.",
+              "preconditions": "The VALETAX-582 bot is active. The user is not registered in the system.",
+              "postconditions": "The email was delivered successfully. The Telegram bot is working correctly.",
+              "priority": "undefined",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "to-be-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Follow the link https://t.me/dhfvjbkn567_bot, click Start.",
+                  "expected_result": "A welcome message appears in Telegram: \"Welcome to the Valetax pre-registration bot! Please enter your email to begin the registration process.\"",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Enter an invalid email (test.qa_bot@valetax; test.qa_botvaletax.com).",
+                  "expected_result": "The bot responds: \"The email you entered is invalid. Please try again.\"",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Enter a valid new email (test.qa_bot@valetax.com).",
+                  "expected_result": "The bot responds: \"Email accepted! You will receive an email shortly with further instructions to complete your registration.\" An email with a temporary password and a link to complete registration is sent to the specified address.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "Enter the already registered email (test.qa_bot@valetax.com).",
+                  "expected_result": "The bot responds: \"This email is already registered. Please check your inbox for further instructions.\"",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 5,
+                  "action": "Follow the link in the email and complete Complete Registration.",
+                  "expected_result": "The user is created in the system; the record appears in the TelegramRegistrationHistory table.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 591,
+              "title": "Telegram Bot: complete registration after pre-registration",
+              "description": "Verifies registration completion for a user who arrived via Telegram Bot: logging in with the temporary password, filling in the required fields of the Complete Registration modal, and correctly applying the outcome in the system.",
+              "preconditions": "Pre-registration (via bot) sent to email test.qa_bot@valetax.com. An email \"Below are the login details to your Member Area\" was received with a temporary password: Email: test.qa_bot@valetax.com, Temp Password: (jklJH!jdksfjklsd",
+              "postconditions": null,
+              "priority": "undefined",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Go to login page .../guest/sing-in.",
+                  "expected_result": "The login form (Email, Password) is displayed without errors.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Log in with temporary data (Email: test.qa_bot@valetax.com, Temp Password: (jklJH!jdksfjklsd).",
+                  "expected_result": "Successful authentication; the \"Complete registration\" modal window opens automatically.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Leave the Country, Password, Repeat Password fields unchecked.",
+                  "expected_result": "Fields are highlighted in color, error message \"The field is required\".",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "Select country of residence (Poland).",
+                  "expected_result": "The field is filled.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 5,
+                  "action": "Set a permanent password according to the rules (ValetaxTest1).",
+                  "expected_result": "Password rules are met; validity indicators are displayed; no errors.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 6,
+                  "action": "Test password without numbers / without uppercase / numbers only (valetax; 123456789; ValetaxTest1).",
+                  "expected_result": "The corresponding tips are highlighted.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 7,
+                  "action": "Enter the password and an identical value in Repeat Password (ValetaxTest1).",
+                  "expected_result": "Password rules are met; validity indicators are displayed; no errors.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 8,
+                  "action": "Accept the terms and conditions by checking the consent box.",
+                  "expected_result": "The checkbox is active.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 9,
+                  "action": "Click Save.",
+                  "expected_result": "The modal window closes; the user remains in the Member Area without being asked to complete registration again.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 10,
+                  "action": "Log out and log in again with the permanent password (ValetaxTest1).",
+                  "expected_result": "Login successful; modal does not reappear.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 11,
+                  "action": "Verify that the new user is visible in the Inviter network.",
+                  "expected_result": "The user is visible in the inviter's network.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 12,
+                  "action": "Verify the business effects of completed registration.",
+                  "expected_result": "Pre-registrated = False; Registration Method = Telegram Bot; a Demo Account is created; Profile Verification starts; the user's status in the Registration Methods report changes from Pending to Completed.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            }
+          ]
+        },
+        {
+          "id": 843,
+          "title": "Invitation Block & Modal",
+          "description": "",
+          "preconditions": "",
+          "suites": [],
+          "cases": [
+            {
+              "title": "Invitation Block: configure widget language and background",
+              "description": "Verifies the Invitation Block widget setup wizard in Member Area - selecting language and background, generating the script, and the installation instructions.",
+              "preconditions": "Registration Block (Invitation Block) = Allow.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Open Invitation Block setup, step 1 - select language and background (Default / No Background / Dark / Green).",
+                  "expected_result": "Selection options are displayed and the choice is saved.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Proceed to step 2 - review the generated iframe script.",
+                  "expected_result": "The script matches the selected language and background.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Return to step 1 and change the language or background.",
+                  "expected_result": "The script on step 2 and the preview update automatically to reflect the new values.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "Proceed to step 3 - review the installation instructions.",
+                  "expected_result": "The instructions are displayed correctly.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 705,
+              "title": "Invitation Block: render registration form across languages and backgrounds",
+              "description": "Verifies that the embedded Invitation Block registration form displays correctly for all supported language and background combinations, both via a direct link and inside an <iframe>.",
+              "preconditions": "An Invitation Block link/script has been generated.",
+              "postconditions": null,
+              "priority": "undefined",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Open the embedded form via a direct link with parameters lang=en and background=green.",
+                  "expected_result": "The registration page (embed form) opens. The UI is in English. The background matches the background=green parameter.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Open the form via <iframe> embedding on a third-party site with the same parameters.",
+                  "expected_result": "The form is displayed inside an iframe. The language and background are applied according to the settings.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Open embed for background=default, language=English (en).",
+                  "expected_result": "The form displays in English with the default background.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "Open embed for background=No Background, language=Thai (th).",
+                  "expected_result": "The form displays in Thai with No Background.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 5,
+                  "action": "Open embed for background=Dark, language=Indonesian (id).",
+                  "expected_result": "The form displays in Indonesian with the dark background.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 6,
+                  "action": "Open embed for background=Dark, language=Arabic (ar).",
+                  "expected_result": "The form displays in Arabic with the dark background.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 706,
+              "title": "Invitation Block: validate email and captcha on registration form",
+              "description": "Verifies that the registration form in the Invitation Block displays correctly, validates email and captcha, sends data to api.public.user.preRegister, and correctly handles successful registration and errors.",
+              "preconditions": "Invitation Block form is open (embed or direct URL): https://dev.valetax.com/embed/register/block/...?lang=en&background=*",
+              "postconditions": null,
+              "priority": "undefined",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Open the page with the Invitation Block.",
+                  "expected_result": "Displayed elements: Valetax Logo; Header: Register with your email; Email field with placeholder \"Enter email\"; Captcha image; Captcha field with placeholder \"Number\"; text \"After registration, we will send you an email with further actions.\"; Register button.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Leave the fields blank and click Register.",
+                  "expected_result": "The Register button is not active.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Enter an invalid email address (e.g. test@), enter the correct captcha, click Register.",
+                  "expected_result": "An email validation error appears. The preRegister request is not sent.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "Enter NEW_EMAIL, enter the incorrect captcha, click Register.",
+                  "expected_result": "An \"Invalid Captcha\" error is displayed. The email address remains valid. The user can re-enter the captcha. The form is not blocked.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 5,
+                  "action": "Enter NEW_EMAIL, enter the correct captcha, click Register, open DevTools -> Network -> api.public.user.preRegister.",
+                  "expected_result": "The request has been sent. Request Payload contains: email = NEW_EMAIL, oneTimePinCode, oneTimeRecordId, oneTimeRecordSecret, partnerToken, language = en (if specified via URL). The following text is displayed to the user: \"Email is registered. Please check your email for future instructions\".",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 6,
+                  "action": "Enter EXISTING_EMAIL, enter the correct captcha, click Register.",
+                  "expected_result": "The error \"This account already exists\" is displayed. The user can change their email address and try again.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 707,
+              "title": "Invitation Block: complete registration after pre-registration",
+              "description": "Verifies registration completion for a user who arrived via Invitation Block: logging in with the temporary password, filling in the required fields of the Complete Registration modal, and correctly applying the outcome in the system.",
+              "preconditions": "Pre-registration was completed via the Invitation Block form (email submitted through api.public.user.preRegister to test.ib_new@valetax.com). An email with a temporary password was received: Email: test.ib_new@valetax.com, Temp Password: temporary password from the email.",
+              "postconditions": null,
+              "priority": "undefined",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Go to login page .../guest/sing-in.",
+                  "expected_result": "The login form (Email, Password) is displayed without errors.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Log in with temporary data.",
+                  "expected_result": "Successful authentication; the \"Complete registration\" modal window opens automatically.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Leave the Country, Password, Repeat Password fields unchecked.",
+                  "expected_result": "Fields are highlighted in color, error message \"The field is required\".",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "Select country of residence (Poland).",
+                  "expected_result": "The field is filled.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 5,
+                  "action": "Set a permanent password according to the rules (ValetaxTest1).",
+                  "expected_result": "Password rules are met; validity indicators are displayed; no errors.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 6,
+                  "action": "Test password without numbers / without uppercase / numbers only.",
+                  "expected_result": "The corresponding tips are highlighted.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 7,
+                  "action": "Enter the password and an identical value in Repeat Password.",
+                  "expected_result": "Password rules are met; validity indicators are displayed; no errors.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 8,
+                  "action": "Accept the terms and conditions by checking the consent box.",
+                  "expected_result": "The checkbox is active.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 9,
+                  "action": "Click Save.",
+                  "expected_result": "The modal window closes; the user remains in the Member Area without being asked to complete registration again.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 10,
+                  "action": "Log out and log in again with the permanent password.",
+                  "expected_result": "Login successful; modal does not reappear.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 11,
+                  "action": "Verify that the new user is visible in the Inviter network.",
+                  "expected_result": "The user is visible in the inviter's network.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 12,
+                  "action": "Verify the business effects of completed registration.",
+                  "expected_result": "Pre-registrated = False; Registration Method = Invitation Block; a Demo Account is created; Profile Verification starts; the status in the Registration Methods report changes from Pending to Completed.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "title": "Invitation Block: hide widget when Registration Block is forbidden",
+              "description": "Verifies that when Registration Block is forbidden, the widget setup and any previously issued links/scripts become unavailable for registration.",
+              "preconditions": "Registration Block = Forbid.",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Open Partnership -> Summary -> Referral Tools.",
+                  "expected_result": "The Invitation Block setup section is unavailable/hidden.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Attempt to open a previously generated Invitation Block link/iframe.",
+                  "expected_result": "The registration form no longer accepts submissions.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 708,
+              "title": "Invitation Modal: configure widget and load registration script",
+              "description": "Verifies that the Invitation Modal generates an embed script with the required data attributes, loads correctly on an external site (both statically and dynamically), opens the modal registration window, and applies the selected language (data-form-language).",
+              "preconditions": "Access is available in Member Area -> Partnership -> Summary -> Referrals. The Invitation Modal -> Get script section is available. A test page is prepared for inserting a <script>.",
+              "postconditions": null,
+              "priority": "undefined",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "In Member Area, go to Partnership -> Summary -> Referrals. Copy the generated <script> for a selected language (e.g. Indonesian).",
+                  "expected_result": "The script contains the correct src, data-form-language, and a unique data-form-script token.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Insert the copied <script> into a test page and open it.",
+                  "expected_result": "The <script> appears in the DOM <head>. register.js loads in Network (200). No console errors. The modal UI is in Indonesian.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Open DevTools -> Console on the same test page and dynamically insert the script via document.createElement/appendChild with the same attributes.",
+                  "expected_result": "The modal connects the same way as with static insertion.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "Repeat the script insertion with an invalid/expired data-form-script token.",
+                  "expected_result": "The modal window does not open, or an error is shown; a corresponding failure is recorded in the console.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 709,
+              "title": "Invitation Modal: validate email and captcha on registration form",
+              "description": "Verifies that the registration form in the Invitation Modal displays correctly, validates email and captcha, sends data to api.public.user.preRegister, and correctly handles successful registration and errors.",
+              "preconditions": "Invitation Modal form is open.",
+              "postconditions": null,
+              "priority": "undefined",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Open the page with the Invitation Modal.",
+                  "expected_result": "Displayed elements: Valetax Logo; Header: Register with your email; Email field with placeholder \"Enter email\"; Captcha image; Captcha field with placeholder \"Number\"; text \"After registration, we will send you an email with further actions.\"; Register button.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Leave the fields blank and click Register.",
+                  "expected_result": "The Register button is not active.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Enter an invalid email address (e.g. test@), enter the correct captcha, click Register.",
+                  "expected_result": "An email validation error appears. The preRegister request is not sent.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "Enter NEW_EMAIL, enter the incorrect captcha, click Register.",
+                  "expected_result": "An \"Invalid Captcha\" error is displayed. The email address remains valid. The user can re-enter the captcha. The form is not blocked.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 5,
+                  "action": "Enter NEW_EMAIL, enter the correct captcha, click Register, open DevTools -> Network -> api.public.user.preRegister.",
+                  "expected_result": "The request has been sent. Request Payload contains: email = NEW_EMAIL, oneTimePinCode, oneTimeRecordId, oneTimeRecordSecret, partnerToken, language = en (if specified via URL). The following text is displayed to the user: \"Email is registered. Please check your email for future instructions\".",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 6,
+                  "action": "Enter EXISTING_EMAIL, enter the correct captcha, click Register.",
+                  "expected_result": "The error \"This account already exists\" is displayed. The user can change their email address and try again.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 710,
+              "title": "Invitation Modal: complete registration after pre-registration",
+              "description": "Verifies registration completion for a user who arrived via Invitation Modal: logging in with the temporary password, filling in the required fields of the Complete Registration modal, and correctly applying the outcome in the system.",
+              "preconditions": "Pre-registration was completed via the Invitation Modal form (email submitted through api.public.user.preRegister to test.im_new@valetax.com). An email with a temporary password was received: Email: test.im_new@valetax.com, Temp Password: temporary password from the email.",
+              "postconditions": null,
+              "priority": "undefined",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Go to login page .../guest/sing-in.",
+                  "expected_result": "The login form (Email, Password) is displayed without errors.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Log in with temporary data.",
+                  "expected_result": "Successful authentication; the \"Complete registration\" modal window opens automatically.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Leave the Country, Password, Repeat Password fields unchecked.",
+                  "expected_result": "Fields are highlighted in color, error message \"The field is required\".",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "Select country of residence (Poland).",
+                  "expected_result": "The field is filled.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 5,
+                  "action": "Set a permanent password according to the rules (ValetaxTest1).",
+                  "expected_result": "Password rules are met; validity indicators are displayed; no errors.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 6,
+                  "action": "Test password without numbers / without uppercase / numbers only.",
+                  "expected_result": "The corresponding tips are highlighted.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 7,
+                  "action": "Enter the password and an identical value in Repeat Password.",
+                  "expected_result": "Password rules are met; validity indicators are displayed; no errors.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 8,
+                  "action": "Accept the terms and conditions by checking the consent box.",
+                  "expected_result": "The checkbox is active.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 9,
+                  "action": "Click Save.",
+                  "expected_result": "The modal window closes; the user remains in the Member Area without being asked to complete registration again.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 10,
+                  "action": "Log out and log in again with the permanent password.",
+                  "expected_result": "Login successful; modal does not reappear.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 11,
+                  "action": "Verify that the new user is visible in the Inviter network.",
+                  "expected_result": "The user is visible in the inviter's network.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 12,
+                  "action": "Verify the business effects of completed registration.",
+                  "expected_result": "Pre-registrated = False; Registration Method = Invitation Modal; a Demo Account is created; Profile Verification starts; the status in the Registration Methods report changes from Pending to Completed.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "title": "Invitation Modal: hide widget when Registration Modal is forbidden",
+              "description": "Verifies that when Registration Modal is forbidden, the widget setup and any previously issued script become unavailable for registration.",
+              "preconditions": "Registration Modal = Forbid.",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Open Partnership -> Summary -> Referral Tools.",
+                  "expected_result": "The Invitation Modal setup section is unavailable/hidden.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Check a previously inserted <script> for Invitation Modal on a third-party site.",
+                  "expected_result": "The script no longer opens the registration modal.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 712,
+              "title": "Invitation Block & Modal: send registration email notifications",
+              "description": "Verifies all emails related to pre-registration and registration completion via Invitation Block or Invitation Modal: \"Complete your registration at Valetax\" (immediately after pre-registration), \"Demo Account Creation\" (after successful pre-registration), \"User Registration Complete\" (after registration completes, to the new user), and \"New client registered below you\" (to the inviting user).",
+              "preconditions": null,
+              "postconditions": null,
+              "priority": "undefined",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Open the registration form by invitation (Invitation Block or Modal). Enter NEW_CLIENT_EMAIL. Enter the correct captcha. Click Register.",
+                  "expected_result": "Receives a message \"Complete your registration at Valetax\" with a temporary password.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Check the inbox after successful pre-registration.",
+                  "expected_result": "Receives a \"Demo Account Creation\" email.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Enter the login and temporary password. Fill out the Complete Registration form. Click Save.",
+                  "expected_result": "The new user receives \"User Registration Complete\"; the inviting partner receives \"New client registered below you\".",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "web"
+              ],
+              "params": [],
+              "is_muted": "no"
+            }
+          ]
+        }
+      ],
+      "cases": [
+        {
+          "id": 704,
+          "title": "Partner Referral Tools: apply User setting priority over Node setting",
+          "description": "Verifies that the Partner Referral Tools setting at User level takes precedence over the Node-level setting, and that when User = Not Specified, the Node-level setting is applied.",
+          "preconditions": null,
+          "postconditions": null,
+          "priority": "undefined",
+          "severity": "normal",
+          "type": "regression",
+          "behavior": "undefined",
+          "automation": "is-not-automated",
+          "status": "actual",
+          "is_flaky": "no",
+          "layer": "functional",
+          "milestone": null,
+          "custom_fields": [],
+          "steps_type": "classic",
+          "steps": [
+            {
+              "position": 1,
+              "action": "Set at User level (User -> Settings -> Partner Referral Tools): Telegram Bot = Allowed, Registration Modal = Allowed, Registration Block = Allowed, while Node = Forbidden. Open Summary.",
+              "expected_result": "The \"Telegram Bot\", \"Invitation Block\", and \"Invitation Modal\" blocks are displayed (User overrides Node).",
+              "data": "",
+              "steps": []
+            },
+            {
+              "position": 2,
+              "action": "Set all three User-level values to Not Specified; set all three Node-level values (matching the user's country) to Forbidden. Open Summary.",
+              "expected_result": "The Node values remain Forbidden when reopened; the Summary page does not display the blocks.",
+              "data": "",
+              "steps": []
+            },
+            {
+              "position": 3,
+              "action": "Confirm Node = Forbidden for all three settings and User = Not Specified. Open Summary.",
+              "expected_result": "Node = Forbidden is applied; none of the blocks (\"Telegram Bot\", \"Invitation Block\", \"Invitation Modal\") are displayed.",
+              "data": "",
+              "steps": []
+            },
+            {
+              "position": 4,
+              "action": "Confirm Node = Allowed for all three settings and User = Not Specified. Open Summary.",
+              "expected_result": "Node = Allowed is applied; all blocks are displayed.",
+              "data": "",
+              "steps": []
+            }
+          ],
+          "tags": [
+            "web"
+          ],
+          "params": [],
+          "is_muted": "no"
+        }
+      ]
+    }
+  ]
+}

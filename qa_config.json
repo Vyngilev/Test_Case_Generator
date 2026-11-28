@@ -1,0 +1,141 @@
+{
+  "_comment": "Единый источник метаданных и лимитов. Читают только Python-скрипты; агентам этот файл читать не нужно.",
+  "language_before_approval": "ru",
+  "enums": {
+    "priority": [
+      "high",
+      "medium",
+      "low"
+    ],
+    "type": [
+      "smoke",
+      "regression",
+      "other"
+    ],
+    "layer_confirmed": [
+      "functional",
+      "e2e"
+    ],
+    "layer_unconfirmed": [
+      "api_integration",
+      "api",
+      "contract"
+    ],
+    "layer_forbidden": [
+      "unit"
+    ]
+  },
+  "_comment_qase_guidelines": "Источник: Azure Wiki /QA/QA Process Guidelines/Qase Documentation (Sales Project), сверено 2026-10-22. Unit — слой DEV, агент его не генерирует. priority_by_type задан только для smoke; regression/other ждут решения лида (Critical Path/Extended).",
+  "priority_by_type": {
+    "smoke": "high"
+  },
+  "title_rules": {
+    "max_length": 80,
+    "feature_prefix_regex": "^[^:]{2,60}: \\S",
+    "implementation_patterns": [
+      "css",
+      "xpath",
+      "data-testid",
+      "компонент",
+      "component",
+      "модальн",
+      "modal",
+      "клик",
+      "click",
+      "нажат",
+      "в бд",
+      "database",
+      "sql"
+    ]
+  },
+  "qase_defaults": {
+    "postconditions": null,
+    "severity": "normal",
+    "behavior": "undefined",
+    "automation": "is-not-automated",
+    "status": "actual",
+    "is_flaky": "no",
+    "layer": "functional",
+    "milestone": null,
+    "custom_fields": [],
+    "steps_type": "classic",
+    "params": [],
+    "is_muted": "no"
+  },
+  "qase_case_field_order": [
+    "title",
+    "description",
+    "preconditions",
+    "postconditions",
+    "priority",
+    "severity",
+    "type",
+    "behavior",
+    "automation",
+    "status",
+    "is_flaky",
+    "layer",
+    "milestone",
+    "custom_fields",
+    "steps_type",
+    "steps",
+    "tags",
+    "params",
+    "is_muted"
+  ],
+  "limits": {
+    "max_cases_per_generator_call": 15,
+    "max_fix_rounds": 1,
+    "description_sentences_min": 2,
+    "description_sentences_max": 5,
+    "duplicate_title_ratio": 0.9,
+    "duplicate_steps_ratio": 0.85
+  },
+  "description_expected_marker": "Ожидаемый результат",
+  "vague_phrases": [
+    "корректно",
+    "правильно",
+    "как ожидается",
+    "должным образом",
+    "нормально",
+    "успешно работает",
+    "и т.д.",
+    "и т. д.",
+    "etc",
+    "works correctly",
+    "properly",
+    "as expected",
+    "works fine"
+  ],
+  "vague_precondition_phrases": [
+    "известен",
+    "известно",
+    "доступен",
+    "is known",
+    "is available",
+    "подготовлен при необходимости"
+  ],
+  "paths": {
+    "work": "work",
+    "compact": "work/cases_compact.json",
+    "ac": "work/ac.json",
+    "req_numbered": "work/req_numbered.md",
+    "skeleton": "work/qase_skeleton.json",
+    "lint": "work/lint.md",
+    "review": "work/review.md",
+    "trace": "work/trace.json",
+    "qase_candidates": "output/review_pending/qase_candidates.json",
+    "dashboard_draft": "output/draft/cases.json",
+    "dashboard_approved": "output/approved/approved_cases.json",
+    "qase_approved_ru": "output/approved/qase_approved_ru.json",
+    "translate_in": "work/translate_in.json",
+    "translate_out": "work/translate_out.json",
+    "qase_import_en": "output/approved/qase_import_en.json",
+    "sources": "work/source_registry.json"
+  },
+  "source_links": {
+    "_comment": "Обязательный анализ ссылок User Story: scripts/source_links.py. max_depth=1 — ссылки истории + один уровень вложенности.",
+    "max_depth": 1,
+    "registry_name": "source_registry.json"
+  }
+}

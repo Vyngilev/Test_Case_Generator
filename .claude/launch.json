@@ -1,0 +1,31 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "qa-review-dashboard",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "QA_REVIEW_NO_BROWSER=1",
+        "QA_REVIEW_PORT=8766",
+        "python3",
+        "review/server.py"
+      ],
+      "port": 8766,
+      "autoPort": false,
+      "url": "http://127.0.0.1:8766"
+    },
+    {
+      "name": "qa-review-dashboard-alt",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "QA_REVIEW_NO_BROWSER=1",
+        "QA_REVIEW_PORT=8767",
+        "python3",
+        "review/server.py"
+      ],
+      "port": 8767,
+      "autoPort": false,
+      "url": "http://127.0.0.1:8767"
+    }
+  ]
+}

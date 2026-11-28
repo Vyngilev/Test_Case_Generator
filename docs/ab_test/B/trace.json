@@ -1,0 +1,87 @@
+{
+  "SUMSUB-POA-001": {
+    "title": "Sumsub KYC: Proof of Address без сопоставления с Utility bill и Bank statement сохраняется как Other",
+    "ac": [
+      "AC-01",
+      "AC-04",
+      "AC-05",
+      "AC-12",
+      "AC-06"
+    ],
+    "source_ref": "AC-01: L034-L034; AC-04: L073-L073; AC-05: L056-L056; AC-12: L057-L057; AC-06: L060-L060",
+    "open_questions": [
+      "В каком разделе Manager Area проверять сохранённый документ — требование не указывает.",
+      "Как гарантированно получить от Sumsub документ, не сопоставленный с Utility bill/Bank statement, — критерии сопоставления не описаны."
+    ]
+  },
+  "SUMSUB-POA-003": {
+    "title": "Sumsub KYC: сопоставленный Utility bill сохраняется как Utility bill, а не Other",
+    "ac": [
+      "AC-02"
+    ],
+    "source_ref": "AC-02: L012-L012",
+    "open_questions": [
+      "В каком разделе Manager Area проверять сохранённый документ — требование не указывает."
+    ]
+  },
+  "SUMSUB-POA-004": {
+    "title": "Sumsub KYC: сопоставленный Bank statement сохраняется как Bank statement, а не Other",
+    "ac": [
+      "AC-03"
+    ],
+    "source_ref": "AC-03: L016-L016",
+    "open_questions": [
+      "В каком разделе Manager Area проверять сохранённый документ — требование не указывает."
+    ]
+  },
+  "SUMSUB-POA-005": {
+    "title": "Sumsub KYC: при отсутствии Other в Object of Proof неопознанный Proof of Address не сохраняется и не отображается",
+    "ac": [
+      "AC-06",
+      "AC-07",
+      "AC-08"
+    ],
+    "source_ref": "AC-06: L060-L060; AC-07: L064-L064; AC-08: L065-L065",
+    "open_questions": [
+      "В каком разделе Manager Area проверять отсутствие документа — требование не указывает."
+    ]
+  },
+  "SUMSUB-POA-006": {
+    "title": "Sumsub KYC: ошибка в логах при отсутствии типа Other в конфигурации схемы",
+    "ac": [
+      "AC-09"
+    ],
+    "source_ref": "AC-09: L066-L066",
+    "open_questions": [
+      "Точный текст, уровень и место записи лога не указаны в требовании.",
+      "Где и кто имеет доступ к логам в тестовой среде — не указано."
+    ]
+  },
+  "SUMSUB-POA-007": {
+    "title": "Sumsub KYC: Identity Document не попадает в Other",
+    "ac": [
+      "AC-10",
+      "AC-13",
+      "AC-14",
+      "AC-15",
+      "AC-11"
+    ],
+    "source_ref": "AC-10: L042-L047; AC-13: L043-L043; AC-14: L044-L044; AC-15: L045-L045; AC-11: L049-L049",
+    "open_questions": [
+      "В каком разделе Manager Area проверять сохранённые документы — не указано.",
+      "Какие именно типы Identity Document соответствуют Passport, National ID, Residence permit, Driver's license — требование лишь говорит об «отдельных типах и отдельном маппинге»; проверка конкретного типа не включена.",
+      "Ожидаемый результат при отсутствии типа Identity Document в схеме не описан."
+    ]
+  },
+  "SUMSUB-POA-008": {
+    "title": "Sumsub KYC: Liveness и Questionnaire не попадают в Other",
+    "ac": [
+      "AC-10"
+    ],
+    "source_ref": "AC-10: L042-L047",
+    "open_questions": [
+      "Как Liveness и Questionnaire отображаются в системе — требование не указывает.",
+      "В каком разделе Manager Area проверять результат — не указано."
+    ]
+  }
+}

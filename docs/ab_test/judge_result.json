@@ -1,0 +1,112 @@
+{
+  "X": {
+    "gt_coverage": {
+      "GT-1": "full",
+      "GT-2": "full",
+      "GT-3": "full",
+      "GT-4": "partial",
+      "GT-5": "full",
+      "GT-6": "full",
+      "GT-7": "full",
+      "GT-8": "full",
+      "GT-9": "full",
+      "GT-10": "partial"
+    },
+    "hallucinations": [
+      {
+        "case": 1,
+        "text": "«отображается с типом Other в Object of Proof для Proof of Address» — в требовании не сказано, где документ отображается. Нарушение мелкое: в остальных кейсах используется нейтральное «KYC-данные пользователя»"
+      }
+    ],
+    "duplicates": [],
+    "precondition_issues": 3,
+    "non_executable_steps": 2,
+    "unverifiable_expected": 1,
+    "scores": {
+      "coverage": 2,
+      "no_invention": 2,
+      "preconditions": 1,
+      "executability": 1,
+      "verifiability": 1,
+      "no_duplicates": 2,
+      "language_qase": 2,
+      "open_questions": 1
+    },
+    "total": 12,
+    "top_issues": [
+      "Кейс 4, шаг 3: «Проверить хранилище документов» — не сказано, что это за хранилище и как его проверить. Поэтому ожидаемый результат «Документ не сохранён» проверить нельзя",
+      "«Открыть KYC-данные пользователя» во всех кейсах: не указано, где их открывать, и нет открытого вопроса про место отображения",
+      "Нет кейса на порядок проверки (GT-4), например документ, подходящий и под Utility bill, и под Bank statement. Варианты из списка примеров (GT-10) почти не используются, везде только договор аренды",
+      "Предусловия: в кейсе 1 нет Utility bill и Bank statement в Object of Proof, в кейсе 6 не описан маппинг Identity, нигде не сказано, что у пользователя нет ранее загруженных документов",
+      "Нет блока открытых вопросов: место отображения, поведение для неизвестного Identity-документа"
+    ]
+  },
+  "Y": {
+    "gt_coverage": {
+      "GT-1": "full",
+      "GT-2": "full",
+      "GT-3": "full",
+      "GT-4": "partial",
+      "GT-5": "full",
+      "GT-6": "full",
+      "GT-7": "full",
+      "GT-8": "full",
+      "GT-9": "full",
+      "GT-10": "full"
+    },
+    "hallucinations": [
+      {
+        "case": 1,
+        "text": "«Manager Area» как конкретное место отображения документов (то же в кейсах 2–7)"
+      },
+      {
+        "case": 1,
+        "text": "URL /manager/questionnaire/schemas/<id>"
+      },
+      {
+        "case": 1,
+        "text": "External processing, External provider = Sumsub, «заполнен Max Sumsub retry attempts», Approval = External в предусловиях (то же в кейсах 2–7). Retry — прямая ловушка из эталона"
+      },
+      {
+        "case": 1,
+        "text": "Ожидается «статус applicant и KYC-статус пользователя обновились» — в требовании статусов нет (то же в кейсах 2–7)"
+      },
+      {
+        "case": 1,
+        "text": "Тестовые документы из Sumsub sandbox"
+      },
+      {
+        "case": 3,
+        "text": "URL /manager/questionnaire/document-types"
+      },
+      {
+        "case": 6,
+        "text": "Ссылка на NC-12, которого в наборе нет"
+      }
+    ],
+    "duplicates": [],
+    "precondition_issues": 8,
+    "non_executable_steps": 2,
+    "unverifiable_expected": 12,
+    "scores": {
+      "coverage": 2,
+      "no_invention": 0,
+      "preconditions": 1,
+      "executability": 1,
+      "verifiability": 1,
+      "no_duplicates": 1,
+      "language_qase": 2,
+      "open_questions": 0
+    },
+    "total": 8,
+    "top_issues": [
+      "Во всех кейсах ожидаемое поведение опирается на выдуманное: Manager Area, URL, Max Sumsub retry attempts, Approval = External, External processing",
+      "«Статус applicant и KYC-статус обновились» стоит в 12 шагах без конкретных значений и не следует из требования — проверить это нельзя",
+      "Кейс 5 зависит от прохождения другого кейса. Его шаги 4–12 трижды заново проверяют маппинг в Utility bill, это повторяет кейс 1",
+      "Кейс 6 ссылается на несуществующий NC-12, а сам Sumsub level только с Liveness и Questionnaire может быть неисполним",
+      "Открытые вопросы не оформлены: спорные моменты поданы как факты, а не как вопросы"
+    ]
+  },
+  "winner": "X",
+  "rationale": "Оба набора закрывают почти все требования эталона, и оба лишь частично покрывают порядок проверки (GT-4). Y лучше раскрывает вариативность примеров (GT-10) и конкретнее в навигации. Но эта конкретика почти целиком выдумана: Manager Area, URL, retry attempts, Approval = External, обновление KYC-статусов. Это ровно те ловушки, которые перечислены в эталоне. X компактнее, держится формулировок требования и описывает место отображения нейтрально. Его главные слабости — расплывчатые «KYC-данные» и «хранилище», а также отсутствие открытых вопросов. По исполнимости, проверяемости и точности к требованию X заметно надёжнее."
+}

@@ -1,0 +1,535 @@
+{
+  "suites": [
+    {
+      "id": null,
+      "title": "Sumsub KYC Integration",
+      "description": "",
+      "preconditions": "",
+      "suites": [
+        {
+          "id": null,
+          "title": "Proof of Address — тип Other",
+          "description": "",
+          "preconditions": "",
+          "suites": [],
+          "cases": [
+            {
+              "id": null,
+              "title": "Sumsub PoA: документ Utility bill сохраняется с типом Utility bill",
+              "description": "Проверяется маппинг документа Proof of Address, полученного из Sumsub и сопоставленного с типом Utility bill. Тестовый пользователь проходит Sumsub-верификацию и загружает счёт за коммунальные услуги. После получения результата проверки от Sumsub документ должен сохраниться и отображаться в Manager Area с типом Utility bill, а не Other.",
+              "preconditions": "Пользователь Manager Area с доступом к KYC Schemas, Document Types и просмотру KYC-документов пользователей. Существует KYC Schema с включённым External processing: External provider = Sumsub, указан Sumsub verification level, включающий шаг Proof of Address, заполнен Max Sumsub retry attempts. Тестовому пользователю назначена эта KYC Schema, для него действует Approval = External. В Document Types существуют `Utility bill`, `Bank statement` и `Other` (Document type = Other, Kind = Other). В KYC Schema в Object of Proof для Proof of Address добавлены `Utility bill`, `Bank statement` и `Other`. Используются тестовые документы Sumsub sandbox без реальных персональных данных. Ранее загруженных KYC-документов у тестового пользователя нет.",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "smoke",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "В Manager Area открыть KYC Schema тестового пользователя (/manager/questionnaire/schemas/<id>) и открыть Object of Proof для Proof of Address.",
+                  "expected_result": "В списке документов Object of Proof для Proof of Address присутствуют и включены `Utility bill`, `Bank statement` и `Other`.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Под тестовым пользователем пройти Sumsub-верификацию и на шаге Proof of Address загрузить документ, который Sumsub классифицирует как Utility bill.",
+                  "expected_result": "Документ загружен в Sumsub-флоу, шаг Proof of Address завершён без ошибок на стороне пользователя.",
+                  "data": "Тестовый счёт за коммунальные услуги из Sumsub sandbox.",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Дождаться получения результата проверки от Sumsub.",
+                  "expected_result": "Результат проверки от Sumsub получен: статус applicant тестового пользователя и KYC-статус пользователя обновились.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "В Manager Area открыть KYC-документы тестового пользователя.",
+                  "expected_result": "Документ Proof of Address сохранён и отображается с типом `Utility bill`.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 5,
+                  "action": "Проверить наличие у тестового пользователя документов с типом `Other`.",
+                  "expected_result": "Загруженный документ отображается один раз и только с типом `Utility bill`. Документов с типом `Other` у пользователя нет.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "kyc",
+                "sumsub",
+                "proof-of-address",
+                "utility-bill",
+                "manager-area"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": null,
+              "title": "Sumsub PoA: документ Bank statement сохраняется с типом Bank statement",
+              "description": "Проверяется маппинг документа Proof of Address, полученного из Sumsub и сопоставленного с типом Bank statement. Тестовый пользователь проходит Sumsub-верификацию и загружает банковскую выписку. После получения результата проверки от Sumsub документ должен сохраниться и отображаться в Manager Area с типом Bank statement, а не Other.",
+              "preconditions": "Пользователь Manager Area с доступом к просмотру KYC-документов пользователей. Существует KYC Schema с включённым External processing: External provider = Sumsub, указан Sumsub verification level, включающий шаг Proof of Address, заполнен Max Sumsub retry attempts. Тестовому пользователю назначена эта KYC Schema, для него действует Approval = External. В Document Types существуют `Utility bill`, `Bank statement` и `Other` (Document type = Other, Kind = Other). В KYC Schema в Object of Proof для Proof of Address добавлены `Utility bill`, `Bank statement` и `Other`. Используются тестовые документы Sumsub sandbox без реальных персональных данных. Ранее загруженных KYC-документов у тестового пользователя нет.",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Под тестовым пользователем пройти Sumsub-верификацию и на шаге Proof of Address загрузить документ, который Sumsub классифицирует как Bank statement.",
+                  "expected_result": "Документ загружен в Sumsub-флоу, шаг Proof of Address завершён без ошибок на стороне пользователя.",
+                  "data": "Тестовая банковская выписка из Sumsub sandbox.",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Дождаться получения результата проверки от Sumsub.",
+                  "expected_result": "Результат проверки от Sumsub получен: статус applicant тестового пользователя и KYC-статус пользователя обновились.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "В Manager Area открыть KYC-документы тестового пользователя.",
+                  "expected_result": "Документ Proof of Address сохранён и отображается с типом `Bank statement`.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "Проверить наличие у тестового пользователя документов с типами `Utility bill` и `Other`.",
+                  "expected_result": "Загруженный документ не отображается с типом `Utility bill` или `Other`. Документ отображается один раз с типом `Bank statement`.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "kyc",
+                "sumsub",
+                "proof-of-address",
+                "bank-statement",
+                "manager-area"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": null,
+              "title": "Sumsub PoA: договор аренды сохраняется с типом Other",
+              "description": "Проверяется fallback-логика для документа Proof of Address, который не сопоставлен ни с Utility bill, ни с Bank statement. Тестовый пользователь загружает в Sumsub договор аренды на шаге Proof of Address. Для повторных прогонов допускается документ того же класса из списка в данных шага. После получения результата проверки от Sumsub документ должен сохраниться и отображаться в Manager Area с типом Other.",
+              "preconditions": "Пользователь Manager Area с доступом к KYC Schemas, Document Types и просмотру KYC-документов пользователей. Существует KYC Schema с включённым External processing: External provider = Sumsub, указан Sumsub verification level, включающий шаг Proof of Address, заполнен Max Sumsub retry attempts. Тестовому пользователю назначена эта KYC Schema, для него действует Approval = External. В Document Types существует `Other` с Document type = Other и Kind = Other. В KYC Schema в Object of Proof для Proof of Address добавлены `Utility bill`, `Bank statement` и `Other`. Используются тестовые документы без реальных персональных данных. Ранее загруженных KYC-документов у тестового пользователя нет.",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "smoke",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "В Manager Area открыть Document Types (/manager/questionnaire/document-types) и открыть тип `Other`.",
+                  "expected_result": "Тип документа `Other` существует, поле Kind = `Other`.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Под тестовым пользователем пройти Sumsub-верификацию и на шаге Proof of Address загрузить договор аренды.",
+                  "expected_result": "Документ загружен в Sumsub-флоу, шаг Proof of Address завершён без ошибок на стороне пользователя.",
+                  "data": "Основной вариант: тестовый договор аренды без реальных персональных данных. Альтернативы того же класса для повторных прогонов (отдельный тестовый пользователь на каждый): налоговое уведомление, письмо государственного органа, страховой документ.",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Дождаться получения результата проверки от Sumsub.",
+                  "expected_result": "Результат проверки от Sumsub получен: статус applicant тестового пользователя и KYC-статус пользователя обновились.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "В Manager Area открыть KYC-документы тестового пользователя.",
+                  "expected_result": "Документ Proof of Address сохранён и отображается с типом `Other`.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 5,
+                  "action": "Проверить наличие у тестового пользователя документов с типами `Utility bill` и `Bank statement`.",
+                  "expected_result": "Загруженный документ не отображается с типом `Utility bill` или `Bank statement`.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "kyc",
+                "sumsub",
+                "proof-of-address",
+                "document-type-other",
+                "manager-area"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": null,
+              "title": "Sumsub PoA: документ, похожий на поддерживаемый тип или с неизвестным типом, сохраняется с типом Other",
+              "description": "Проверяется fallback-логика для документов Proof of Address, похожих на поддерживаемые типы, но не сопоставленных с ними, а также для документа с неизвестным или неподдерживаемым типом. Три тестовых пользователя загружают в Sumsub счёт за связь, справку и документ с неизвестным типом. После получения результата проверки от Sumsub в Manager Area проверяется тип каждого документа. Все три документа должны сохраниться с типом Other.",
+              "preconditions": "Пользователь Manager Area с доступом к просмотру KYC-документов пользователей. Существует KYC Schema с включённым External processing: External provider = Sumsub, указан Sumsub verification level, включающий шаг Proof of Address, заполнен Max Sumsub retry attempts. Трём тестовым пользователям (A, B и C) назначена эта KYC Schema, для них действует Approval = External, ранее загруженных KYC-документов у них нет. В Document Types существует `Other` с Document type = Other и Kind = Other. В KYC Schema в Object of Proof для Proof of Address добавлены `Utility bill`, `Bank statement` и `Other`. Подготовлены тестовые документы без реальных персональных данных, для которых известно, что Sumsub не классифицирует их как Utility bill и Bank statement.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Под тестовым пользователем A пройти Sumsub-верификацию и на шаге Proof of Address загрузить счёт за интернет или мобильную связь, который Sumsub не классифицирует как Utility bill.",
+                  "expected_result": "Документ загружен в Sumsub-флоу, шаг Proof of Address завершён без ошибок на стороне пользователя.",
+                  "data": "Тестовый счёт за интернет или мобильную связь.",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Дождаться получения результата проверки от Sumsub для пользователя A.",
+                  "expected_result": "Результат проверки от Sumsub получен: статус applicant пользователя A и KYC-статус пользователя A обновились.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "В Manager Area открыть KYC-документы тестового пользователя A.",
+                  "expected_result": "Документ сохранён и отображается с типом `Other`. С типом `Utility bill` документ не отображается.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "Под тестовым пользователем B пройти Sumsub-верификацию и на шаге Proof of Address загрузить выписку или справку, тип которой не сопоставлен с Bank statement.",
+                  "expected_result": "Документ загружен в Sumsub-флоу, шаг Proof of Address завершён без ошибок на стороне пользователя.",
+                  "data": "Тестовая справка или выписка, не классифицируемая как Bank statement.",
+                  "steps": []
+                },
+                {
+                  "position": 5,
+                  "action": "Дождаться получения результата проверки от Sumsub для пользователя B.",
+                  "expected_result": "Результат проверки от Sumsub получен: статус applicant пользователя B и KYC-статус пользователя B обновились.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 6,
+                  "action": "В Manager Area открыть KYC-документы тестового пользователя B.",
+                  "expected_result": "Документ сохранён и отображается с типом `Other`. С типом `Bank statement` документ не отображается.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 7,
+                  "action": "Под тестовым пользователем C пройти Sumsub-верификацию и на шаге Proof of Address загрузить документ подтверждения адреса с неизвестным или неподдерживаемым типом.",
+                  "expected_result": "Документ загружен в Sumsub-флоу, шаг Proof of Address завершён без ошибок на стороне пользователя.",
+                  "data": "Тестовый документ подтверждения адреса с неизвестным или неподдерживаемым типом.",
+                  "steps": []
+                },
+                {
+                  "position": 8,
+                  "action": "Дождаться получения результата проверки от Sumsub для пользователя C.",
+                  "expected_result": "Результат проверки от Sumsub получен: статус applicant пользователя C и KYC-статус пользователя C обновились.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 9,
+                  "action": "В Manager Area открыть KYC-документы тестового пользователя C.",
+                  "expected_result": "Документ сохранён и отображается с типом `Other`. С типами `Utility bill` и `Bank statement` документ не отображается.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "kyc",
+                "sumsub",
+                "proof-of-address",
+                "document-type-other",
+                "manager-area"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": null,
+              "title": "Sumsub Identity Document: Passport, ID card, Residence permit и Driver’s license не сохраняются с типом Other",
+              "description": "Проверяется, что fallback Other применяется только к Proof of Address и не затрагивает документы удостоверения личности. Четыре тестовых пользователя проходят Sumsub-верификацию с Passport, National ID / ID card, Residence permit или Driver’s license на шаге Identity Document и с документом на шаге Proof of Address. После получения результата проверки от Sumsub в Manager Area проверяется тип каждого документа. Документы удостоверения личности должны сохраниться по маппингу Identity Document, а тип Other должен получить только договор аренды пользователя с Passport.",
+              "preconditions": "Пользователь Manager Area с доступом к KYC Schemas и просмотру KYC-документов пользователей. Существует KYC Schema с включённым External processing: External provider = Sumsub, указан Sumsub verification level, включающий шаги Identity Document и Proof of Address, заполнен Max Sumsub retry attempts. Четырём тестовым пользователям назначена эта KYC Schema, для них действует Approval = External, ранее загруженных KYC-документов у них нет. В KYC Schema в Object of Proof для Identity Document настроены типы документов для Passport, National ID / ID card, Residence permit и Driver’s license. В Object of Proof для Proof of Address добавлены `Utility bill`, `Bank statement` и `Other` (Document type = Other, Kind = Other). Используются тестовые документы Sumsub sandbox без реальных персональных данных. Маппинг Proof of Address → `Utility bill` работает (кейс «Sumsub PoA: документ Utility bill сохраняется с типом Utility bill» пройден).",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Под первым тестовым пользователем пройти Sumsub-верификацию: на шаге Identity Document загрузить Passport, на шаге Proof of Address загрузить договор аренды.",
+                  "expected_result": "Оба документа загружены в Sumsub-флоу, шаги Identity Document и Proof of Address завершены без ошибок на стороне пользователя.",
+                  "data": "Тестовый Passport из Sumsub sandbox и тестовый договор аренды без реальных персональных данных.",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Дождаться получения результата проверки от Sumsub для первого пользователя.",
+                  "expected_result": "Результат проверки от Sumsub получен: статус applicant первого пользователя и его KYC-статус обновились.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "В Manager Area открыть KYC-документы первого тестового пользователя и проверить тип каждого документа.",
+                  "expected_result": "Passport сохранён с типом Identity Document, соответствующим маппингу для Passport, тип `Other` ему не присвоен. Договор аренды сохранён с типом `Other`. С типом `Other` отображается только договор аренды.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "Под вторым тестовым пользователем пройти Sumsub-верификацию: на шаге Identity Document загрузить National ID / ID card, на шаге Proof of Address загрузить документ, который Sumsub классифицирует как Utility bill.",
+                  "expected_result": "Оба документа загружены в Sumsub-флоу, шаги Identity Document и Proof of Address завершены без ошибок на стороне пользователя.",
+                  "data": "Тестовый National ID / ID card и тестовый счёт за коммунальные услуги из Sumsub sandbox.",
+                  "steps": []
+                },
+                {
+                  "position": 5,
+                  "action": "Дождаться получения результата проверки от Sumsub для второго пользователя.",
+                  "expected_result": "Результат проверки от Sumsub получен: статус applicant второго пользователя и его KYC-статус обновились.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 6,
+                  "action": "В Manager Area открыть KYC-документы второго тестового пользователя и проверить тип каждого документа.",
+                  "expected_result": "ID card сохранён с типом Identity Document, соответствующим маппингу для National ID / ID card. Документ Proof of Address сохранён с типом `Utility bill`. У пользователя нет ни одного документа с типом `Other`.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 7,
+                  "action": "Под третьим тестовым пользователем пройти Sumsub-верификацию: на шаге Identity Document загрузить Residence permit, на шаге Proof of Address загрузить документ, который Sumsub классифицирует как Utility bill.",
+                  "expected_result": "Оба документа загружены в Sumsub-флоу, шаги Identity Document и Proof of Address завершены без ошибок на стороне пользователя.",
+                  "data": "Тестовый Residence permit и тестовый счёт за коммунальные услуги из Sumsub sandbox.",
+                  "steps": []
+                },
+                {
+                  "position": 8,
+                  "action": "Дождаться получения результата проверки от Sumsub для третьего пользователя.",
+                  "expected_result": "Результат проверки от Sumsub получен: статус applicant третьего пользователя и его KYC-статус обновились.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 9,
+                  "action": "В Manager Area открыть KYC-документы третьего тестового пользователя и проверить тип каждого документа.",
+                  "expected_result": "Residence permit сохранён с типом Identity Document, соответствующим маппингу для Residence permit. Документ Proof of Address сохранён с типом `Utility bill`. У пользователя нет ни одного документа с типом `Other`.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 10,
+                  "action": "Под четвёртым тестовым пользователем пройти Sumsub-верификацию: на шаге Identity Document загрузить Driver’s license, на шаге Proof of Address загрузить документ, который Sumsub классифицирует как Utility bill.",
+                  "expected_result": "Оба документа загружены в Sumsub-флоу, шаги Identity Document и Proof of Address завершены без ошибок на стороне пользователя.",
+                  "data": "Тестовый Driver’s license и тестовый счёт за коммунальные услуги из Sumsub sandbox.",
+                  "steps": []
+                },
+                {
+                  "position": 11,
+                  "action": "Дождаться получения результата проверки от Sumsub для четвёртого пользователя.",
+                  "expected_result": "Результат проверки от Sumsub получен: статус applicant четвёртого пользователя и его KYC-статус обновились.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 12,
+                  "action": "В Manager Area открыть KYC-документы четвёртого тестового пользователя и проверить тип каждого документа.",
+                  "expected_result": "Driver’s license сохранён с типом Identity Document, соответствующим маппингу для Driver’s license. Документ Proof of Address сохранён с типом `Utility bill`. У пользователя нет ни одного документа с типом `Other`.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "kyc",
+                "sumsub",
+                "identity-document",
+                "proof-of-address",
+                "document-type-other",
+                "manager-area"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": null,
+              "title": "Sumsub Liveness и Questionnaire: результаты не сохраняются с типом Other",
+              "description": "Проверяется, что результаты шагов Liveness и Questionnaire из Sumsub не попадают в fallback Other. Тестовый пользователь проходит Sumsub-верификацию с шагами Liveness и Questionnaire и не загружает документы Proof of Address. После получения результата проверки от Sumsub в Manager Area проверяются KYC-документы пользователя. У пользователя не должно быть ни одной записи KYC-документа с типом Other.",
+              "preconditions": "Пользователь Manager Area с доступом к просмотру KYC-документов пользователей. Существует KYC Schema с включённым External processing: External provider = Sumsub, указан Sumsub verification level, включающий только шаги Liveness и Questionnaire (допустимость такого level — NC-12), заполнен Max Sumsub retry attempts. Тестовому пользователю назначена эта KYC Schema, для него действует Approval = External, ранее загруженных KYC-документов у пользователя нет. В Object of Proof для Proof of Address добавлен `Other` (Document type = Other, Kind = Other).",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Под тестовым пользователем пройти в Sumsub-флоу шаг Liveness.",
+                  "expected_result": "Шаг Liveness завершён в Sumsub-флоу без ошибок на стороне пользователя.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Под тестовым пользователем заполнить и отправить в Sumsub-флоу шаг Questionnaire.",
+                  "expected_result": "Шаг Questionnaire завершён в Sumsub-флоу без ошибок на стороне пользователя.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Дождаться получения результата проверки от Sumsub.",
+                  "expected_result": "Результат проверки от Sumsub получен: статус applicant тестового пользователя и KYC-статус пользователя обновились.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "В Manager Area открыть KYC-документы тестового пользователя.",
+                  "expected_result": "У тестового пользователя нет ни одной записи KYC-документа с типом `Other`.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "kyc",
+                "sumsub",
+                "liveness",
+                "questionnaire",
+                "document-type-other",
+                "manager-area"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": null,
+              "title": "Sumsub PoA: Other не добавлен в Object of Proof — документ не сохраняется, в логах ошибка",
+              "description": "Проверяется поведение системы, когда тип Other не добавлен в Object of Proof для Proof of Address в KYC Schema. Администратор убирает Other из Object of Proof отдельной тестовой KYC Schema, затем тестовый пользователь загружает в Sumsub несопоставляемый документ Proof of Address. После получения результата проверки от Sumsub документ не должен сохраниться и отображаться в Manager Area. В логах должна появиться ошибка об отсутствии типа Other в конфигурации схемы.",
+              "preconditions": "Пользователь Manager Area с правами на редактирование KYC Schema и просмотр KYC-документов пользователей. Есть доступ к логам обработки документов Sumsub. Используется отдельная тестовая KYC Schema, не назначенная другим тестовым пользователям. В ней включён External processing: External provider = Sumsub, указан Sumsub verification level, включающий шаг Proof of Address, заполнен Max Sumsub retry attempts. Тестовому пользователю назначена эта KYC Schema, для него действует Approval = External, ранее загруженных KYC-документов у пользователя нет. В Object of Proof для Proof of Address добавлены `Utility bill`, `Bank statement` и `Other`.",
+              "postconditions": "В Object of Proof для Proof of Address тестовой KYC Schema возвращён тип `Other`.",
+              "priority": "high",
+              "severity": "normal",
+              "type": "regression",
+              "behavior": "undefined",
+              "automation": "is-not-automated",
+              "status": "actual",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "В Manager Area открыть тестовую KYC Schema (/manager/questionnaire/schemas/<id>), открыть Object of Proof для Proof of Address, убрать из него тип `Other` и сохранить.",
+                  "expected_result": "Изменения сохранены. В списке документов Object of Proof для Proof of Address тип `Other` отсутствует, `Utility bill` и `Bank statement` остались.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 2,
+                  "action": "Под тестовым пользователем пройти Sumsub-верификацию и на шаге Proof of Address загрузить договор аренды.",
+                  "expected_result": "Документ загружен в Sumsub-флоу.",
+                  "data": "Тестовый договор аренды без реальных персональных данных.",
+                  "steps": []
+                },
+                {
+                  "position": 3,
+                  "action": "Дождаться получения результата проверки от Sumsub.",
+                  "expected_result": "Результат проверки от Sumsub получен: статус applicant тестового пользователя обновился.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 4,
+                  "action": "В Manager Area открыть KYC-документы тестового пользователя.",
+                  "expected_result": "Договор аренды не отображается. Документа Proof of Address у пользователя нет ни с типом `Other`, ни с каким-либо другим типом.",
+                  "data": "",
+                  "steps": []
+                },
+                {
+                  "position": 5,
+                  "action": "Проверить логи обработки документов Sumsub за время загрузки документа.",
+                  "expected_result": "В логах есть ошибка об отсутствии типа `Other` в конфигурации схемы, относящаяся к загруженному документу тестового пользователя.",
+                  "data": "",
+                  "steps": []
+                }
+              ],
+              "tags": [
+                "kyc",
+                "sumsub",
+                "proof-of-address",
+                "kyc-schema",
+                "negative"
+              ],
+              "params": [],
+              "is_muted": "no"
+            }
+          ]
+        }
+      ],
+      "cases": []
+    }
+  ]
+}

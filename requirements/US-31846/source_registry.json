@@ -1,0 +1,555 @@
+{
+  "story": "US-31846",
+  "task_dir": "requirements/US-31846",
+  "max_depth": 1,
+  "sources": [
+    {
+      "id": "S01",
+      "ref": "azure_work_item:39794",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/US-31846/US-31846_azure_addendum.md",
+          "line": 21,
+          "section": "3. Связанные work items",
+          "field": "related"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/US-31846/sources/S01_wi39794.md",
+      "note": "Closed bug; подтверждает условие показа попапа (US AC5/AC6)",
+      "blocks": null
+    },
+    {
+      "id": "S02",
+      "ref": "azure_work_item:39798",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/US-31846/US-31846_azure_addendum.md",
+          "line": 22,
+          "section": "3. Связанные work items",
+          "field": "related"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/US-31846/sources/S02_wi39798.md",
+      "note": "Closed bug; External flow после смены страны, запрет смены в In Review",
+      "blocks": null
+    },
+    {
+      "id": "S03",
+      "ref": "azure_work_item:39799",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/US-31846/US-31846_azure_addendum.md",
+          "line": 23,
+          "section": "3. Связанные work items",
+          "field": "related"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/US-31846/sources/S03_wi39799.md",
+      "note": "Resolved; сброс документов при одинаковой KYC Scheme, проверка после refresh/relogin",
+      "blocks": null
+    },
+    {
+      "id": "S04",
+      "ref": "azure_work_item:39695",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/US-31846/US-31846_azure_addendum.md",
+          "line": 24,
+          "section": "3. Связанные work items",
+          "field": "related"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/US-31846/sources/S04_wi39695.md",
+      "note": "State=Removed — не источник требований, только контекст (смена в Rejected разрешена по Wiki)",
+      "blocks": null
+    },
+    {
+      "id": "S05",
+      "ref": "azure_work_item:31065",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/US-31846/US-31846_azure_addendum.md",
+          "line": 25,
+          "section": "3. Связанные work items",
+          "field": "related"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/US-31846/sources/S05_wi31065.md",
+      "note": "BA task: только изображение-макет, место селектора; текстовых требований нет",
+      "blocks": null
+    },
+    {
+      "id": "S06",
+      "ref": "azure_work_item:36739",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/US-31846/US-31846_azure_addendum.md",
+          "line": 27,
+          "section": "3. Связанные work items",
+          "field": "related"
+        },
+        {
+          "file": "requirements/US-31846/sources/S17_wiki_779_nodes.md",
+          "line": 1,
+          "section": "Wiki 779 — [MA] Nodes (уровень 1, из US 36739)",
+          "field": "wiki"
+        },
+        {
+          "file": "requirements/US-31846/sources/S18_wiki_674_kyc_schemas.md",
+          "line": 1,
+          "section": "Wiki 674 — [MA] KYC Schemas list (уровень 1, из US 36739)",
+          "field": "wiki"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/US-31846/sources/S06_wi36739.md",
+      "note": "Related US: Company client type → Approval Type всегда Manual; взаимодействие со сменой страны — вопрос",
+      "blocks": null
+    },
+    {
+      "id": "S07",
+      "ref": "azure_work_item:40038",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/US-31846/US-31846_azure_addendum.md",
+          "line": 28,
+          "section": "3. Связанные work items",
+          "field": "related"
+        }
+      ],
+      "relevance": "irrelevant",
+      "status": "SKIPPED_IRRELEVANT",
+      "local_copy": null,
+      "note": "Release of the Sprint 90: релизная история, требований к селектору нет; её ссылки не обходятся",
+      "blocks": null
+    },
+    {
+      "id": "S08",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki/2244/KYC-Changing-the-Document-Issuing-Country",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/US-31846/US-31846_user_story.md",
+          "line": 7,
+          "section": "Wiki",
+          "field": "wiki"
+        },
+        {
+          "file": "requirements/US-31846/wiki_KYC_Changing_Document_Issuing_Country.md",
+          "line": 3,
+          "section": "KYC: Changing the Document Issuing Country (Wiki)",
+          "field": "wiki"
+        },
+        {
+          "file": "azure work item 31846 (API, 2026-10-22): Requirements Link",
+          "line": 0,
+          "section": "manual",
+          "field": "requirements_link"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/US-31846/sources/S08_wiki_2244.md",
+      "note": "Requirements Link истории; изображение прочитано (S08_wiki_image.jpg)",
+      "blocks": null
+    },
+    {
+      "id": "S09",
+      "ref": "https://www.figma.com/design/SdRWw1FxCDihD28pjHLXH5/Valetax-Design-?node-id=60749-2494",
+      "type": "figma_design",
+      "how_to_read": "Figma MCP (нужна авторизация через /mcp); иначе — скриншоты/экспорт",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "azure work item 31846 (API, 2026-10-22): Design links",
+          "line": 0,
+          "section": "manual",
+          "field": "description"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/US-31846/sources/S09_figma_web.md",
+      "note": "Chrome view-only, визуально; Figma MCP не авторизован",
+      "blocks": null
+    },
+    {
+      "id": "S10",
+      "ref": "https://www.figma.com/design/xcQ2OtMcNqukqhrgNRJDHF/Valetax-App-?node-id=34997-44419",
+      "type": "figma_design",
+      "how_to_read": "Figma MCP (нужна авторизация через /mcp); иначе — скриншоты/экспорт",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "azure work item 31846 (API, 2026-10-22): Design links",
+          "line": 0,
+          "section": "manual",
+          "field": "description"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/US-31846/sources/S10_figma_app.md",
+      "note": "Chrome view-only, визуально; Figma MCP не авторизован",
+      "blocks": null
+    },
+    {
+      "id": "S11",
+      "ref": "https://valetax.sharepoint.com/:v:/s/ProductEngineering/IQB8NoCeXJW5R4VUFPJjLX9cAbUcXYvTlRWo6LCHx5JQClo",
+      "type": "sharepoint_file",
+      "how_to_read": "запросить файл",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "azure work item 31846 (API, 2026-10-22): Refinement Meetings",
+          "line": 0,
+          "section": "manual",
+          "field": "related"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "SOURCE_UNAVAILABLE",
+      "local_copy": null,
+      "note": "Видеозапись Refinement MA Dev team 01.07.2026 без транскрипта. Решение QA Engineer в чате 2026-10-22: не влияет на AC US-31846",
+      "blocks": [
+        "NONE"
+      ]
+    },
+    {
+      "id": "S12",
+      "ref": "azure_work_item:32601",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "azure work item 31846 (API, 2026-10-22): Links (Child)",
+          "line": 0,
+          "section": "manual",
+          "field": "related"
+        },
+        {
+          "file": "requirements/US-31846/US-31846_azure_addendum.md",
+          "line": 26,
+          "section": "3. Связанные work items",
+          "field": "related"
+        }
+      ],
+      "relevance": "irrelevant",
+      "status": "SKIPPED_IRRELEVANT",
+      "local_copy": null,
+      "note": "Task Test/FE/App: открыт через API, только заголовок, описания и требований нет",
+      "blocks": null
+    },
+    {
+      "id": "S13",
+      "ref": "azure_work_item:32786",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "azure work item 31846 (API, 2026-10-22): Links (Child)",
+          "line": 0,
+          "section": "manual",
+          "field": "related"
+        },
+        {
+          "file": "requirements/US-31846/US-31846_azure_addendum.md",
+          "line": 26,
+          "section": "3. Связанные work items",
+          "field": "related"
+        }
+      ],
+      "relevance": "irrelevant",
+      "status": "SKIPPED_IRRELEVANT",
+      "local_copy": null,
+      "note": "Task Test/FE/App: открыт через API, только заголовок, описания и требований нет",
+      "blocks": null
+    },
+    {
+      "id": "S14",
+      "ref": "azure_work_item:32787",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "azure work item 31846 (API, 2026-10-22): Links (Child)",
+          "line": 0,
+          "section": "manual",
+          "field": "related"
+        },
+        {
+          "file": "requirements/US-31846/US-31846_azure_addendum.md",
+          "line": 26,
+          "section": "3. Связанные work items",
+          "field": "related"
+        }
+      ],
+      "relevance": "irrelevant",
+      "status": "SKIPPED_IRRELEVANT",
+      "local_copy": null,
+      "note": "Task Test/FE/App: открыт через API, только заголовок, описания и требований нет",
+      "blocks": null
+    },
+    {
+      "id": "S15",
+      "ref": "azure_work_item:32600",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/US-31846/US-31846_azure_addendum.md",
+          "line": 26,
+          "section": "3. Связанные work items",
+          "field": "related"
+        }
+      ],
+      "relevance": "irrelevant",
+      "status": "SKIPPED_IRRELEVANT",
+      "local_copy": null,
+      "note": "Task Test/FE/App: открыт через API, только заголовок, описания и требований нет",
+      "blocks": null
+    },
+    {
+      "id": "S16",
+      "ref": "https://test-env.valetax.internal/user/accounts/profile-kyc",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 1,
+      "parent": "S01",
+      "found_in": [
+        {
+          "file": "requirements/US-31846/sources/S01_wi39794.md",
+          "line": 5,
+          "section": "Requirements Link",
+          "field": "requirements_link"
+        }
+      ],
+      "relevance": "irrelevant",
+      "status": "SKIPPED_IRRELEVANT",
+      "local_copy": null,
+      "note": "URL тестового стенда (страница Profile KYC), не документ требований",
+      "blocks": null
+    },
+    {
+      "id": "S17",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki/779/-MA-Nodes",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
+      "depth": 1,
+      "parent": "S06",
+      "found_in": [
+        {
+          "file": "requirements/US-31846/sources/S06_wi36739.md",
+          "line": 7,
+          "section": "Requirements Link",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/US-31846/sources/S17_wiki_779_nodes.md",
+      "note": "KYC Settings на Node: Approval Type None/Manual/Auto/External; user-level приоритетнее Node — нужно для предусловий",
+      "blocks": null
+    },
+    {
+      "id": "S18",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki/674/-MA-KYC-Schemas-list",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
+      "depth": 1,
+      "parent": "S06",
+      "found_in": [
+        {
+          "file": "requirements/US-31846/sources/S06_wi36739.md",
+          "line": 8,
+          "section": "Requirements Link",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/US-31846/sources/S18_wiki_674_kyc_schemas.md",
+      "note": "Порядок поиска KYC Schema (Partner Network → Nodes Country/Region/Company → Default); Company всегда Manual",
+      "blocks": null
+    },
+    {
+      "id": "S19",
+      "ref": "https://dev.azure.com/valetax/74f77112-47f5-4b78-bd0c-c6dfb6d4dba5/_apis/wit/attachments/020e8e2f-5a72-4c1e-8545-434f6749c7a3",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 1,
+      "parent": "S04",
+      "found_in": [
+        {
+          "file": "work item 39695 Description (attachment 2026-09-24 23-41-22.mov)",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "irrelevant",
+      "status": "SKIPPED_IRRELEVANT",
+      "local_copy": null,
+      "note": "Видео воспроизведения бага Removed 39695; требований не содержит",
+      "blocks": null
+    },
+    {
+      "id": "S20",
+      "ref": "https://dev.azure.com/valetax/74f77112-47f5-4b78-bd0c-c6dfb6d4dba5/_apis/wit/attachments/c8a180c9-aa70-4fe8-8801-531d6522d897",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 1,
+      "parent": "S06",
+      "found_in": [
+        {
+          "file": "work item 36739 Design links (image.png)",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "irrelevant",
+      "status": "SKIPPED_IRRELEVANT",
+      "local_copy": null,
+      "note": "Дизайн настроек Company KYC в Manager Area; к селектору страны не относится",
+      "blocks": null
+    },
+    {
+      "id": "S21",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki/908/Node-definition",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
+      "depth": 2,
+      "parent": "S17",
+      "found_in": [
+        {
+          "file": "requirements/US-31846/sources/S17_wiki_779_nodes.md",
+          "line": 5,
+          "section": "Wiki 779 — [MA] Nodes (уровень 1, из US 36739)",
+          "field": "wiki"
+        }
+      ],
+      "relevance": "unknown",
+      "status": "SKIPPED_DEPTH_LIMIT",
+      "local_copy": null,
+      "note": "",
+      "blocks": null
+    },
+    {
+      "id": "S22",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki/1983/KYC-Deadline-Flow",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
+      "depth": 2,
+      "parent": "S17",
+      "found_in": [
+        {
+          "file": "requirements/US-31846/sources/S17_wiki_779_nodes.md",
+          "line": 5,
+          "section": "Wiki 779 — [MA] Nodes (уровень 1, из US 36739)",
+          "field": "wiki"
+        }
+      ],
+      "relevance": "unknown",
+      "status": "SKIPPED_DEPTH_LIMIT",
+      "local_copy": null,
+      "note": "",
+      "blocks": null
+    },
+    {
+      "id": "S23",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki/681/Schema-definition",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
+      "depth": 2,
+      "parent": "S18",
+      "found_in": [
+        {
+          "file": "requirements/US-31846/sources/S18_wiki_674_kyc_schemas.md",
+          "line": 5,
+          "section": "Wiki 674 — [MA] KYC Schemas list (уровень 1, из US 36739)",
+          "field": "wiki"
+        }
+      ],
+      "relevance": "unknown",
+      "status": "SKIPPED_DEPTH_LIMIT",
+      "local_copy": null,
+      "note": "",
+      "blocks": null
+    },
+    {
+      "id": "S24",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki/675/Schema-details",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
+      "depth": 2,
+      "parent": "S18",
+      "found_in": [
+        {
+          "file": "requirements/US-31846/sources/S18_wiki_674_kyc_schemas.md",
+          "line": 5,
+          "section": "Wiki 674 — [MA] KYC Schemas list (уровень 1, из US 36739)",
+          "field": "wiki"
+        }
+      ],
+      "relevance": "unknown",
+      "status": "SKIPPED_DEPTH_LIMIT",
+      "local_copy": null,
+      "note": "",
+      "blocks": null
+    }
+  ]
+}

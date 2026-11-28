@@ -1,0 +1,29 @@
+{
+  "source": "requirements/Sumsub_KYC_Integration.txt",
+  "items": [
+    {"id": "AC-01", "lines": "L034-L034", "quote": "Если Proof of Address не соответствует `Utility bill` или `Bank statement`, сохранить его как `Other`.", "kind": "rule"},
+    {"id": "AC-02", "lines": "L012-L012", "quote": "Да → Utility bill", "kind": "rule"},
+    {"id": "AC-03", "lines": "L016-L016", "quote": "Да → Bank statement", "kind": "rule"},
+    {"id": "AC-04", "lines": "L073-L073", "quote": "В `Other` попадает любой отправленный в Sumsub документ Proof of Address, который не сматчился с `Utility bill` или `Bank statement`.", "kind": "rule"},
+    {"id": "AC-05", "lines": "L056-L056", "quote": "Document type = Other", "kind": "config"},
+    {"id": "AC-12", "lines": "L057-L057", "quote": "Kind = Other", "kind": "config"},
+    {"id": "AC-13", "lines": "L043-L043", "quote": "National ID / ID card;", "kind": "negative"},
+    {"id": "AC-14", "lines": "L044-L044", "quote": "Residence permit;", "kind": "negative"},
+    {"id": "AC-15", "lines": "L045-L045", "quote": "Driver’s license;", "kind": "negative"},
+    {"id": "AC-16", "lines": "L046-L046", "quote": "Liveness;", "kind": "negative"},
+    {"id": "AC-17", "lines": "L047-L047", "quote": "Questionnaire.", "kind": "negative"},
+    {"id": "AC-06", "lines": "L060-L060", "quote": "и этот тип должен быть добавлен в соответствующий **Object of Proof** в KYC Schema.", "kind": "config"},
+    {"id": "AC-07", "lines": "L064-L064", "quote": "документ не сохраняется;", "kind": "negative"},
+    {"id": "AC-08", "lines": "L065-L065", "quote": "документ не отображается;", "kind": "negative"},
+    {"id": "AC-09", "lines": "L066-L066", "quote": "в логах должна быть ошибка об отсутствии типа `Other` в конфигурации схемы.", "kind": "error"},
+    {"id": "AC-10", "lines": "L042-L047", "quote": "Passport;", "kind": "negative"},
+    {"id": "AC-11", "lines": "L049-L049", "quote": "Для Identity Document предусмотрены отдельные типы и отдельный маппинг.", "kind": "rule"}
+  ],
+  "uncovered": [
+    {"id": "AC-16", "reason": "Фактически проверяется в SUMSUB-POA-008 (NEEDS_CLARIFICATION, в этом раунде не правился); ссылку ac в 008 с AC-10 на AC-16/AC-17 нужно обновить при его доработке."},
+    {"id": "AC-17", "reason": "Фактически проверяется в SUMSUB-POA-008 (NEEDS_CLARIFICATION, в этом раунде не правился); ссылку ac в 008 с AC-10 на AC-16/AC-17 нужно обновить при его доработке."},
+    {"id": "AC-KIND-MISMATCH", "reason": "Поведение при Document type = Other, но Kind != Other (и наоборот) в требовании не описано; Document type и Kind проверяются совместно в SUMSUB-POA-001. Вопрос аналитику."},
+    {"id": "AC-EXAMPLES", "reason": "L024-L030 (примеры документов) — тестовые данные, не фиксированный список; используются как data в кейсах. Лимит 10 кейсов: отдельные кейсы на каждый пример не создаются."},
+    {"id": "AC-NO-MATCH-RULES", "reason": "Критерии сопоставления Sumsub с Utility bill/Bank statement не описаны в требовании; поведение при частичном/неоднозначном совпадении не покрыто."}
+  ]
+}

@@ -1,0 +1,275 @@
+{
+ "source": "requirements/BA-45957/BA-45957_consolidated.md",
+ "items": [
+  {
+   "id": "BA45957-AC-1",
+   "lines": "L034-L034",
+   "quote": "After flagging, the client cannot sign in with the old password.",
+   "kind": "rule"
+  },
+  {
+   "id": "BA45957-AC-2",
+   "lines": "L035-L035",
+   "quote": "All existing sessions and API tokens stop working immediately.",
+   "kind": "rule"
+  },
+  {
+   "id": "BA45957-AC-3",
+   "lines": "L036-L036",
+   "quote": "The email is sent to the client's registered address and contains no links.",
+   "kind": "rule"
+  },
+  {
+   "id": "BA45957-AC-4",
+   "lines": "L037-L037",
+   "quote": "The client can set a new password via Forgot password and sign in as usual.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46000-AC-01",
+   "lines": "L047-L047",
+   "quote": "The client profile in Manager Area displays the Mark as compromised button for users",
+   "kind": "ui"
+  },
+  {
+   "id": "US46000-AC-02",
+   "lines": "L048-L048",
+   "quote": "When the manager clicks the button, the system displays a confirmation pop-up with the title \"Mark as compromised\", the text \"Mark this client as compromised? The client's password will be reset, all sessions will be signed out and the client will receive an email.\" and Confirm / Cancel buttons. On Cancel, nothing changes.",
+   "kind": "ui"
+  },
+  {
+   "id": "US46000-AC-03",
+   "lines": "L049-L049",
+   "quote": "On Confirm, the manager enters their MFA code. The client is marked only after a valid MFA code is entered.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46000-AC-04",
+   "lines": "L050-L050",
+   "quote": "While the client is marked, the Mark as compromised button is disabled. When the client sets a new password, the button becomes available again. Repeated clicks or simultaneous actions by several managers result in one marking and one email.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46000-AC-05",
+   "lines": "L051-L051",
+   "quote": "While the client is marked, the Force Password Change button is disabled. When the client sets a new password, the button becomes available again.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46000-AC-06",
+   "lines": "L054-L054",
+   "quote": "The client profile displays the Compromised section with: Status (Compromised / Resolved), Marked At, Marked By, Password Updated At. The section is displayed only if the client has been marked at least once.",
+   "kind": "ui"
+  },
+  {
+   "id": "US46000-AC-07",
+   "lines": "L055-L055",
+   "quote": "The section shows the latest marking only. When the client sets a new password, Status changes to Resolved and Password Updated At is filled in.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46000-AC-08",
+   "lines": "L058-L058",
+   "quote": "After the MFA code is confirmed, the system marks the current Personal Area password as revoked. The old hash is kept, not replaced.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46000-AC-09",
+   "lines": "L059-L059",
+   "quote": "The system immediately revokes all client sessions and tokens, including \"Remember me\" tokens (web, mobile app, API tokens), and closes open real-time connections (WebSocket). API tokens are not regenerated automatically. Trading accounts, trading platform passwords and open positions are not affected.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46000-AC-10",
+   "lines": "L060-L060",
+   "quote": "All previously issued password reset links become invalid.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46000-AC-11",
+   "lines": "L061-L061",
+   "quote": "The system sends the client an email to the registered email address using the configured template. The email contains a Reset password button linking to the existing Member Area Reset Password page: [Reset Password page URL]. The link does not contain a reset token. No Member Area notification or push notification is sent.(only configure for email))",
+   "kind": "rule"
+  },
+  {
+   "id": "US46000-AC-12",
+   "lines": "L062-L062",
+   "quote": "The system first revokes the password, sessions and tokens, then sends the email. If sending fails, the marking stays in effect, and the email is retried using the existing email retry logic, with the failure logged.",
+   "kind": "error"
+  },
+  {
+   "id": "US46000-AC-13",
+   "lines": "L065-L065",
+   "quote": "When the client enters the correct revoked password on Member Area Sign In, the system does not sign them in and replaces the sign-in form on the same page with the new Password reset for security screen: masked email, Reset password, Contact support, Back to sign in. The screen is shown right after the password check, before the MFA step; MFA is not requested in this case, and the client's MFA settings are not changed. Back to sign in or a page refresh shows the sign-in form.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46000-AC-14",
+   "lines": "L066-L066",
+   "quote": "For this case, the sign-in API returns a separate response, so the mobile app can show the same screen. The screen and the API response contain only the masked email, never the full email or tokens.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46000-AC-15",
+   "lines": "L067-L067",
+   "quote": "When the client enters an incorrect password, the system displays the existing sign-in error.",
+   "kind": "negative"
+  },
+  {
+   "id": "US46000-AC-16",
+   "lines": "L070-L070",
+   "quote": "The Reset password button on the Password reset for security screen and in the email reuses the existing Forgot password functionality: it works the same as the \"Forgot password?\" link on Sign In and opens the existing Reset Password page with the Email field and captcha. No new page or logic is created for this.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46000-AC-17",
+   "lines": "L071-L071",
+   "quote": "On the Reset Password page, the client enters their email and captcha and clicks Reset Password; the system sends the standard reset email with a link to the existing Set Password page. The Reset Password page, the reset email and the Set Password page are not changed, except for AC 18.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46000-AC-18",
+   "lines": "L072-L072",
+   "quote": "On the Set Password page, if a marked client enters the revoked password and clicks Set new Password, the system displays \"New password must be different from the previous one\" under the password field and does not save it. This check applies only while the client is marked.",
+   "kind": "negative"
+  },
+  {
+   "id": "US46000-AC-19",
+   "lines": "L073-L073",
+   "quote": "When the client sets a valid new password on the Set Password page, the account returns to normal, the revoked password hash is deleted, and the old password then gives the existing sign-in error.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46000-AC-20",
+   "lines": "L074-L074",
+   "quote": "No additional MFA step is added to recovery. If the client has MFA enabled, it is required at sign-in as today.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46000-AC-21",
+   "lines": "L077-L077",
+   "quote": "The revoked password cannot be used to authenticate in any flow: web, mobile app, API sign-in, or any action that re-checks the password.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46000-AC-22",
+   "lines": "L078-L078",
+   "quote": "Marking does not change the client's MFA settings. Any MFA reset is handled by Support through the existing flow.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46075-AC-01",
+   "lines": "L088-L088",
+   "quote": "When the client is marked as compromised in Manager Area, the app session ends; if the app is open, it shows the existing Sign In screen using the existing expired-session behaviour.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46075-AC-02",
+   "lines": "L089-L089",
+   "quote": "When the client enters the correct old password on Sign In, the app doesn't sign them in and opens the new Password reset for security screen with the same texts as on web. The screen is shown right after the password check, before the MFA step; MFA is not requested in this case, and the client's MFA settings are not changed.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46075-AC-03",
+   "lines": "L090-L090",
+   "quote": "The screen shows only the masked email from the API response.",
+   "kind": "ui"
+  },
+  {
+   "id": "US46075-AC-04",
+   "lines": "L091-L091",
+   "quote": "Reset password reuses the existing Forgot password functionality: it works the same as \"Forgot password?\" on Sign In and opens the app's existing Reset Password screen.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46075-AC-05",
+   "lines": "L092-L092",
+   "quote": "Contact support opens the app's existing support entry point.",
+   "kind": "ui"
+  },
+  {
+   "id": "US46075-AC-06",
+   "lines": "L093-L093",
+   "quote": "Back to sign in, the system back button or gesture, and reopening the app open the empty Sign In screen.",
+   "kind": "ui"
+  },
+  {
+   "id": "US46075-AC-07",
+   "lines": "L094-L094",
+   "quote": "When the client enters an incorrect password, the app shows the existing sign-in error.",
+   "kind": "negative"
+  },
+  {
+   "id": "US46075-AC-08",
+   "lines": "L095-L095",
+   "quote": "On the existing Reset Password screen, the client enters their email and receives the standard reset email; the screen and the email are not changed.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46075-AC-09",
+   "lines": "L096-L096",
+   "quote": "The link in the reset email opens the app's existing Set Password screen; the screen and its password rules are not changed, except for AC 10.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46075-AC-10",
+   "lines": "L097-L097",
+   "quote": "On Set Password, if the client enters the old password and taps Set new Password, the app shows \"New password must be different from the previous one\" under the field and doesn't save the password.",
+   "kind": "negative"
+  },
+  {
+   "id": "US46075-AC-11",
+   "lines": "L098-L098",
+   "quote": "After a valid new password is saved, the app opens the Sign In screen (existing behaviour), and the client signs in with the new password, with MFA if enabled.",
+   "kind": "rule"
+  },
+  {
+   "id": "US46075-AC-12",
+   "lines": "L099-L099",
+   "quote": "When the client taps Reset password in the compromise email on a phone with the app installed, the link opens the app's existing Reset Password screen; without the app, it opens the existing web Reset Password page.",
+   "kind": "rule"
+  }
+ ],
+ "uncovered": [
+  {
+   "id": "US46075-AC-02",
+   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+  },
+  {
+   "id": "US46075-AC-03",
+   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+  },
+  {
+   "id": "US46075-AC-04",
+   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+  },
+  {
+   "id": "US46075-AC-05",
+   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+  },
+  {
+   "id": "US46075-AC-07",
+   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+  },
+  {
+   "id": "US46075-AC-08",
+   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+  },
+  {
+   "id": "US46075-AC-09",
+   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+  },
+  {
+   "id": "US46075-AC-10",
+   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+  },
+  {
+   "id": "US46075-AC-11",
+   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+  },
+  {
+   "id": "BA45957-AC-3",
+   "reason": "CONFLICT C1: BA-45957 AC-3 («contains no links») противоречит US-46000 AC-11 (кнопка Reset password со ссылкой без токена); кейсы следуют US-46000 AC-11, ожидаемый результат по BA AC-3 не проверяется"
+  }
+ ]
+}

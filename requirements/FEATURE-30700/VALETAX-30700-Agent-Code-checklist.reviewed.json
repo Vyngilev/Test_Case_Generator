@@ -1,0 +1,2018 @@
+{
+  "suites": [
+    {
+      "id": 99000,
+      "title": "30700 Add Agent Code in CT — чеклист",
+      "description": "Чеклист по фиче #30700 (Case Kind = Checklist). Не для регресса.",
+      "preconditions": null,
+      "cases": [],
+      "suites": [
+        {
+          "id": 99001,
+          "title": "32445 Manager Area: настройка Agent Code",
+          "description": "Настройка видимости Agent Code на уровне пользователя и Node.",
+          "preconditions": null,
+          "suites": [],
+          "cases": [
+            {
+              "id": 990001,
+              "title": "Agent Code: отобразить и сохранить настройку в Partnership пользователя",
+              "description": "Цель: проверить, что в карточке пользователя в Manager Area есть настройка видимости Agent Code и её значение сохраняется.\nОжидаемый результат: в блоке Info вкладки Partnership есть настройка «Display manage Agent field» со значением по умолчанию Not Specified и вариантами Not Specified / Display / Hide; выбранное значение сохраняется после обновления страницы.",
+              "preconditions": "Пользователь Manager Area с правами на редактирование пользователей.\nЕсть пользователь, у которого настройка ранее не менялась.",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "smoke",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Открыть Manager Area → Users → найти пользователя → вкладка Partnership → блок Info.",
+                  "expected_result": "Вкладка Partnership открывается без ошибок, блок Info отображается.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Найти настройку Agent Code в блоке Info.",
+                  "expected_result": "Отображается строка «Display manage Agent field: Not Specified» с иконкой редактирования, сразу под «Display Partner Code field». Подпись переведена (не ключ локализации).",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Нажать иконку редактирования.",
+                  "expected_result": "Открывается выбор значения: Not Specified / Display / Hide.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "Выбрать Display и сохранить.",
+                  "expected_result": "Значение сохранено, в строке отображается «Display».",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 5,
+                  "action": "Обновить страницу.",
+                  "expected_result": "После обновления значение по-прежнему «Display».",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 6,
+                  "action": "Вернуть Not Specified и сохранить.",
+                  "expected_result": "Значение «Not Specified» сохранено.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Smoke",
+                "Functional",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990002,
+              "title": "Agent Code: отобразить и сохранить настройку в Partnership Settings Node",
+              "description": "Цель: проверить, что в Partnership Settings Node есть настройка видимости Agent Code и её значение сохраняется.\nОжидаемый результат: настройка «Display manage Agent field» отображается под «Allow manage Partner Codes»; значения Display и Hide сохраняются после обновления страницы.",
+              "preconditions": "Пользователь Manager Area с правами на редактирование Nodes.",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "smoke",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Открыть Manager Area → Regions → Nodes → выбрать Node → блок Partnership Settings.",
+                  "expected_result": "Блок Partnership Settings отображается.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Найти настройку Agent Code.",
+                  "expected_result": "Отображается «Display manage Agent field» со значением Not Specified под «Allow manage Partner Codes» (по макету #32445). Подпись переведена.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Нажать иконку редактирования, выбрать Display, сохранить.",
+                  "expected_result": "Значение «Display» сохранено.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "Обновить страницу.",
+                  "expected_result": "Значение по-прежнему «Display».",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 5,
+                  "action": "Выбрать Hide и сохранить.",
+                  "expected_result": "Значение «Hide» сохранено.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Smoke",
+                "Functional",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990003,
+              "title": "Agent Code: управлять видимостью поля — приоритет пользователя над Node",
+              "description": "Цель: проверить, что значение Display/Hide у пользователя перекрывает значение Node.\nОжидаемый результат: видимость поля Agent Code в Member Area определяется настройкой пользователя, если она не Not Specified.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\n«Allow manage Partner Codes» и «Display Partner Code field» у Инвестора не скрыты.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "e2e",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "В Manager Area → Regions → Nodes → выбрать Node → блок Partnership Settings (Node N) установить «Display manage Agent field» = Hide.",
+                  "expected_result": "Сохранено.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "В Manager Area → Users → найти пользователя → вкладка Partnership → блок Info (Инвестор) установить «Display manage Agent field» = Display.",
+                  "expected_result": "Сохранено.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Войти в Member Area под Инвестором, открыть Member Area → Copy Trading → Available Strategies → открыть стратегию → Connect to strategy.",
+                  "expected_result": "Поле Agent Code отображается под Partner Code.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "В Manager Area: Node N = Display, Инвестор = Hide.",
+                  "expected_result": "Сохранено.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 5,
+                  "action": "Перелогиниться под Инвестором и снова открыть окно подключения.",
+                  "expected_result": "Поле Agent Code не отображается.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "E2E",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990004,
+              "title": "Agent Code: управлять видимостью поля — наследование Not Specified",
+              "description": "Цель: проверить, что при Not Specified у пользователя применяется значение уровня выше: вышестоящего партнёра, а если и там Not Specified — Node.\nОжидаемый результат: при Node = Display поле отображается, при Node = Hide скрыто; при Hide у вышестоящего партнёра поле скрыто, даже если Node = Display.\nИзвестный баг: #46448.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nУ Инвестора «Display manage Agent field» = Not Specified, у вышестоящего партнёра Инвестора (Партнёр Р) — Not Specified.\n«Allow manage Partner Codes» и «Display Partner Code field» у Инвестора не скрыты.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "e2e",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "В Manager Area → Regions → Nodes → выбрать Node → блок Partnership Settings (Node N) установить «Display manage Agent field» = Display.",
+                  "expected_result": "Сохранено.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Войти в Member Area под Инвестором, открыть Member Area → Copy Trading → Available Strategies → открыть стратегию → Connect to strategy.",
+                  "expected_result": "Поле Agent Code отображается.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "В Manager Area установить для Node N значение Hide.",
+                  "expected_result": "Сохранено.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "Перелогиниться под Инвестором и открыть окно подключения.",
+                  "expected_result": "Поле Agent Code не отображается.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 5,
+                  "action": "В Manager Area у Партнёра Р (вышестоящий партнёр Инвестора) установить «Display manage Agent field» = Hide, у Node N — Display; у Инвестора оставить Not Specified.",
+                  "expected_result": "Сохранено.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 6,
+                  "action": "Перелогиниться под Инвестором и открыть окно подключения.",
+                  "expected_result": "Поле Agent Code не отображается (применено значение вышестоящего партнёра).",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "E2E",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990005,
+              "title": "Agent Code: управлять видимостью поля через Allow manage Partner Codes",
+              "description": "Цель: проверить, что выключенная настройка «Allow manage Partner Codes» автоматически отключает Agent Code.\nОжидаемый результат: поле Agent Code не отображается в окне подключения, даже если «Display manage Agent field» = Display; после включения «Allow manage Partner Codes» поле снова отображается.\nПримечание: в #30496 и Wiki значение названо Hidden, в Wiki «Partnership -> Partner Codes» опция имеет значения Enabled / Disabled.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "negative",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "e2e",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "В Manager Area → Users → найти пользователя → вкладка Partnership → блок Info (Инвестор) установить «Display manage Agent field» = Display.",
+                  "expected_result": "Сохранено.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Там же выключить «Allow manage Partner Codes» (Disabled / Hidden).",
+                  "expected_result": "Сохранено.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Войти в Member Area под Инвестором, открыть Member Area → Copy Trading → Available Strategies → открыть стратегию → Connect to strategy.",
+                  "expected_result": "Поле Agent Code не отображается.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "Включить «Allow manage Partner Codes» обратно, перелогиниться и открыть окно подключения.",
+                  "expected_result": "Поле Agent Code снова отображается.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "E2E",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990006,
+              "title": "Agent Code: управлять видимостью поля через Display Partner Code field",
+              "description": "Цель: проверить зависимость Agent Code от настройки «Display Partner Code field» (#32445 AC 5, #30563 AC 14).\nОжидаемый результат: при «Display Partner Code field» = Hide не отображаются ни Partner Code, ни Agent Code, независимо от настройки Agent Code.\nПримечание: в требованиях расхождение — #32445 и #30563 ссылаются на Display Partner Code field, Wiki и #30496 — на Allow manage Partner Codes. Результат зафиксировать и уточнить у BA.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "negative",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "e2e",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "В Manager Area → Users → найти пользователя → вкладка Partnership → блок Info (Инвестор) установить «Display manage Agent field» = Display.",
+                  "expected_result": "Сохранено.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Там же установить «Display Partner Code field» = Hide.",
+                  "expected_result": "Сохранено.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Войти в Member Area под Инвестором, открыть Member Area → Copy Trading → Available Strategies → открыть стратегию → Connect to strategy.",
+                  "expected_result": "Поле Partner Code не отображается. Поле Agent Code не отображается.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "E2E",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990007,
+              "title": "Agent Code: проверить ответ API user.agent.code.isEnabled",
+              "description": "Цель: проверить, что ответ user.agent.code.isEnabled совпадает с фактической видимостью поля Agent Code для пользователя.\nОжидаемый результат: ответ true, когда поле отображается в окне подключения, и false, когда скрыто, при каждой из проверяемых конфигураций.\nПримечание: в требованиях указано только «no request-body required, returns BOOL»; соответствие значения конфигурации — ожидание по смыслу эндпоинта, при расхождении уточнить у DEV.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nИнвестор авторизован в Member Area, открыт DevTools → Network.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "api",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Настроить для Инвестора «Display manage Agent field» = Display. Открыть окно подключения к стратегии.",
+                  "expected_result": "В Network есть запрос user.agent.code.isEnabled, ответ true; значение совпадает с видимостью поля Agent Code в окне.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Установить Hide, перелогиниться, открыть окно подключения.",
+                  "expected_result": "Ответ false; значение совпадает с видимостью поля Agent Code в окне.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Установить у Инвестора Not Specified, на Node N — Display; открыть окно подключения.",
+                  "expected_result": "Ответ true; значение совпадает с видимостью поля Agent Code в окне.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "Выключить у Инвестора «Allow manage Partner Codes»; открыть окно подключения.",
+                  "expected_result": "Ответ false; значение совпадает с видимостью поля Agent Code в окне.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "API",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990008,
+              "title": "Agent Code: сохранить поведение Partner Code при любой настройке",
+              "description": "Цель: проверить, что изменение настройки Agent Code не влияет на Partner Code (#32445 AC 4).\nОжидаемый результат: поле Partner Code и его валидация работают одинаково при любом значении настройки Agent Code.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\n«Display Partner Code field» у Инвестора = Display.",
+              "postconditions": null,
+              "priority": "low",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "e2e",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Установить для Инвестора «Display manage Agent field» = Hide. Открыть окно подключения.",
+                  "expected_result": "Поле Partner Code отображается, Agent Code — нет.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Ввести несуществующий Partner Code и нажать Connect.",
+                  "expected_result": "Показана ошибка «Wrong partner code», переход дальше заблокирован.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Установить «Display manage Agent field» = Display, повторить шаг 2.",
+                  "expected_result": "Поведение Partner Code такое же, как в шаге 2.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Extended",
+                "E2E",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            }
+          ]
+        },
+        {
+          "id": 99002,
+          "title": "30496 Member Area: поле Agent Code при подключении",
+          "description": "Отображение и валидация поля Agent Code в web.",
+          "preconditions": null,
+          "suites": [],
+          "cases": [
+            {
+              "id": 990009,
+              "title": "Agent Code: отобразить поле в окне подключения к стратегии",
+              "description": "Цель: проверить расположение и элементы поля Agent Code в окне подключения к стратегии в Member Area.\nОжидаемый результат: блок Agent Code с подсказкой и полем ввода отображается под Partner Code, сворачивается и разворачивается без потери введённого значения; кнопка подтверждения называется Connect.\nИзвестный баг: #46461.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nДля Инвестора поле Agent Code отображается: в Manager Area → Users → найти пользователя → вкладка Partnership → блок Info «Display manage Agent field» = Display, «Allow manage Partner Codes» включена, «Display Partner Code field» не Hide.",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "smoke",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Войти в Member Area под Инвестором и открыть Member Area → Copy Trading → Available Strategies → открыть стратегию → Connect to strategy.",
+                  "expected_result": "Окно Connect to strategy открывается.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Проверить блок кодов.",
+                  "expected_result": "Под полем Partner Code расположен блок «Agent Code» с иконкой подсказки «?», раскрывающимся заголовком и полем ввода с плейсхолдером «Agent Code».",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Навести курсор на «?».",
+                  "expected_result": "Отображается подсказка к полю.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "Свернуть и развернуть блок Agent Code.",
+                  "expected_result": "Поле скрывается и отображается, введённое значение сохраняется.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 5,
+                  "action": "Проверить кнопку подтверждения.",
+                  "expected_result": "Кнопка называется «Connect» (вики 496, Figma). Известный баг: #46461.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Smoke",
+                "Functional",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990010,
+              "title": "Agent Code: подключиться к стратегии с валидным Agent Code",
+              "description": "Цель: проверить, что подключение с валидным кодом проходит и код сохраняется для подключения.\nОжидаемый результат: подключение создано; в Manager Area у подключения сохранены Agent Code и Agent recipient = Агент А.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nДля Инвестора поле Agent Code отображается: в Manager Area → Users → найти пользователя → вкладка Partnership → блок Info «Display manage Agent field» = Display, «Allow manage Partner Codes» включена, «Display Partner Code field» не Hide.\nЕсть партнёр-агент (далее Агент А) с действующим кодом.\nКакой код вводится в Agent Code (IB Code, Partner Code или отдельный код), уточнить у BA; до уточнения использовать IB Code Агента А.\nУ Инвестора достаточно средств на кошельке или доступен PSP для депозита.",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "smoke",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "e2e",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Открыть Member Area → Copy Trading → Available Strategies → открыть стратегию → Connect to strategy.",
+                  "expected_result": "Окно открыто.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Выбрать риск, Partner Code оставить пустым, в Agent Code ввести код Агента А.",
+                  "expected_result": "Ошибок валидации нет.",
+                  "data": "Agent Code: код Агента А",
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Нажать Connect.",
+                  "expected_result": "Открывается шаг Deposit.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "Выбрать способ оплаты, ввести сумму ≥ минимальная инвестиция + Entry Fee + Subscription Fee, подтвердить.",
+                  "expected_result": "Показано сообщение «Transfer successfully created.», стратегия появилась в Investment results.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 5,
+                  "action": "Открыть Manager Area → Copy Trading → Investors, найти подключение.",
+                  "expected_result": "Agent Code = код Агента А, Agent recipient = Агент А.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Smoke",
+                "E2E",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990011,
+              "title": "Agent Code: подключиться к стратегии без Agent Code",
+              "description": "Цель: проверить, что поле Agent Code необязательное и подключение без него проходит по существующей логике.\nОжидаемый результат: подключение создаётся без ошибок валидации; в Manager Area Agent Code пустой или «Not set», Agent recipient — Партнёр ММ, Partner Code — код Партнёра Р (подставлен автоматически).\nПримечание: Получатель агентской комиссии по умолчанию: по Wiki «Pay commissions to Money Manager and Agent» — вышестоящий партнёр ММ (далее Партнёр ММ); в #30496 AC 8 — «default registration partner structure». Ожидание записано по Wiki, при расхождении зафиксировать фактического получателя и уточнить у BA.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nДля Инвестора поле Agent Code отображается: в Manager Area → Users → найти пользователя → вкладка Partnership → блок Info «Display manage Agent field» = Display, «Allow manage Partner Codes» включена, «Display Partner Code field» не Hide.\nУ ММ есть вышестоящий партнёр (далее Партнёр ММ), отличный от Агента А, Партнёра П и Партнёра Р.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "e2e",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Открыть Member Area → Copy Trading → Available Strategies → открыть стратегию → Connect to strategy, оставить Agent Code и Partner Code пустыми.",
+                  "expected_result": "Ошибок валидации нет.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Нажать Connect, пройти шаг Deposit.",
+                  "expected_result": "Подключение создано.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Открыть подключение в Manager Area → Copy Trading → Investors → View.",
+                  "expected_result": "Agent Code пустой / «Not set», Agent recipient — Партнёр ММ, Partner Code — код Партнёра Р, Partner Recipient — Партнёр Р.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "E2E",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990012,
+              "title": "Agent Code: проверить валидацию несуществующего кода",
+              "description": "Цель: проверить, что с несуществующим Agent Code подключиться нельзя.\nОжидаемый результат: под полем Agent Code один раз показана ошибка «Wrong agent code», шаг Deposit не открывается; после ввода действующего кода ошибка исчезает и открывается Deposit.\nИзвестный баг: #46461.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nДля Инвестора поле Agent Code отображается: в Manager Area → Users → найти пользователя → вкладка Partnership → блок Info «Display manage Agent field» = Display, «Allow manage Partner Codes» включена, «Display Partner Code field» не Hide.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "negative",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Открыть Member Area → Copy Trading → Available Strategies → открыть стратегию → Connect to strategy.",
+                  "expected_result": "Окно открыто.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "В Agent Code ввести несуществующий код, Partner Code оставить пустым.",
+                  "expected_result": "—",
+                  "data": "Agent Code: Код допустимого формата и длины, которого нет в системе (например, действующий код Агента А с изменённым последним символом)",
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Нажать Connect.",
+                  "expected_result": "Под полем Agent Code отображается «Wrong agent code» (один раз). Шаг Deposit не открывается.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "Исправить код на код Агента А и нажать Connect.",
+                  "expected_result": "Ошибка исчезает, открывается шаг Deposit.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "Functional",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990013,
+              "title": "Agent Code: проверить валидацию формата и длины как у Partner Code",
+              "description": "Цель: проверить, что для Agent Code действуют те же правила формата и длины, что для Partner Code (#30496 AC 2).\nОжидаемый результат: на одинаковые невалидные значения Agent Code и Partner Code реагируют одинаково (то же ограничение длины, те же ошибки).",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nДля Инвестора поле Agent Code отображается: в Manager Area → Users → найти пользователя → вкладка Partnership → блок Info «Display manage Agent field» = Display, «Allow manage Partner Codes» включена, «Display Partner Code field» не Hide.",
+              "postconditions": null,
+              "priority": "low",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "negative",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Ввести одно и то же значение с буквами и спецсимволами в Partner Code, нажать Connect; затем очистить Partner Code и ввести его в Agent Code.",
+                  "expected_result": "Реакция одинаковая (ошибка или ограничение ввода).",
+                  "data": "Значение: ab!@#12",
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Повторить с очень длинным значением.",
+                  "expected_result": "Ограничение длины / ошибка одинаковы для обоих полей.",
+                  "data": "Значение: 50 цифр",
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Ввести валидный код Агента А с пробелами в начале и конце.",
+                  "expected_result": "Поведение такое же, как у Partner Code с пробелами (обрезка пробелов или ошибка).",
+                  "data": "Значение: «  <код>  »",
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "Ввести только пробелы.",
+                  "expected_result": "Поле считается пустым или показывается ошибка — так же, как у Partner Code.",
+                  "data": "Значение: «   »",
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Extended",
+                "Functional",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990014,
+              "title": "Agent Code: проверить игнорирование кода из API при скрытом поле",
+              "description": "Цель: проверить, что при скрытом поле Agent Code не валидируется и не используется, даже если передан в запросе.\nОжидаемый результат: подключение создаётся по логике по умолчанию, Agent Code у подключения пустой, агентская комиссия не уходит Агенту А.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nЕсть партнёр-агент (далее Агент А) с действующим кодом.\nКакой код вводится в Agent Code (IB Code, Partner Code или отдельный код), уточнить у BA; до уточнения использовать IB Code Агента А.\nДля Инвестора «Display manage Agent field» = Hide. Открыт DevTools → Network.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "negative",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "api",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Подключиться к стратегии без Agent Code (поле скрыто), найти в Network запрос создания подключения.",
+                  "expected_result": "Запрос найден.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Повторить запрос (Copy as fetch / Postman), добавив Agent Code Агента А, для другой стратегии.",
+                  "expected_result": "Запрос обработан без ошибки валидации Agent Code.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Открыть подключение в Manager Area → Copy Trading → Investors → View.",
+                  "expected_result": "Agent Code пустой, Agent recipient — по структуре по умолчанию, не Агент А.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "API",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            }
+          ]
+        },
+        {
+          "id": 99003,
+          "title": "30496 Распределение комиссий по Agent Code и Partner Code",
+          "description": "E2E: получатели агентской доли и ребейтов.",
+          "preconditions": null,
+          "suites": [],
+          "cases": [
+            {
+              "id": 990015,
+              "title": "Agent Code: проверить распределение комиссий — оба кода заполнены",
+              "description": "Цель: проверить распределение комиссий при Agent Code заполнен и Partner Code заполнен.\nОжидаемый результат: агентская доля Entry/Subscription/Performance Fee уходит: Агент А; ребейты: Партнёр П; остаток комиссий и PER fee остаются у ММ.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nДля Инвестора поле Agent Code отображается: в Manager Area → Users → найти пользователя → вкладка Partnership → блок Info «Display manage Agent field» = Display, «Allow manage Partner Codes» включена, «Display Partner Code field» не Hide.\nЕсть партнёр-агент (далее Агент А) с действующим кодом.\nКакой код вводится в Agent Code (IB Code, Partner Code или отдельный код), уточнить у BA; до уточнения использовать IB Code Агента А.\nЕсть второй партнёр (далее Партнёр П) с действующим Partner Code. Агент А, Партнёр П и Партнёр Р — три разных пользователя.\nУ стратегии настроены Entry Fee, Subscription Fee и Performance Fee с ненулевой долей агента (Manager Area → Copy Trading → Managers → стратегия → GENERAL → Partner Share для каждой комиссии). Зафиксировать суммы и проценты.\nУ ММ есть вышестоящий партнёр (далее Партнёр ММ), отличный от Агента А, Партнёра П и Партнёра Р.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "critical",
+              "type": "other",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "e2e",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Открыть Member Area → Copy Trading → Available Strategies → открыть стратегию → Connect to strategy. Agent Code: код Агента А; Partner Code: код Партнёра П.",
+                  "expected_result": "Ошибок валидации нет.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Нажать Connect, пройти Deposit (сумма ≥ мин. инвестиция + Entry Fee + Subscription Fee).",
+                  "expected_result": "Подключение создано, Entry Fee и Subscription Fee списаны с депозита.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Открыть Manager Area → Copy Trading → Manager Reports, найти строку Entry Fee по счёту инвестора.",
+                  "expected_result": "Agent Code и Agent recipient = Агент А. Agent Commission In Usd = Commission In Usd × Partner Share Entry Fee. Paid to Agent = Agent Commission; Paid to Manager = Commission − Agent Commission.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "Найти строку Subscription Fee.",
+                  "expected_result": "Расчёт и получатель — как для Entry Fee, с Partner Share Subscription Fee.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 5,
+                  "action": "Дождаться прибыльных сделок по стратегии (или открыть/закрыть сделку на счёте ММ), затем отключиться от стратегии (Disconnect) для начисления Performance Fee.",
+                  "expected_result": "Performance Fee начислена.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 6,
+                  "action": "Найти строку Performance Fee в Manager Reports.",
+                  "expected_result": "Расчёт и получатель — как для Entry Fee, с Partner Share Performance Fee. Доля ММ (PER fee) не изменилась по сравнению с подключением без кодов.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 7,
+                  "action": "Проверить начисление ребейтов за скопированные сделки (отчёт по ребейтам / Partnership Area).",
+                  "expected_result": "Ребейты получает: Партнёр П.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "E2E",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990016,
+              "title": "Agent Code: проверить распределение комиссий — только Agent Code",
+              "description": "Цель: проверить распределение комиссий при Agent Code заполнен и Partner Code пуст.\nОжидаемый результат: агентская доля Entry/Subscription/Performance Fee уходит: Агент А; ребейты: Партнёр Р (регистрации); остаток комиссий и PER fee остаются у ММ.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nДля Инвестора поле Agent Code отображается: в Manager Area → Users → найти пользователя → вкладка Partnership → блок Info «Display manage Agent field» = Display, «Allow manage Partner Codes» включена, «Display Partner Code field» не Hide.\nЕсть партнёр-агент (далее Агент А) с действующим кодом.\nКакой код вводится в Agent Code (IB Code, Partner Code или отдельный код), уточнить у BA; до уточнения использовать IB Code Агента А.\nЕсть второй партнёр (далее Партнёр П) с действующим Partner Code. Агент А, Партнёр П и Партнёр Р — три разных пользователя.\nУ стратегии настроены Entry Fee, Subscription Fee и Performance Fee с ненулевой долей агента (Manager Area → Copy Trading → Managers → стратегия → GENERAL → Partner Share для каждой комиссии). Зафиксировать суммы и проценты.\nУ ММ есть вышестоящий партнёр (далее Партнёр ММ), отличный от Агента А, Партнёра П и Партнёра Р.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "critical",
+              "type": "other",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "e2e",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Открыть Member Area → Copy Trading → Available Strategies → открыть стратегию → Connect to strategy. Agent Code: код Агента А; Partner Code: пусто.",
+                  "expected_result": "Ошибок валидации нет.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Нажать Connect, пройти Deposit (сумма ≥ мин. инвестиция + Entry Fee + Subscription Fee).",
+                  "expected_result": "Подключение создано, Entry Fee и Subscription Fee списаны с депозита.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Открыть Manager Area → Copy Trading → Manager Reports, найти строку Entry Fee по счёту инвестора.",
+                  "expected_result": "Agent Code и Agent recipient = Агент А. Agent Commission In Usd = Commission In Usd × Partner Share Entry Fee. Paid to Agent = Agent Commission; Paid to Manager = Commission − Agent Commission.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "Найти строку Subscription Fee.",
+                  "expected_result": "Расчёт и получатель — как для Entry Fee, с Partner Share Subscription Fee.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 5,
+                  "action": "Дождаться прибыльных сделок по стратегии (или открыть/закрыть сделку на счёте ММ), затем отключиться от стратегии (Disconnect) для начисления Performance Fee.",
+                  "expected_result": "Performance Fee начислена.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 6,
+                  "action": "Найти строку Performance Fee в Manager Reports.",
+                  "expected_result": "Расчёт и получатель — как для Entry Fee, с Partner Share Performance Fee. Доля ММ (PER fee) не изменилась по сравнению с подключением без кодов.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 7,
+                  "action": "Проверить начисление ребейтов за скопированные сделки (отчёт по ребейтам / Partnership Area).",
+                  "expected_result": "Ребейты получает: Партнёр Р (регистрации).",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "E2E",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990017,
+              "title": "Agent Code: проверить распределение комиссий — только Partner Code",
+              "description": "Цель: проверить распределение комиссий, когда Agent Code пустой, а Partner Code заполнен.\nОжидаемый результат: агентская доля Entry / Subscription / Performance Fee уходит Партнёру П (существующая логика Partner Code), Agent Code в отчёте пустой; ребейты получает Партнёр П; остаток комиссий и PER fee остаются у ММ.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nДля Инвестора поле Agent Code отображается: в Manager Area → Users → найти пользователя → вкладка Partnership → блок Info «Display manage Agent field» = Display, «Allow manage Partner Codes» включена, «Display Partner Code field» не Hide.\nЕсть партнёр-агент (далее Агент А) с действующим кодом.\nКакой код вводится в Agent Code (IB Code, Partner Code или отдельный код), уточнить у BA; до уточнения использовать IB Code Агента А.\nЕсть второй партнёр (далее Партнёр П) с действующим Partner Code. Агент А, Партнёр П и Партнёр Р — три разных пользователя.\nУ стратегии настроены Entry Fee, Subscription Fee и Performance Fee с ненулевой долей агента (Manager Area → Copy Trading → Managers → стратегия → GENERAL → Partner Share для каждой комиссии). Зафиксировать суммы и проценты.\nУ ММ есть вышестоящий партнёр (далее Партнёр ММ), отличный от Агента А, Партнёра П и Партнёра Р.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "critical",
+              "type": "other",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "e2e",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Открыть Member Area → Copy Trading → Available Strategies → открыть стратегию → Connect to strategy. Agent Code: пусто; Partner Code: код Партнёра П.",
+                  "expected_result": "Ошибок валидации нет.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Нажать Connect, пройти Deposit (сумма ≥ мин. инвестиция + Entry Fee + Subscription Fee).",
+                  "expected_result": "Подключение создано, Entry Fee и Subscription Fee списаны с депозита.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Открыть Manager Area → Copy Trading → Manager Reports, найти строку Entry Fee по счёту инвестора.",
+                  "expected_result": "Agent Code пустой, Agent recipient = Партнёр П (существующая логика Partner Code). Agent Commission In Usd = Commission In Usd × Partner Share Entry Fee. Paid to Agent = Agent Commission; Paid to Manager = Commission − Agent Commission.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "Найти строку Subscription Fee.",
+                  "expected_result": "Расчёт и получатель — как для Entry Fee, с Partner Share Subscription Fee.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 5,
+                  "action": "Дождаться прибыльных сделок по стратегии (или открыть/закрыть сделку на счёте ММ), затем отключиться от стратегии (Disconnect) для начисления Performance Fee.",
+                  "expected_result": "Performance Fee начислена.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 6,
+                  "action": "Найти строку Performance Fee в Manager Reports.",
+                  "expected_result": "Расчёт и получатель — как для Entry Fee, с Partner Share Performance Fee. Доля ММ (PER fee) не изменилась по сравнению с подключением без кодов.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 7,
+                  "action": "Проверить начисление ребейтов за скопированные сделки (отчёт по ребейтам / Partnership Area).",
+                  "expected_result": "Ребейты получает: Партнёр П.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "E2E",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990018,
+              "title": "Agent Code: проверить распределение комиссий — оба кода пустые",
+              "description": "Цель: проверить распределение комиссий, когда Agent Code и Partner Code пустые (поведение до фичи).\nОжидаемый результат: агентская доля Entry / Subscription / Performance Fee уходит Партнёру ММ, Agent Code пустой, Partner Code — код Партнёра Р; ребейты получает Партнёр Р; остаток комиссий и PER fee остаются у ММ.\nПримечание: Получатель агентской комиссии по умолчанию: по Wiki «Pay commissions to Money Manager and Agent» — вышестоящий партнёр ММ (далее Партнёр ММ); в #30496 AC 8 — «default registration partner structure». Ожидание записано по Wiki, при расхождении зафиксировать фактического получателя и уточнить у BA. Этот кейс — базовый для сравнения доли ММ (PER fee) в кейсах 990015–990017.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nДля Инвестора поле Agent Code отображается: в Manager Area → Users → найти пользователя → вкладка Partnership → блок Info «Display manage Agent field» = Display, «Allow manage Partner Codes» включена, «Display Partner Code field» не Hide.\nЕсть партнёр-агент (далее Агент А) с действующим кодом.\nКакой код вводится в Agent Code (IB Code, Partner Code или отдельный код), уточнить у BA; до уточнения использовать IB Code Агента А.\nЕсть второй партнёр (далее Партнёр П) с действующим Partner Code. Агент А, Партнёр П и Партнёр Р — три разных пользователя.\nУ стратегии настроены Entry Fee, Subscription Fee и Performance Fee с ненулевой долей агента (Manager Area → Copy Trading → Managers → стратегия → GENERAL → Partner Share для каждой комиссии). Зафиксировать суммы и проценты.\nУ ММ есть вышестоящий партнёр (далее Партнёр ММ), отличный от Агента А, Партнёра П и Партнёра Р.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "critical",
+              "type": "other",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "e2e",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Открыть Member Area → Copy Trading → Available Strategies → открыть стратегию → Connect to strategy. Agent Code: пусто; Partner Code: пусто.",
+                  "expected_result": "Ошибок валидации нет.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Нажать Connect, пройти Deposit (сумма ≥ мин. инвестиция + Entry Fee + Subscription Fee).",
+                  "expected_result": "Подключение создано, Entry Fee и Subscription Fee списаны с депозита.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Открыть Manager Area → Copy Trading → Manager Reports, найти строку Entry Fee по счёту инвестора.",
+                  "expected_result": "Agent Code пустой, Agent recipient = Партнёр ММ. Agent Commission In Usd = Commission In Usd × Partner Share Entry Fee. Paid to Agent = Agent Commission; Paid to Manager = Commission − Agent Commission.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "Найти строку Subscription Fee.",
+                  "expected_result": "Расчёт и получатель — как для Entry Fee, с Partner Share Subscription Fee.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 5,
+                  "action": "Дождаться прибыльных сделок по стратегии (или открыть/закрыть сделку на счёте ММ), затем отключиться от стратегии (Disconnect) для начисления Performance Fee.",
+                  "expected_result": "Performance Fee начислена.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 6,
+                  "action": "Найти строку Performance Fee в Manager Reports.",
+                  "expected_result": "Расчёт и получатель — как для Entry Fee, с Partner Share Performance Fee. Зафиксировать долю ММ (PER fee) как базовую для сравнения в кейсах 990015–990017.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 7,
+                  "action": "Проверить начисление ребейтов за скопированные сделки (отчёт по ребейтам / Partnership Area).",
+                  "expected_result": "Ребейты получает: Партнёр Р (регистрации).",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "E2E",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990019,
+              "title": "Agent Code: проверить распределение комиссий без доли агента",
+              "description": "Цель: проверить, что при нулевой доле агента вся комиссия остаётся у ММ, а Agent Code ни на что не влияет.\nОжидаемый результат: Agent Commission = 0, Paid to Agent = 0, Paid to Manager = Commission.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nДля Инвестора поле Agent Code отображается: в Manager Area → Users → найти пользователя → вкладка Partnership → блок Info «Display manage Agent field» = Display, «Allow manage Partner Codes» включена, «Display Partner Code field» не Hide.\nЕсть партнёр-агент (далее Агент А) с действующим кодом.\nКакой код вводится в Agent Code (IB Code, Partner Code или отдельный код), уточнить у BA; до уточнения использовать IB Code Агента А.\nУ стратегии Entry Fee настроена, Partner Share = 0 (или не задан).",
+              "postconditions": null,
+              "priority": "low",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "e2e",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Подключиться к стратегии с Agent Code Агента А.",
+                  "expected_result": "Подключение создано.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Проверить в Manager Area → Copy Trading → Investors, что у подключения сохранён Agent Code.",
+                  "expected_result": "Agent Code = код Агента А, Agent recipient = Агент А.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Открыть Manager Area → Copy Trading → Manager Reports, строка Entry Fee.",
+                  "expected_result": "Agent Commission In Usd = 0, Paid to Agent = 0, Paid to Manager = Commission In Usd.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Extended",
+                "E2E",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            }
+          ]
+        },
+        {
+          "id": 99004,
+          "title": "30563 Mobile: поле Agent Code",
+          "description": "Мобильное приложение iOS/Android.",
+          "preconditions": null,
+          "suites": [],
+          "cases": [
+            {
+              "id": 990020,
+              "title": "Agent Code: отобразить поле в мобильном приложении",
+              "description": "Цель: проверить расположение и отображение поля Agent Code на экране подключения к стратегии на iOS и Android.\nОжидаемый результат: поле отображается под Partner Code, при открытой клавиатуре поле и кнопка подтверждения остаются видимыми, подписи и поле читаемы в светлой и тёмной теме на обеих платформах.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nДля Инвестора поле Agent Code отображается: в Manager Area → Users → найти пользователя → вкладка Partnership → блок Info «Display manage Agent field» = Display, «Allow manage Partner Codes» включена, «Display Partner Code field» не Hide.\nУстройства: iOS и Android, последние сборки приложения.",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "smoke",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Войти в приложение под Инвестором, открыть Мобильное приложение → Copy Trading → открыть стратегию → Connect to strategy.",
+                  "expected_result": "Экран подключения открыт.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Проверить блок кодов.",
+                  "expected_result": "Блок Agent Code с подсказкой и полем ввода расположен под Partner Code, как в макете.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Тапнуть в поле Agent Code.",
+                  "expected_result": "Открывается клавиатура, поле и кнопка подтверждения остаются видимыми (экран прокручивается).",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "Переключить тему устройства на тёмную и обратно.",
+                  "expected_result": "Поле, подписи и плейсхолдер читаемы в светлой и тёмной теме, элементы не сливаются с фоном.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 5,
+                  "action": "Повторить шаги 1–4 на второй платформе.",
+                  "expected_result": "Поведение одинаковое на iOS и Android.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Smoke",
+                "Functional",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990021,
+              "title": "Agent Code: подключиться с валидным кодом в мобильном приложении",
+              "description": "Цель: проверить, что подключение с валидным Agent Code из приложения создаётся и код сохраняется.\nОжидаемый результат: подключение создано; в Manager Area у подключения Agent Code и Agent recipient = Агент А.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nДля Инвестора поле Agent Code отображается: в Manager Area → Users → найти пользователя → вкладка Partnership → блок Info «Display manage Agent field» = Display, «Allow manage Partner Codes» включена, «Display Partner Code field» не Hide.\nЕсть партнёр-агент (далее Агент А) с действующим кодом.\nКакой код вводится в Agent Code (IB Code, Partner Code или отдельный код), уточнить у BA; до уточнения использовать IB Code Агента А.",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "smoke",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "e2e",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Открыть Мобильное приложение → Copy Trading → открыть стратегию → Connect to strategy, ввести код Агента А в Agent Code.",
+                  "expected_result": "Ошибок нет.",
+                  "data": "Agent Code: код Агента А",
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Подтвердить и пройти шаг Deposit.",
+                  "expected_result": "Подключение создано.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Открыть подключение в Manager Area → Copy Trading → Investors.",
+                  "expected_result": "Agent Code = код Агента А, Agent recipient = Агент А.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Smoke",
+                "E2E",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990022,
+              "title": "Agent Code: проверить валидацию несуществующего кода в мобильном приложении",
+              "description": "Цель: проверить блокировку подключения с несуществующим Agent Code.\nОжидаемый результат: показана ошибка «Wrong agent code» (текст как в web), переход к депозиту заблокирован.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nДля Инвестора поле Agent Code отображается: в Manager Area → Users → найти пользователя → вкладка Partnership → блок Info «Display manage Agent field» = Display, «Allow manage Partner Codes» включена, «Display Partner Code field» не Hide.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "negative",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Открыть Мобильное приложение → Copy Trading → открыть стратегию → Connect to strategy, ввести несуществующий Agent Code.",
+                  "expected_result": "—",
+                  "data": "Agent Code: Код допустимого формата и длины, которого нет в системе (например, действующий код Агента А с изменённым последним символом)",
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Подтвердить.",
+                  "expected_result": "Под полем «Wrong agent code», шаг Deposit не открывается.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Оставить Agent Code пустым и подтвердить.",
+                  "expected_result": "Переход к Deposit разрешён.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "Functional",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990023,
+              "title": "Agent Code: управлять видимостью поля в мобильном приложении",
+              "description": "Цель: проверить, что настройки Manager Area управляют видимостью поля Agent Code в мобильном приложении.\nОжидаемый результат: поле не отображается при Hide у пользователя, при Hide на Node (Not Specified у пользователя), при выключенной «Allow manage Partner Codes» и при «Display Partner Code field» = Hide; при Display и остальных настройках не скрытых — отображается.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "negative",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "e2e",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "В Manager Area у Инвестора «Display manage Agent field» = Hide. Перезайти в приложение, открыть Мобильное приложение → Copy Trading → открыть стратегию → Connect to strategy.",
+                  "expected_result": "Поле Agent Code не отображается.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "У Инвестора Not Specified, на Node N — Hide. Перезайти, открыть экран подключения.",
+                  "expected_result": "Поле не отображается.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "У Инвестора Display, «Allow manage Partner Codes» выключена. Перезайти, открыть экран подключения.",
+                  "expected_result": "Поле не отображается.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "У Инвестора Display, «Allow manage Partner Codes» включена, «Display Partner Code field» = Hide. Перезайти, открыть экран подключения.",
+                  "expected_result": "Поля Partner Code и Agent Code не отображаются.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 5,
+                  "action": "У Инвестора Display, остальные настройки не скрыты. Перезайти, открыть экран подключения.",
+                  "expected_result": "Поле отображается.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "E2E",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            }
+          ]
+        },
+        {
+          "id": 99005,
+          "title": "30653 Manager Area: отслеживание Agent Code",
+          "description": "Отображение кодов и получателей в Manager Area.",
+          "preconditions": null,
+          "suites": [],
+          "cases": [
+            {
+              "id": 990024,
+              "title": "Agent Code: отобразить коды и получателей в списке Investors",
+              "description": "Цель: проверить новые колонки списка Manager Area → Copy Trading → Investors.\nОжидаемый результат: в списке есть колонки Agent Code, Agent recipient, Partner Code, Partner Recipient; для подключения с кодами показаны введённые коды и их получатели, для подключения без кодов — пустой Agent Code и автоматически подставленный Partner Code Партнёра Р; поиск по коду находит подключение.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nЕсть партнёр-агент (далее Агент А) с действующим кодом.\nКакой код вводится в Agent Code (IB Code, Partner Code или отдельный код), уточнить у BA; до уточнения использовать IB Code Агента А.\nЕсть второй партнёр (далее Партнёр П) с действующим Partner Code. Агент А, Партнёр П и Партнёр Р — три разных пользователя.\nСозданы подключения Инвестора: П1 — Agent Code Агента А + Partner Code Партнёра П; П2 — без кодов.\nУ ММ есть вышестоящий партнёр (далее Партнёр ММ), отличный от Агента А, Партнёра П и Партнёра Р.",
+              "postconditions": null,
+              "priority": "high",
+              "severity": "normal",
+              "type": "smoke",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Открыть Manager Area → Copy Trading → Investors.",
+                  "expected_result": "Список открывается, есть колонки Agent Code, Agent recipient, Partner Code, Partner Recipient.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Найти подключение П1.",
+                  "expected_result": "Agent Code = код Агента А, Agent recipient = Агент А, Partner Code = код Партнёра П, Partner Recipient = Партнёр П.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Найти подключение П2.",
+                  "expected_result": "Agent Code пустой, Agent recipient = Партнёр ММ; Partner Code = код Партнёра Р (подставлен автоматически), Partner Recipient = Партнёр Р.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "Выполнить поиск по таблице по коду Агента А.",
+                  "expected_result": "Поиск работает, найдено П1.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Smoke",
+                "Functional",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990025,
+              "title": "Agent Code: отобразить коды в карточке инвестора",
+              "description": "Цель: проверить поля только для чтения во вкладке GENERAL карточки инвестора.\nОжидаемый результат: отображаются Agent Code («Not set», если пусто), Agent recipient, Partner Code, Partner Recipient; редактировать их нельзя.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nЕсть партнёр-агент (далее Агент А) с действующим кодом.\nКакой код вводится в Agent Code (IB Code, Partner Code или отдельный код), уточнить у BA; до уточнения использовать IB Code Агента А.\nЕсть второй партнёр (далее Партнёр П) с действующим Partner Code. Агент А, Партнёр П и Партнёр Р — три разных пользователя.\nСозданы подключения Инвестора: П1 — Agent Code Агента А + Partner Code Партнёра П; П2 — без кодов.\nУ ММ есть вышестоящий партнёр (далее Партнёр ММ), отличный от Агента А, Партнёра П и Партнёра Р.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Открыть Copy Trading → Investors → П1 → View → GENERAL.",
+                  "expected_result": "Agent Code, Agent recipient, Partner Code, Partner Recipient заполнены как в списке.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Попробовать изменить поля.",
+                  "expected_result": "Поля только для чтения.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Открыть П2 → View → GENERAL.",
+                  "expected_result": "Agent Code = «Not set» (или пусто), Partner Code = код Партнёра Р.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "Functional",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990026,
+              "title": "Agent Code: отобразить коды во вкладке Investors менеджера",
+              "description": "Цель: проверить новые колонки в Copy Trading → Managers → стратегия → INVESTORS.\nОжидаемый результат: у строк инвесторов отображаются Agent Code, Agent recipient, Partner Code, Partner Recipient; Managers list и вкладка GENERAL без новых полей.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nЕсть партнёр-агент (далее Агент А) с действующим кодом.\nКакой код вводится в Agent Code (IB Code, Partner Code или отдельный код), уточнить у BA; до уточнения использовать IB Code Агента А.\nЕсть второй партнёр (далее Партнёр П) с действующим Partner Code. Агент А, Партнёр П и Партнёр Р — три разных пользователя.\nСозданы подключения Инвестора: П1 — Agent Code Агента А + Partner Code Партнёра П; П2 — без кодов.\nУ ММ есть вышестоящий партнёр (далее Партнёр ММ), отличный от Агента А, Партнёра П и Партнёра Р.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Открыть Copy Trading → Managers.",
+                  "expected_result": "В списке стратегий нет колонок Agent Code / Agent recipient.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Открыть стратегию ММ → вкладка GENERAL.",
+                  "expected_result": "Новых полей Agent Code нет.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Открыть вкладку INVESTORS.",
+                  "expected_result": "Есть колонки Agent Code, Agent recipient, Partner Code, Partner Recipient; для П1 и П2 значения как в списке Investors.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "Functional",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990027,
+              "title": "Agent Code: отобразить коды в Manager Reports",
+              "description": "Цель: проверить данные Agent Code и Partner Code в Manager Area → Copy Trading → Manager Reports.\nОжидаемый результат: у строк комиссий отображаются Agent Code и Agent recipient, в View data — Agent Code, Agent recipient, Partner Code, Partner Recipient; Paid to Agent равен Agent Commission In Usd и выплачен Agent recipient; для подключения без кодов Partner Code — код Партнёра Р.\nПримечание: #30653 AC 5 требует поля в View data, Wiki и описание фичи — колонки в списке; проверяются оба места, расхождение зафиксировать.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nЕсть партнёр-агент (далее Агент А) с действующим кодом.\nКакой код вводится в Agent Code (IB Code, Partner Code или отдельный код), уточнить у BA; до уточнения использовать IB Code Агента А.\nЕсть второй партнёр (далее Партнёр П) с действующим Partner Code. Агент А, Партнёр П и Партнёр Р — три разных пользователя.\nСозданы подключения Инвестора: П1 — Agent Code Агента А + Partner Code Партнёра П; П2 — без кодов.\nПо подключениям начислена Entry Fee.\nУ ММ есть вышестоящий партнёр (далее Партнёр ММ), отличный от Агента А, Партнёра П и Партнёра Р.",
+              "postconditions": null,
+              "priority": "medium",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Открыть Manager Area → Copy Trading → Manager Reports, найти строки по счёту П1.",
+                  "expected_result": "Есть Agent Code = код Агента А и Agent recipient = Агент А.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Открыть View data у строки.",
+                  "expected_result": "В деталях отображаются Agent Code, Agent recipient, Partner Code, Partner Recipient.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 3,
+                  "action": "Сравнить Agent Commission In Usd и Paid to Agent.",
+                  "expected_result": "Paid to Agent соответствует Agent Commission и выплачен Agent recipient.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 4,
+                  "action": "Найти строку Entry Fee по счёту П2 и открыть View data.",
+                  "expected_result": "Agent Code пустой, Agent recipient = Партнёр ММ, Partner Code = код Партнёра Р, Partner Recipient = Партнёр Р.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 5,
+                  "action": "Проверить существующие колонки (Commission, Commission In Usd, Paid to Manager).",
+                  "expected_result": "Колонки на месте, значения заполнены.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Critical Path",
+                "Functional",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            },
+            {
+              "id": 990028,
+              "title": "Agent Code: отобразить запись о подключении в Audit инвестора",
+              "description": "Цель: проверить запись в AUDIT карточки инвестора о создании подключения с кодами.\nОжидаемый результат: есть запись с датой и временем создания, Agent Code (или «Not set»), Agent recipient, Partner Code, Partner Recipient; для подключения без кодов Partner Code — код Партнёра Р.\nПримечание: в #30653 AC 7 пункт помечен как опциональный — если записи нет, уточнить у BA, реализован ли он.",
+              "preconditions": "Окружение: test-env.\nПользователь-инвестор (далее Инвестор) привязан к Node N, у него есть партнёр регистрации (далее Партнёр Р).\nЕсть одобренная стратегия Money Manager (далее ММ).\nЕсть партнёр-агент (далее Агент А) с действующим кодом.\nКакой код вводится в Agent Code (IB Code, Partner Code или отдельный код), уточнить у BA; до уточнения использовать IB Code Агента А.\nЕсть второй партнёр (далее Партнёр П) с действующим Partner Code. Агент А, Партнёр П и Партнёр Р — три разных пользователя.\nСозданы подключения Инвестора: П1 — Agent Code Агента А + Partner Code Партнёра П; П2 — без кодов.\nУ ММ есть вышестоящий партнёр (далее Партнёр ММ), отличный от Агента А, Партнёра П и Партнёра Р.",
+              "postconditions": null,
+              "priority": "low",
+              "severity": "normal",
+              "type": "other",
+              "behavior": "positive",
+              "automation": "is-not-automated",
+              "status": "draft",
+              "is_flaky": "no",
+              "layer": "functional",
+              "milestone": null,
+              "custom_fields": [
+                {
+                  "id": 3,
+                  "internal_id": 3,
+                  "title": "Case Kind",
+                  "type": 3,
+                  "value": [
+                    "Checklist"
+                  ]
+                }
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {
+                  "position": 1,
+                  "action": "Открыть Copy Trading → Investors → П1 → View → AUDIT.",
+                  "expected_result": "Есть запись о создании подключения с датой/временем, Agent Code, Agent recipient, Partner Code, Partner Recipient.",
+                  "data": null,
+                  "attachments": []
+                },
+                {
+                  "position": 2,
+                  "action": "Открыть AUDIT у П2.",
+                  "expected_result": "В записи Agent Code = «Not set», Partner Code = код Партнёра Р (подставлен автоматически), Partner Recipient = Партнёр Р.",
+                  "data": null,
+                  "attachments": []
+                }
+              ],
+              "tags": [
+                "Extended",
+                "Functional",
+                "30700",
+                "Agent Code",
+                "Checklist"
+              ],
+              "params": [],
+              "is_muted": "no"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

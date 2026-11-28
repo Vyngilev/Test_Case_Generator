@@ -1,0 +1,492 @@
+{
+  "story": "FEATURE-30700",
+  "task_dir": "requirements/FEATURE-30700",
+  "max_depth": 1,
+  "sources": [
+    {
+      "id": "S01",
+      "ref": "azure_work_item:30496",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+          "line": 10,
+          "section": "Feature #30700 — Add Agent Code in CT",
+          "field": "other"
+        },
+        {
+          "file": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+          "line": 56,
+          "section": "US-30496 — [MA] add Agent Code to CT strategy",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+      "note": "Прочитан через MCP 2026-11-22 (Description, AC, комментарии); дословно в FEATURE-30700_azure.md",
+      "blocks": null
+    },
+    {
+      "id": "S02",
+      "ref": "azure_work_item:30563",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+          "line": 10,
+          "section": "Feature #30700 — Add Agent Code in CT",
+          "field": "other"
+        },
+        {
+          "file": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+          "line": 90,
+          "section": "US-30563 — Mobile | Add Agent Code to CT",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+      "note": "Прочитан через MCP 2026-11-22 (Description, AC, комментарии); дословно в FEATURE-30700_azure.md",
+      "blocks": null
+    },
+    {
+      "id": "S03",
+      "ref": "azure_work_item:30653",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+          "line": 10,
+          "section": "Feature #30700 — Add Agent Code in CT",
+          "field": "other"
+        },
+        {
+          "file": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+          "line": 116,
+          "section": "US-30653 — Manager Area : Track Agent Code routing",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+      "note": "Прочитан через MCP 2026-11-22 (Description, AC, комментарии); дословно в FEATURE-30700_azure.md",
+      "blocks": null
+    },
+    {
+      "id": "S04",
+      "ref": "azure_work_item:32445",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+          "line": 10,
+          "section": "Feature #30700 — Add Agent Code in CT",
+          "field": "other"
+        },
+        {
+          "file": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+          "line": 166,
+          "section": "US-32445 — Manager Area : Add Agent Code configuration Rule",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+      "note": "Прочитан через MCP 2026-11-22 (Description, AC, комментарии); дословно в FEATURE-30700_azure.md",
+      "blocks": null
+    },
+    {
+      "id": "S05",
+      "ref": "azure_work_item:21873",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+          "line": 10,
+          "section": "Feature #30700 — Add Agent Code in CT",
+          "field": "other"
+        },
+        {
+          "file": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+          "line": 179,
+          "section": "BA task #21873 (Related, Done) — Add \"Agent Code\" field in Copy Trading connecti",
+          "field": "related"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+      "note": "BA task (Done), текст прочитан через MCP 2026-11-22; дублирует AC стори",
+      "blocks": null
+    },
+    {
+      "id": "S06",
+      "ref": "https://ppl-ai-file-upload.s3.amazonaws.com/web/direct-files/attachments/images/163339466/abcd8cd6-42a4-4511-8fbf-064ea23179b7/image-2.jpg",
+      "type": "image",
+      "how_to_read": "Read после сохранения; иначе — запросить файл",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+          "line": 29,
+          "section": "Description",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "SOURCE_UNAVAILABLE",
+      "local_copy": null,
+      "note": "Решение QA Engineer в чате 2026-11-22: «Не влияют, генерируй» — требования берутся из AC стори и Wiki",
+      "blocks": [
+        "NONE"
+      ]
+    },
+    {
+      "id": "S07",
+      "ref": "https://ppl-ai-file-upload.s3.amazonaws.com/web/direct-files/attachments/images/163339466/ae72c55a-695b-45cb-9b7c-b2604aaf12e4/image-2.jpg",
+      "type": "image",
+      "how_to_read": "Read после сохранения; иначе — запросить файл",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+          "line": 32,
+          "section": "Description",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "SOURCE_UNAVAILABLE",
+      "local_copy": null,
+      "note": "Решение QA Engineer в чате 2026-11-22: «Не влияют, генерируй» — требования берутся из AC стори и Wiki",
+      "blocks": [
+        "NONE"
+      ]
+    },
+    {
+      "id": "S08",
+      "ref": "https://ppl-ai-file-upload.s3.amazonaws.com/web/direct-files/attachments/images/163339466/3aa94e4b-cc2d-4d50-ba29-37a27e8c2b30/image-3.jpg",
+      "type": "image",
+      "how_to_read": "Read после сохранения; иначе — запросить файл",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+          "line": 34,
+          "section": "Description",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "SOURCE_UNAVAILABLE",
+      "local_copy": null,
+      "note": "Решение QA Engineer в чате 2026-11-22: «Не влияют, генерируй» — требования берутся из AC стори и Wiki",
+      "blocks": [
+        "NONE"
+      ]
+    },
+    {
+      "id": "S09",
+      "ref": "https://ppl-ai-file-upload.s3.amazonaws.com/web/direct-files/attachments/images/163339466/4c519650-af24-4726-bda5-2fb196910734/image.jpg",
+      "type": "image",
+      "how_to_read": "Read после сохранения; иначе — запросить файл",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/FEATURE-30700/FEATURE-30700_azure.md",
+          "line": 46,
+          "section": "Description",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "SOURCE_UNAVAILABLE",
+      "local_copy": null,
+      "note": "Решение QA Engineer в чате 2026-11-22: «Не влияют, генерируй» — требования берутся из AC стори и Wiki",
+      "blocks": [
+        "NONE"
+      ]
+    },
+    {
+      "id": "S10",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki?pagePath=/Business-Analysis/Member-Area/Copy-Trading/Strategy-Connection,-Fees-Charging,-and-Money-Manager-Payout-Flow/Copy-Trading:-Commission-Distribution-Logic-for-Partner-Code-and-Agent-Code",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
+      "depth": 1,
+      "parent": "S01",
+      "found_in": [
+        {
+          "file": "US-30496 AC-13",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/FEATURE-30700/sources/W1_CT_Commission_Distribution_Logic.md",
+      "note": "Копия из локального снимка Wiki 3b9732bbc (2026-11-21), sync 2026-11-22",
+      "blocks": null
+    },
+    {
+      "id": "S11",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki?pagePath=/Business-Analysis/Member-Area/Copy-Trading/Investor/Connect-or-Disconnect-Strategy",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
+      "depth": 1,
+      "parent": "S01",
+      "found_in": [
+        {
+          "file": "search_wiki Agent Code",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/FEATURE-30700/sources/W2_Connect_or_Disconnect_Strategy.md",
+      "note": "Копия из локального снимка Wiki 3b9732bbc (2026-11-21), sync 2026-11-22",
+      "blocks": null
+    },
+    {
+      "id": "S12",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki?pagePath=/Business-Analysis/Manager-Area/[MA]-Users/[MA]-Partnership-section",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
+      "depth": 1,
+      "parent": "S04",
+      "found_in": [
+        {
+          "file": "US-32445 Description",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/FEATURE-30700/sources/W3_MA_Partnership_section.md",
+      "note": "Копия из локального снимка Wiki 3b9732bbc (2026-11-21), sync 2026-11-22",
+      "blocks": null
+    },
+    {
+      "id": "S13",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki?pagePath=/Business-Analysis/Manager-Area/[MA]-Regions/[MA]-Nodes",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
+      "depth": 1,
+      "parent": "S04",
+      "found_in": [
+        {
+          "file": "US-32445 Description",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/FEATURE-30700/sources/W4_MA_Nodes.md",
+      "note": "Копия из локального снимка Wiki 3b9732bbc (2026-11-21), sync 2026-11-22",
+      "blocks": null
+    },
+    {
+      "id": "S14",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki?pagePath=/Business-Analysis/Manager-Area/[MA]-Copy-Trading/[MA]-Investors",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
+      "depth": 1,
+      "parent": "S03",
+      "found_in": [
+        {
+          "file": "US-30653 Scope",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/FEATURE-30700/sources/W5_MA_Investors.md",
+      "note": "Копия из локального снимка Wiki 3b9732bbc (2026-11-21), sync 2026-11-22",
+      "blocks": null
+    },
+    {
+      "id": "S15",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki?pagePath=/Business-Analysis/Manager-Area/[MA]-Copy-Trading/[MA]-Managers",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
+      "depth": 1,
+      "parent": "S03",
+      "found_in": [
+        {
+          "file": "US-30653 Scope",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/FEATURE-30700/sources/W6_MA_Managers.md",
+      "note": "Копия из локального снимка Wiki 3b9732bbc (2026-11-21), sync 2026-11-22",
+      "blocks": null
+    },
+    {
+      "id": "S16",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki?pagePath=/Business-Analysis/Manager-Area/[MA]-Copy-Trading/[MA]-Manager-Reports",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
+      "depth": 1,
+      "parent": "S03",
+      "found_in": [
+        {
+          "file": "US-30653 Scope",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/FEATURE-30700/sources/W7_MA_Manager_Reports.md",
+      "note": "Копия из локального снимка Wiki 3b9732bbc (2026-11-21), sync 2026-11-22",
+      "blocks": null
+    },
+    {
+      "id": "S17",
+      "ref": "azure_attachment:04468710-26ab-4bad-8e8f-afd713b9e991",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 1,
+      "parent": "S01",
+      "found_in": [
+        {
+          "file": "US-30496 attachment CT config.drawio.png",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/FEATURE-30700/sources/D1_CT_config_diagram.md",
+      "note": "Диаграмма прочитана через MCP 2026-11-22",
+      "blocks": null
+    },
+    {
+      "id": "S18",
+      "ref": "azure_attachment:c64ae025-93a7-4db6-801b-192134a28d47",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 1,
+      "parent": "S01",
+      "found_in": [
+        {
+          "file": "US-30496 attachment Fee calculation drawio",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/FEATURE-30700/sources/D2_Fee_distribution_diagram.md",
+      "note": "Диаграмма прочитана через MCP 2026-11-22",
+      "blocks": null
+    },
+    {
+      "id": "S19",
+      "ref": "azure_attachment:8db6b1bc-ddc8-41a7-8843-a9ccac817e2c",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 1,
+      "parent": "S05",
+      "found_in": [
+        {
+          "file": "BA task 21873 Description image",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "SOURCE_UNAVAILABLE",
+      "local_copy": null,
+      "note": "Решение QA Engineer в чате 2026-11-22: «Не влияют, генерируй» — требования берутся из AC стори и Wiki",
+      "blocks": [
+        "NONE"
+      ]
+    },
+    {
+      "id": "S20",
+      "ref": "azure_attachment:54df76df-a432-4dae-bc15-38a1979cddd4",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 1,
+      "parent": "S05",
+      "found_in": [
+        {
+          "file": "BA task 21873 Description image",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "SOURCE_UNAVAILABLE",
+      "local_copy": null,
+      "note": "Решение QA Engineer в чате 2026-11-22: «Не влияют, генерируй» — требования берутся из AC стори и Wiki",
+      "blocks": [
+        "NONE"
+      ]
+    },
+    {
+      "id": "S21",
+      "ref": "azure_attachment:41f5b90c-5a72-4d45-bada-24c4b47987c4",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 1,
+      "parent": "S05",
+      "found_in": [
+        {
+          "file": "BA task 21873 Description image",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "SOURCE_UNAVAILABLE",
+      "local_copy": null,
+      "note": "Решение QA Engineer в чате 2026-11-22: «Не влияют, генерируй» — требования берутся из AC стори и Wiki",
+      "blocks": [
+        "NONE"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "num_turns": 2,
+  "total_cost_usd": 0.5542220999999999,
+  "modelUsage": {
+    "claude-sonnet-5-5": {
+      "inputTokens": 62,
+      "outputTokens": 22471,
+      "cacheReadInputTokens": 432666,
+      "cacheCreationInputTokens": 97405,
+      "webSearchRequests": 0,
+      "costUSD": 0.5542220999999999,
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "thinkingTokens": 4469,
+      "canonicalModel": "claude-sonnet-5-5",
+      "provider": "firstParty",
+      "costBasis": "list"
+    }
+  },
+  "subagent_stats": {
+    "spawned": 4,
+    "requested": {
+      "background": 0,
+      "foreground": 0,
+      "unset": 4
+    },
+    "started_in_background": 4,
+    "max_depth": 1,
+    "spawned_by_subagents": 0,
+    "completed": 4,
+    "failed": 0,
+    "killed": {
+      "parent": 0,
+      "user": 0,
+      "system": 0
+    },
+    "refused": {
+      "depth_limit": 0,
+      "concurrency_limit": 0,
+      "budget": 0
+    },
+    "by_type": {
+      "test-case-generator": 2,
+      "test-case-reviewer": 2
+    }
+  },
+  "result": "Workflow пройден до human review. Сервер не запускал, `review_state.json` не трогал, ничего не переводил и не отправлял в Qase.\n\n- **Кейсы:** 7 из лимита 10 (SUMSUB-POA-001, 003–008). Первоначально было 8. POA-002 был дублём POA-001 и слит в него.\n- **Lint:** ошибок 0, предупреждений 0.\n- **Ревью:** был 1 раунд фиксов (001, 002, 007), повторно проверены только 001 и 007.\n- **Вердикты:** PASS — 003 и 004. NEEDS_CLARIFICATION — 001, 005, 006, 007, 008. NEEDS_FIX не осталось.\n- **`work/review.md`:** там ещё значится устаревший NEEDS_FIX по POA-002, потому что этот кейс удалён.\n- **Данные для дашборда:** `output/review_pending/qase_candidates.json` и `output/draft/cases.json`.\n\n**Открытые вопросы к аналитику** (полный список в `work/review.md`):\n1. В каком разделе Manager Area смотреть сохранённый документ и данные KYC.\n2. Как получить от Sumsub документ Proof of Address, который не совпал с типом.\n3. Как называется Object of Proof для Proof of Address.\n4. Какой текст лога, где он пишется и кто может его читать.\n5. Как Liveness, Questionnaire и Identity Document типы отображаются в системе.\n6. AC-16 и AC-17 лежат в `uncovered`, потому что POA-008 всё ещё ссылается на AC-10. Это нужно поправить вместе с остальными вопросами.\n\n**Дальше человеку:**\n1. Запустить `python3 review/server.py` и открыть http://127.0.0.1:8765.\n2. Просмотреть кейсы и ответить на открытые вопросы.\n3. Одобрить кейсы. Перевод и Qase — только после явного подтверждения."
+}
