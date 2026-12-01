@@ -5,10 +5,11 @@
      output/approved/approved_cases.json (экспорт кнопкой Dashboard) → output/approved/qase_approved_ru.json
 
   python3 scripts/dashboard_adapter.py from-qase <qase.json>
-     любой Qase-экспорт → output/draft/cases.json (просмотр существующих кейсов в Dashboard)
+     любой Qase-экспорт → output/draft/cases.json (правка существующих кейсов в Dashboard;
+     ключ QASE-<id> — при выгрузке approved кейс сохранит прежний id и обновится в Qase)
 """
 import sys
-from _common import CONFIG, PATHS, load, save, rel, iter_qase_cases
+from _common import CONFIG, PATHS, load, save, rel, iter_qase_cases, with_required_custom_fields, qase_id_from_key
 from build_qase import envelope
 
 ORDER = CONFIG['qase_case_field_order']
@@ -21,16 +22,31 @@ def approved():
     cases = []
     for c in doc['cases']:
         q = {k: c.get(k, CONFIG['qase_defaults'].get(k)) for k in ORDER}
+        # Служебное поле Qase, не текст кейса: старые черновики без Case Kind получают Checklist.
+        q['custom_fields'] = with_required_custom_fields(q.get('custom_fields'))
+        q['status'] = CONFIG['qase_defaults']['status']  # draft: агент не ставит Ready/Actual
         for i, s in enumerate(q['steps'] or [], 1):
             s['position'] = i
-            s.setdefault('data', '')
-            s.setdefault('expected_result', '')
+            # Test Data: заполненное значение — как есть, пустое (нет/None) — пустая строка (формат Qase, не null)
+            for f in ('data', 'expected_result'):
+                if s.get(f) is None:
+                    s[f] = ''
             s.setdefault('steps', [])
+        # Кейс из Qase (ключ QASE-<id>) сохраняет прежний id → импорт обновит его, а не создаст дубль.
+        # Новые кейсы id не получают: номер выдаёт Qase.
+        qid = qase_id_from_key(c.get('case_key'))
+        if c.get('id') is not None and c.get('id') != qid:
+            raise SystemExit(f'{c.get("case_key")}: id={c.get("id")!r} не совпадает с ключом — '
+                             'id ставится только кейсам, загруженным из Qase (QASE-<id>)')
+        if qid is not None:
+            q = {'id': qid, **q}
         cases.append(q)
     save(PATHS['qase_approved_ru'], envelope(suite_path, cases))
     keys = [c.get('case_key') for c in doc['cases']]
     save(PATHS['work'] / 'approved_keys.json', keys)
-    print(f'OK: {len(cases)} approved → {rel(PATHS["qase_approved_ru"])}')
+    n_upd = sum(1 for c in cases if 'id' in c)
+    print(f'OK: {len(cases)} approved → {rel(PATHS["qase_approved_ru"])} '
+          f'(обновление существующих в Qase: {n_upd}, новых: {len(cases) - n_upd})')
 
 
 def from_qase(path):

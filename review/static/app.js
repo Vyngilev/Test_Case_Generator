@@ -1,0 +1,1195 @@
+/* Valetax QA Workspace — Dashboard UI (V2). API-контракт review/server.py не меняется.
+   Принципы: AI recommends, QA decides; решение QA сохраняется только явным действием;
+   автосохранение пишет черновик в output/review_session.json (не в cases.json и не в решения);
+   localStorage — только настройки интерфейса и аварийная копия, не подтверждение сохранения.
+   Системные тексты интерфейса — на английском; содержимое кейсов не переводится. */
+(function () {
+  'use strict';
+  const L = window.QALogic, esc = L.esc, $ = id => document.getElementById(id);
+  const UI_KEY = 'vqa-ui-v2', UI_KEY_V1 = 'vqa-ui-v1', BACKUP_KEY = 'vqa-backup-v1';
+  const LEFT_W = { def: 300, min: 240, max: 480 };
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage недоступен — работаем без него */ } },
+  };
+
+  const S = {
+    data: null, selected: 0, tab: 'cases', mode: 'view',
+    filters: { q: '', status: 'all', priority: 'all' },
+    cov: { q: '', status: 'all', story: 'all', view: 'table', group: true, panel: null },
+    ws: {},          // рабочие копии по case_key: {case, comment, restored}
+    drafts: {},      // черновики, подтверждённые сервером (review_session.json)
+    autosaved: {},   // case_key → payload последнего успешного автосохранения
+    panels: { left: false, right: true },    // false = развернута; Review Insights при первом открытии свёрнута (ТЗ п.8)
+    leftW: LEFT_W.def, showData: false,      // ширина списка и «Show Test Data» (по умолчанию выключено) — UI preferences
+    sections: { description: true, preconditions: false, postconditions: false },
+    oq: { q: '', kind: 'all' }, cmtOpen: {}, stopping: false, exporting: false, autoExport: 0,
+    density: 'comfortable', overviewHidden: false,
+    busy: false, save: { state: 'idle' },
+    pausedView: false, stopped: false, restarting: false, loaded: false, loadError: '',
+  };
+
+  // ---------------- API ----------------
+  async function api(path, body) {
+    const r = await fetch('/api/' + path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+    let j = {};
+    try { j = await r.json(); } catch (e) { /* не JSON */ }
+    if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+    return j;
+  }
+  let queue = Promise.resolve();
+  function enqueue(fn) { const p = queue.then(fn); queue = p.catch(() => {}); return p; } // записи строго по очереди — без гонок черновика и сохранения
+
+  // ---------------- Данные ----------------
+  const cases = () => (S.data && S.data.draft && S.data.draft.cases) || [];
+  const reviews = () => (S.data && S.data.state && S.data.state.reviews) || {};
+  const keyOf = i => L.ckey(cases()[i], i);
+  const indexOfKey = k => cases().findIndex((c, i) => L.ckey(c, i) === k);
+  const statusOf = i => L.statusOf(reviews(), i);
+  const review = i => reviews()[String(i)] || {};
+  const invalidated = i => review(i).status === 'pending' && review(i).comment === L.INVALIDATED_MSG;
+  const savedComment = i => (invalidated(i) ? '' : String(review(i).comment ?? ''));
+  const backups = () => store.get(BACKUP_KEY, {});
+  // Локальное время в формате сервера (now_iso: YYYY-MM-DDTHH:MM:SS), чтобы сравнивать свежесть браузерной копии и серверного черновика.
+  const localIso = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); };
+  function putBackup(k, p, base) { const b = backups(); b[k] = { case: p.case, comment: p.comment, base, at: localIso() }; store.set(BACKUP_KEY, b); }
+  function dropBackup(k) { const b = backups(); if (k in b) { delete b[k]; store.set(BACKUP_KEY, b); } }
+
+  function work(i = S.selected) {
+    const c = cases()[i]; if (!c) return null;
+    const k = keyOf(i);
+    if (!S.ws[k]) {
+      const d = S.drafts[k], b = backups()[k];
+      let src = null;
+      const bOk = b && b.base === L.caseHash(c);
+      // Берём более свежую копию: браузерная появляется, когда сервер был недоступен и черновик не записался.
+      if (bOk && (!d || String(b.at || '') > String(d.saved_at || ''))) src = { case: b.case, comment: b.comment, at: b.at, origin: 'browser' };
+      else if (d) src = { case: d.case, comment: d.comment, at: d.saved_at, origin: 'server' };
+      S.ws[k] = {
+        case: L.clone(src && src.case ? Object.assign({}, src.case, { case_key: c.case_key }) : c),
+        comment: src && src.comment != null ? String(src.comment) : savedComment(i),
+        restored: src ? { at: src.at, origin: src.origin } : null,
+      };
+      if (src && src.origin === 'server' && dirty(i)) S.autosaved[k] = JSON.stringify(payload(i)); // черновик уже на сервере
+    }
+    return S.ws[k];
+  }
+  const peek = i => S.ws[keyOf(i)];
+  const caseDirty = (i = S.selected) => { const w = peek(i); return !!w && !L.sameCase(w.case, cases()[i]); };
+  const commentDirty = (i = S.selected) => { const w = peek(i); return !!w && String(w.comment ?? '') !== savedComment(i); };
+  const dirty = (i = S.selected) => !!cases()[i] && (caseDirty(i) || commentDirty(i));
+  const dirtyIndexes = () => cases().map((_, i) => i).filter(i => dirty(i));
+  const hasDraft = i => !!S.drafts[keyOf(i)];
+  const stepCount = c => (Array.isArray(c && c.steps) ? c.steps.length : 0);
+  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+
+  async function reload() {
+    const d = await api('data');
+    S.data = d; S.drafts = Object.assign({}, (d.session && d.session.drafts) || {});
+    for (const k of Object.keys(S.ws)) { const i = indexOfKey(k); if (i < 0 || !dirty(i)) delete S.ws[k]; }
+    if (S.selected >= cases().length) S.selected = Math.max(0, cases().length - 1);
+  }
+
+  // ---------------- UI prefs (только удобство) ----------------
+  function persistUi() {
+    store.set(UI_KEY, { selectedKey: cases()[S.selected] ? keyOf(S.selected) : null, tab: S.tab, filters: S.filters, cov: S.cov, panels: S.panels, density: S.density, overviewHidden: S.overviewHidden,
+      leftW: S.leftW, showData: S.showData, sections: S.sections, oq: S.oq });
+  }
+  function restoreUi() {
+    // v2: новые настройки панелей. Из v1 переносятся только фильтры, вкладка и плотность — Review Insights при первом открытии свёрнута.
+    let u = store.get(UI_KEY, null);
+    if (!u) { const v1 = store.get(UI_KEY_V1, {}); u = { selectedKey: v1.selectedKey, tab: v1.tab, filters: v1.filters, cov: v1.cov, density: v1.density, overviewHidden: v1.overviewHidden }; }
+    if (typeof u.leftW === 'number') S.leftW = Math.min(LEFT_W.max, Math.max(LEFT_W.min, u.leftW));
+    S.showData = u.showData === true;
+    if (u.sections) Object.assign(S.sections, u.sections);
+    if (u.oq) Object.assign(S.oq, u.oq);
+    if (u.filters) Object.assign(S.filters, u.filters);
+    if (u.cov) Object.assign(S.cov, u.cov);
+    if (u.panels) Object.assign(S.panels, u.panels);
+    if (u.density === 'compact' || u.density === 'comfortable') S.density = u.density;
+    S.overviewHidden = !!u.overviewHidden;
+    if (u.tab === 'coverage' || u.tab === 'questions') S.tab = u.tab;
+    return u;
+  }
+
+  // ---------------- Toasts ----------------
+  function toast(msg, kind = 'info', ms = 4500) {
+    const t = document.createElement('div');
+    t.className = 'toast ' + kind; t.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    t.innerHTML = '<span style="flex:1">' + esc(msg) + '</span><button aria-label="Close">×</button>';
+    t.querySelector('button').onclick = () => t.remove();
+    $('toasts').appendChild(t);
+    if (ms) setTimeout(() => t.remove(), ms);
+  }
+
+  // ---------------- Save state ----------------
+  function computeSave() {
+    if (S.save.state === 'failed' || S.save.state === 'saving') return S.save;
+    const i = S.selected;
+    if (!cases()[i] || !dirty(i)) return dirtyIndexes().length ? { state: 'draft', other: true } : { state: 'saved' };
+    if (S.autosaved[keyOf(i)] === JSON.stringify(payload(i))) return { state: 'draft', at: (S.drafts[keyOf(i)] || {}).saved_at };
+    return { state: 'unsaved' };
+  }
+  function renderSaveState() {
+    drawStatusbar();
+    const el = $('savestate'); if (!el) return;
+    const s = computeSave();
+    const label = {
+      saved: 'Saved',
+      unsaved: 'Unsaved changes',
+      saving: 'Saving…',
+      draft: s.other ? 'Unsaved changes in ' + plural(dirtyIndexes().length, 'other case') : 'Unsaved changes · draft kept' + (s.at ? ' ' + String(s.at).slice(11, 16) : ''),
+      failed: 'Save failed',
+    }[s.state] || '';
+    const tip = {
+      saved: 'All changes saved — everything is stored on the server.',
+      unsaved: 'Changes are not stored yet. A draft is autosaved in about 1 second.',
+      saving: 'Writing to the server…',
+      draft: s.other ? 'Other test cases have edits that are not applied yet. Drafts are stored on the server (output/review_session.json) and survive a reload.' : 'Draft is stored on the server (output/review_session.json) and survives a reload. Click Save changes to apply it to the test case.',
+      failed: 'Write error: ' + (s.error || '') + '. A copy is kept in this browser only.',
+    }[s.state] || '';
+    if (s.state === 'failed' && srv.state !== 'on') { el.className = 'savestate failed'; el.title = 'The server is not running. Your edits are kept in this browser and are saved automatically when the server is back.'; el.innerHTML = '<span class="ind" aria-hidden="true"></span><span>Server stopped · edits kept in browser</span>'; const sv0 = $('btn-save'); if (sv0) sv0.disabled = true; return; }
+    el.className = 'savestate ' + (s.state === 'draft' ? 'unsaved' : s.state); el.title = tip;
+    el.innerHTML = '<span class="ind" aria-hidden="true"></span><span>' + esc(label) + '</span>' + (s.state === 'failed' ? ' <button class="btn sm" data-act="retry-save">Retry</button>' : '');
+    const sv = $('btn-save'); if (sv) sv.disabled = S.busy || !dirty();
+  }
+  const setSave = (state, extra) => { S.save = Object.assign({ state }, extra || {}); renderSaveState(); };
+
+  // ---------------- Автосохранение черновика ----------------
+  let autoTimer = null;
+  function payload(i) {
+    const w = peek(i);
+    return { index: i, case: caseDirty(i) ? L.normalizeCase(w.case) : null, comment: String((w && w.comment) ?? ''), auto: true };
+  }
+  function scheduleAutosave() { clearTimeout(autoTimer); const i = S.selected; autoTimer = setTimeout(() => autosave(i), 1200); }
+  async function autosave(i = S.selected) {
+    clearTimeout(autoTimer); autoTimer = null;
+    if (!cases()[i]) return true;
+    const k = keyOf(i);
+    if (!dirty(i)) {
+      if (S.drafts[k]) { try { await enqueue(() => api('autosave', { index: i, clear: true, auto: true })); delete S.drafts[k]; delete S.autosaved[k]; } catch (e) { /* черновик останется */ } }
+      dropBackup(k); if (S.save.state === 'failed') S.save = { state: 'idle' }; renderSaveState(); renderList(); return true;
+    }
+    const p = payload(i), ps = JSON.stringify(p);
+    if (S.autosaved[k] === ps) return true;
+    setSave('saving');
+    try {
+      const r = await enqueue(() => api('autosave', p));
+      S.drafts[k] = { case: p.case, comment: p.comment, saved_at: r.saved_at }; S.autosaved[k] = ps; dropBackup(k);
+      S.save = { state: 'idle' }; renderSaveState(); markListItem();
+      return true;
+    } catch (e) {
+      putBackup(k, p, L.caseHash(cases()[i]));
+      setSave('failed', { error: e.message, retry: () => autosave(i) });
+      return false;
+    }
+  }
+  function onEdit() { renderSaveState(); scheduleAutosave(); markListItem(); renderValidation(); renderActions(); renderQuicknav(); }
+
+  // ---------------- Явное сохранение ----------------
+  async function flush(i) {
+    const k = keyOf(i), w = peek(i);
+    let res = { changed: false };
+    if (caseDirty(i)) res = await enqueue(() => api('save', { index: i, case: L.normalizeCase(w.case), comment: String(w.comment ?? '') }));
+    else if (commentDirty(i)) await enqueue(() => api('comment', { index: i, comment: String(w.comment ?? '') }));
+    delete S.ws[k]; delete S.drafts[k]; delete S.autosaved[k]; dropBackup(k);
+    return res;
+  }
+  async function flushAll() { for (const i of dirtyIndexes()) await flush(i); }
+
+  async function saveChanges() {
+    if (S.busy) return;
+    const i = S.selected;
+    if (!dirty(i)) { toast('Nothing to save.'); return; }
+    S.busy = true; clearTimeout(autoTimer); setSave('saving');
+    try {
+      const r = await flush(i);
+      delete S.cmtOpen[keyOf(i)]; // сохранено — при Pending / Approved поле сворачивается и показывает текст
+      await reload();
+      S.save = { state: 'idle' };
+      toast(r.changed ? 'Changes saved. The test case needs a new QA decision.' : 'Changes saved.', 'success');
+    } catch (e) {
+      const w = peek(i); if (w) putBackup(keyOf(i), payload(i), L.caseHash(cases()[i]));
+      S.save = { state: 'failed', error: e.message, retry: saveChanges };
+      toast('Save failed: ' + e.message + '. Your edits are kept.', 'error', 8000);
+    } finally { S.busy = false; render(); }
+  }
+
+  // ---------------- Решение QA ----------------
+  async function decide(status, advance) {
+    if (S.busy) return;
+    const i = S.selected, k = keyOf(i), w = work(i);
+    const order = L.filterCases(cases(), reviews(), S.filters);
+    if (status === 'approved') {
+      const errs = L.validCase(L.normalizeCase(w.case));
+      if (errs.length) { toast('Cannot approve: ' + errs.join('; '), 'error', 8000); return; }
+    }
+    S.busy = true; clearTimeout(autoTimer); setSave('saving'); renderActions();
+    try {
+      if (caseDirty(i)) await enqueue(() => api('save', { index: i, case: L.normalizeCase(w.case), comment: String(w.comment ?? '') }));
+      await enqueue(() => api('decision', { index: i, status, comment: String(w.comment ?? '') }));
+      delete S.ws[k]; delete S.drafts[k]; delete S.autosaved[k]; dropBackup(k); delete S.cmtOpen[k];
+      await reload();
+      S.save = { state: 'idle' }; S.pausedView = false;
+      const label = L.STATUS_LABEL[status];
+      if (advance) {
+        const n = L.neighbor(order, i, 1);
+        if (n != null) { toast(label + ' saved. Next test case opened.', 'success'); openCase(n); resetScroll(); }
+        else toast(label + ' saved. This is the last test case in the list.', 'success');
+      } else toast(label + ' — QA decision saved.', 'success');
+    } catch (e) {
+      try { await reload(); } catch (e2) { /* сервер недоступен */ }
+      S.save = { state: 'failed', error: e.message, retry: () => decide(status, advance) };
+      toast('Decision not saved: ' + e.message + '. The test case was not switched.', 'error', 9000);
+    } finally { S.busy = false; render(); }
+  }
+
+  // ---------------- Навигация ----------------
+  function openCase(i) {
+    if (!cases()[i]) return;
+    S.selected = i; S.tab = 'cases'; S.pausedView = false;
+    const w = work(i);
+    S.mode = w.restored && caseDirty(i) ? 'edit' : 'view';
+    persistUi();
+  }
+  function resetScroll() { const sc = $('case-view'); if (sc) { ignoreScrollUntil = Date.now() + 300; sc.scrollTop = 0; } const sd = $('side'); if (sd) sd.scrollTop = 0; }
+  async function selectCase(i, opts = {}) {
+    if (!cases()[i]) return;
+    if (i === S.selected && S.tab === 'cases') return;
+    const prev = S.selected;
+    if (cases()[prev] && dirty(prev)) {
+      const ok = await autosave(prev);
+      if (!ok && !confirm('The draft could not be stored on the server (a copy is kept in this browser only). Switch to another test case anyway?')) return;
+    }
+    openCase(i); render(); resetScroll();
+    if (opts.focusMain) $('main').focus({ preventScroll: true });
+    const item = document.querySelector('.case-item[data-i="' + i + '"]'); if (item) item.scrollIntoView({ block: 'nearest' });
+  }
+  function step(dir) {
+    const order = L.filterCases(cases(), reviews(), S.filters);
+    const n = L.neighbor(order, S.selected, dir);
+    if (n == null) { toast(dir > 0 ? 'This is the last test case in the list.' : 'This is the first test case in the list.'); return; }
+    selectCase(n);
+  }
+  function setTab(t) {
+    S.tab = t; persistUi(); renderTabs();
+    if (t === 'coverage') renderCoverage(); else if (t === 'questions') renderQuestions(); else { renderMain(); renderSide(); }
+  }
+
+  // ---------------- Render: header + overview ----------------
+  const TABS = ['cases', 'coverage', 'questions'];
+  function renderTabs() {
+    TABS.forEach(t => { $('view-' + t).hidden = S.tab !== t; $('tab-' + t).setAttribute('aria-selected', S.tab === t); $('tab-' + t).tabIndex = S.tab === t ? 0 : -1; });
+    document.body.classList.toggle('tab-coverage', S.tab === 'coverage');
+    document.body.classList.toggle('tab-questions', S.tab === 'questions');
+  }
+  function renderOverview() {
+    const cs = cases(), c = L.counts(cs, reviews()), meta = L.deriveMeta(S.data && S.data.draft, S.data && S.data.coverage);
+    const pg = L.progress(cs, reviews()), ex = L.exportView(c, S.data.export);
+    // Global Header: только Phase — название проекта показывается в центре объединённой панели (без дублирования)
+    $('top-project').innerHTML = meta.subtitle ? '<span class="tp-phase">' + esc(meta.subtitle) + '</span>' : '';
+    $('top-project').hidden = !meta.subtitle;
+    const ids = [...meta.ba, ...meta.stories];
+    const title = meta.title || 'Test case review';
+    const w = n => (c.total ? (n / c.total) * 100 : 0).toFixed(2) + '%';
+    const stat = (cls, label, n) => '<div class="sm-stat ' + cls + '"><small>' + label + '</small><b>' + n + '</b></div>';
+    // Счётчики Total / Approved / Needs Fix / Pending и Review progress — в нижней панели (Single-row Footer); здесь не дублируются
+    $('overview').innerHTML =
+      '<div class="sm-title"><h1 title="' + esc([title, meta.subtitle].filter(Boolean).join(' / ')) + '">' + esc(title) + '</h1>' +
+        '<div class="sm-ids">' + (ids.length ? ids.map(esc).join(' · ') : '<span class="muted">No BA / US IDs in data</span>') + '</div></div>' +
+      '<div class="sm-export" id="export-box">' + exportHtml(c, ex) + '</div>';
+    $('tab-cases-count').textContent = c.total;
+    const cv = (S.data && S.data.coverage) || {};
+    $('tab-coverage-count').textContent = cv.summary ? cv.summary.covered + '/' + cv.summary.total : (cv.total || '');
+    $('tab-questions-count').textContent = questions().length;
+  }
+  const questions = () => L.openQuestions(cases(), covItems());
+  function exportHtml(c, ex) {
+    const e = S.data.export || {}, n = c.approved;
+    const btn = '<button class="btn primary" data-act="export"' + (n && !S.exporting ? '' : ' disabled') + ' title="' + esc(n ? 'Build Qase JSON from approved test cases only (' + n + ' of ' + c.total + '). Runs the existing exporter and validation. Nothing is sent to Qase.' : 'No approved test cases yet') + '">' +
+      (S.exporting ? '<span class="spin" aria-hidden="true"></span>Building…' : '⤓ Export approved (' + n + ')') + '</button>';
+    let st = '';
+    if (S.exporting) st = '<span class="ex-st">Checking data and validating…</span>';
+    else if (ex.ready) st = '<span class="pill approved" title="' + esc('Built ' + (e.generated_at || '') + ' from ' + e.count + ' of ' + e.total + ' test cases. Matches the current data and QA decisions.') + '">✓ JSON ready' + (ex.partial ? ' · ' + e.count + '/' + e.total : '') + '</span><button class="btn sm" data-act="export-download" title="Download ' + esc(e.path || 'Qase JSON') + '">Download JSON</button>';
+    else if (ex.stale) st = '<span class="pill warn" title="Test cases or QA decisions changed after the JSON was built. Build it again before importing.">JSON outdated</span>';
+    else if (ex.failed) st = '<span class="pill err" title="' + esc((e.errors || []).join('\n')) + '">Validation failed</span><button class="btn sm ghost" data-act="export-errors">Details</button>';
+    return btn + st;
+  }
+
+  // ---------------- Render: list ----------------
+  function renderList() {
+    const cs = cases(), order = L.filterCases(cs, reviews(), S.filters);
+    $('list-count').textContent = cs.length ? 'Showing ' + order.length + ' of ' + cs.length : '';
+    $('clear-filters').hidden = !(S.filters.q || S.filters.status !== 'all' || S.filters.priority !== 'all');
+    if (!cs.length) { $('case-list').innerHTML = '<div class="empty">No test cases yet.<br>Create <code>output/draft/cases.json</code> with Claude Code and click ↻.</div>'; return; }
+    if (!order.length) { $('case-list').innerHTML = '<div class="empty">No test cases match the filters.</div>'; return; }
+    $('case-list').innerHTML = order.map(i => {
+      const c = cs[i], st = statusOf(i), pr = String(c.priority || '').toLowerCase(), n = stepCount(peek(i) ? peek(i).case : c);
+      return '<button class="case-item" data-act="select" data-i="' + i + '" aria-current="' + (i === S.selected) + '">' +
+        '<div class="ci-top"><span>TC ' + (i + 1) + '</span><span aria-hidden="true">·</span><span class="ci-key">' + esc(c.case_key || '') + '</span><span class="ci-steps">' + plural(n, 'step') + '</span></div>' +
+        '<div class="ci-title" title="' + esc(c.title || '') + '">' + esc(c.title || '(untitled)') + '</div>' +
+        '<div class="ci-bottom"><span class="pill ' + st + '">' + L.STATUS_LABEL[st] + '</span>' +
+        (pr ? '<span class="pill outline"><span class="dot ' + esc(pr) + '"></span>' + esc(cap(pr)) + '</span>' : '') +
+        '<span class="draftmark" data-draft="' + i + '">' + (dirty(i) || hasDraft(i) ? '✎ Draft' : '') + '</span></div></button>';
+    }).join('');
+  }
+  function markListItem() { const m = document.querySelector('[data-draft="' + S.selected + '"]'); if (m) m.textContent = dirty() || hasDraft(S.selected) ? '✎ Draft' : ''; }
+  const cap = s => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1);
+
+  // ---------------- Render: quick navigation ----------------
+  let activeSection = 'overview';
+  function renderQuicknav() {
+    const q = $('quicknav'), i = S.selected, c0 = cases()[i];
+    if (!c0 || S.pausedView || S.loadError) { q.innerHTML = ''; q.hidden = true; return; }
+    q.hidden = false;
+    const w = work(i), n = stepCount(w.case), edit = S.mode === 'edit', st = statusOf(i);
+    const sec = (id, label, extra, key) => '<button class="qn-btn" role="tab" data-act="goto-sec" data-sec="' + id + '" aria-selected="' + (activeSection === id) + '" title="' + label + ' (' + key + ')">' + label + extra + '</button>';
+    q.innerHTML =
+      '<div class="qn-left" role="tablist" aria-label="Test case sections">' + sec('overview', 'Overview', '', '1') + sec('steps', 'Steps', ' <span class="count">' + n + '</span>', '2') +
+        sec('review', 'Review', ' <span class="dot st-dot ' + st + '" title="QA decision: ' + L.STATUS_LABEL[st] + '"></span>', '3') + '</div>' +
+      '<div class="seg" role="group" aria-label="Mode"><button data-act="mode" data-mode="view" aria-pressed="' + !edit + '">View</button><button data-act="mode" data-mode="edit" aria-pressed="' + edit + '">Edit</button></div>';
+  }
+  function gotoSection(id) {
+    const view = $('case-view'), el = $('sec-' + id); if (!view || !el) return;
+    ignoreScrollUntil = 0;
+    view.scrollTop = id === 'overview' ? 0 : relTop(view, el) - 8; // мгновенно: smooth не работает в фоновой вкладке
+    if (window.innerWidth <= 1024) el.scrollIntoView({ block: 'start' });
+    activeSection = id; renderQuicknav();
+  }
+  // Позиция элемента внутри прокручиваемого контейнера (offsetTop зависит от offsetParent, поэтому через rect).
+  const relTop = (box, el) => box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  function focusInsights() {
+    if (S.panels.right) { S.panels.right = false; persistUi(); applyPanels(); }
+    const target = $('ins-ai') || $('side');
+    requestAnimationFrame(() => {
+      if (window.innerWidth <= 1024) $('right').scrollIntoView({ block: 'start' }); else $('side').scrollTop = 0;
+      if (target) { target.classList.remove('flash'); void target.offsetWidth; target.classList.add('flash'); }
+      const c = $('qa-comment'); if (c) autosize(c);
+    });
+  }
+  function updateActiveSection() {
+    const view = $('case-view'), st = $('sec-steps'); if (!view || !st) return;
+    const rv = $('sec-review'), y = view.scrollTop + 40;
+    const atEnd = view.scrollTop + view.clientHeight >= view.scrollHeight - 4;
+    const now = rv && (relTop(view, rv) <= y || (atEnd && view.scrollTop > 0)) ? 'review' : relTop(view, st) <= y ? 'steps' : 'overview';
+    if (now !== activeSection) { activeSection = now; renderQuicknav(); }
+  }
+
+  // ---------------- Render: main ----------------
+  function notices(i) {
+    const out = [], w = peek(i), s = S.data.session && S.data.session.session;
+    if (s && s.status === 'paused') out.push('<div class="notice"><span class="grow">⏸ Review was paused at ' + esc(s.paused_at) + ' (approved ' + ((s.counts || {}).approved ?? 0) + ', needs fix ' + ((s.counts || {}).needs_fix ?? 0) + ', pending ' + ((s.counts || {}).pending ?? 0) + ' of ' + (s.total ?? 0) + '). The session resumes with your next decision.</span><button class="btn sm" data-act="resume">Continue review</button></div>');
+    if (w && w.restored && dirty(i)) out.push('<div class="notice info"><span class="grow">✎ <b>Unsaved draft restored</b> from ' + esc(w.restored.at) + (w.restored.origin === 'browser' ? ' — <b>browser-only copy</b>, not stored on the server' : ' (server autosave)') + '. Click <b>Save changes</b> to apply it.</span><button class="btn sm" data-act="discard">Discard draft</button></div>');
+    if (invalidated(i)) out.push('<div class="notice"><span class="grow">The test case changed after it was approved — a new QA decision is required.</span></div>');
+    else if (review(i).edited && statusOf(i) !== 'approved') out.push('<div class="notice"><span class="grow">✎ Edited in the Dashboard — needs another review. Use the QA comment to note what to take into account.</span></div>');
+    return out.join('');
+  }
+  const prose = v => (String(v ?? '').trim() ? '<p class="prose">' + esc(v) + '</p>' : '<p class="prose none">Not specified</p>');
+
+  function renderMain(keepScroll) {
+    const view = $('case-view'), top = view.scrollTop;
+    renderQuicknav();
+    if (S.loadError) { view.innerHTML = '<div class="notice err"><span class="grow"><b>Could not load data:</b> ' + esc(S.loadError) + '. Make sure the server is running.</span><button class="btn sm" data-act="reload">Retry</button></div>'; renderActions(); return; }
+    if (S.pausedView) { renderPaused(); renderActions(); return; }
+    const i = S.selected, c0 = cases()[i];
+    if (!c0) { view.innerHTML = '<div class="empty">No test cases yet. Create <code>output/draft/cases.json</code> with Claude Code.</div>'; renderActions(); return; }
+    const w = work(i), c = w.case, st = statusOf(i), edit = S.mode === 'edit';
+    const pr = String(c.priority || '').toLowerCase(), n = stepCount(c), level = L.levelOf(c);
+    const meta = (k, v, cls) => v ? '<span class="pill ' + (cls || 'outline') + '" title="' + k + '"><span class="pk">' + k + '</span>' + esc(v) + '</span>' : '';
+    const head =
+      '<div class="case-head" id="sec-overview">' +
+        '<div class="eyebrow"><span>TC ' + (i + 1) + ' of ' + cases().length + '</span><span aria-hidden="true">·</span><code>' + esc(c.case_key || '') + '</code></div>' +
+        (edit ? '<label class="lbl" for="e-title">Title</label><textarea class="textarea auto" id="e-title" data-f="title" rows="1">' + esc(c.title) + '</textarea>'
+              : '<h1 class="case-title">' + esc(c.title || '(untitled)') + '</h1>') +
+        '<div class="meta"><span class="pill ' + st + '" title="QA decision">' + L.STATUS_LABEL[st] + '</span>' +
+          (edit ? '' : (pr ? '<span class="pill prio-' + esc(pr) + '" title="Priority">' + esc(cap(pr)) + ' priority</span>' : '')) +
+          meta('Level', level) + meta('Layer', c.layer ? String(c.layer).toUpperCase() === 'E2E' ? 'E2E' : cap(c.layer) : '') + meta('Type', c.type ? cap(c.type) : '') +
+        '</div>' +
+        ((c.tags || []).filter(t => t !== level).length ? '<div class="tags" title="Tags">' + (c.tags || []).filter(t => t !== level).map(t => '<span class="tag">' + esc(t) + '</span>').join('') + '</div>' : '') +
+      '</div>';
+    let body = '';
+    if (edit) {
+      body += '<div class="field" style="max-width:220px"><label class="lbl" for="e-priority">Priority</label><select class="select" id="e-priority" data-f="priority">' +
+        L.PRIORITIES.map(x => '<option value="' + x + '"' + (pr === x ? ' selected' : '') + '>' + cap(x) + '</option>').join('') +
+        (pr && !L.PRIORITIES.includes(pr) ? '<option selected value="' + esc(c.priority) + '">' + esc(c.priority) + '</option>' : '') + '</select></div>';
+      body += fieldEdit('description', 'Description', c.description, false);
+      body += fieldEdit('preconditions', 'Preconditions', c.preconditions, true);
+      body += fieldEdit('postconditions', 'Postconditions', c.postconditions, true);
+      body += '<section class="field steps-sec" id="sec-steps">' + stepsHead(n) + '<div class="steps' + (S.showData ? ' with-data' : '') + '" id="steps">' + stepsEdit(c.steps || []) + '</div><button class="btn sm add-step" data-act="add-step">+ Add step</button></section>';
+    } else {
+      body += block('description', 'Description', c.description, false);
+      body += block('preconditions', 'Preconditions', c.preconditions, true);
+      if (String(c.postconditions ?? '').trim()) body += block('postconditions', 'Postconditions', c.postconditions, true); // пустой блок не занимает место
+      body += '<section class="field steps-sec" id="sec-steps">' + stepsHead(n) + stepsView(c.steps || []) + '</section>';
+    }
+    view.innerHTML = notices(i) + head + body + reviewSection(i, w);
+    const fit = () => view.querySelectorAll('textarea.auto').forEach(autosize); fit(); requestAnimationFrame(fit);
+    if (keepScroll) view.scrollTop = top; else activeSection = 'overview';
+    requestAnimationFrame(updateActiveSection);
+    renderQuicknav();
+    renderActions();
+  }
+  const stepsHead = n => '<div class="steps-hd"><h3>Steps &amp; Expected Results <span class="pill">' + plural(n, 'step') + '</span></h3>' +
+    '<label class="check" title="Show the Test Data column. Hiding it does not change or remove data."><input type="checkbox" id="show-data"' + (S.showData ? ' checked' : '') + '> Show Test Data</label></div>';
+  function block(f, label, v, counted) {
+    const has = String(v ?? '').trim(), n = L.lineCount(v);
+    return '<details class="sec" data-sec="' + f + '"' + (S.sections[f] !== false ? ' open' : '') + '><summary><span>' + label + '</span>' + (counted && has ? ' <span class="cnt">(' + n + ')</span>' : '') + '<span class="chev" aria-hidden="true"></span></summary>' + prose(v) + '</details>';
+  }
+  // Adaptive Review Block (вариант 3): вид поля QA Comment зависит от QA Status (L.commentExpanded).
+  // Свернуть/раскрыть — только отображение: текст комментария хранится в рабочей копии кейса (S.ws) и автосохраняется как раньше.
+  const RV_TIP = 'Comments are saved with Save changes, Needs Fix or Approve & Next. Comment-only changes preserve the current QA decision. AI Pass ≠ QA Approved.';
+  function reviewSection(i, w) {
+    const st = statusOf(i), k = keyOf(i), ai = (S.data.ai_reviews || {})[cases()[i].case_key];
+    const open = L.commentExpanded(st, S.cmtOpen[k]), text = String(w.comment ?? ''), unsaved = commentDirty(i);
+    const head = '<div class="rv-head"><h3>Review</h3><span class="pill ' + st + '" title="QA decision — changes only with Approve / Needs Fix">QA: ' + L.STATUS_LABEL[st] + '</span>' +
+        (ai ? '<span class="pill ' + esc(ai.status) + '" title="AI recommendation. It does not change the QA decision.">AI: ' + esc(L.AI_STATUSES[ai.status] || ai.status) + '</span>' : '<span class="pill" title="No AI Reviewer result imported">AI: not imported</span>') +
+        '<span class="info-tip" tabindex="0" role="button" aria-label="About QA comments" aria-describedby="rv-tip">i<span class="tip" role="tooltip" id="rv-tip">' + esc(RV_TIP) + '</span></span>' +
+        '<span class="grow"></span><button class="btn sm ghost rv-ins" data-act="open-insights">Review Insights »</button></div>';
+    const body = open
+      ? '<div class="rv-lblrow"><label class="lbl" for="qa-comment">QA Comment</label>' + (unsaved ? '<span class="rv-unsaved">Unsaved</span>' : '') +
+          (st !== 'needs_fix' ? '<button class="btn sm icon ghost rv-collapse" data-act="cmt-collapse" aria-label="Collapse QA comment" title="Collapse (the text is kept)">⌃</button>' : '') + '</div>' +
+        '<textarea class="textarea auto" id="qa-comment" rows="2" maxlength="2000" placeholder="Describe what to fix or take into account…">' + esc(text) + '</textarea>'
+      : '<button class="rv-row" data-act="cmt-open" aria-expanded="false" aria-controls="sec-review" title="' + (text.trim() ? 'Edit QA comment' : 'Add QA comment') + '">' +
+          '<span class="rv-ico" aria-hidden="true">▤</span>' +
+          (text.trim() ? '<span class="rv-text">' + esc(text) + '</span>' + (unsaved ? '<span class="rv-unsaved">Unsaved</span>' : '') + '<span class="rv-act" aria-hidden="true">✎</span>'
+                       : '<span class="rv-text muted">Add QA comment</span><span class="rv-act" aria-hidden="true">+</span>') + '</button>';
+    return '<section class="review-sec rv-' + st + (open ? ' open' : '') + '" id="sec-review" aria-label="Review">' + head + body + '</section>';
+  }
+  function setCommentOpen(on, focus) {
+    const k = keyOf(S.selected); S.cmtOpen[k] = !!on; renderMain(true);
+    if (on && focus) { const c = $('qa-comment'); if (c) { c.focus({ preventScroll: true }); c.setSelectionRange(c.value.length, c.value.length); autosize(c); } }
+    const r = $('sec-review'); if (r && on) { const v = $('case-view'); const b = r.getBoundingClientRect().bottom - v.getBoundingClientRect().bottom; if (b > 0) v.scrollTop += b + 8; }
+  }
+  function fieldEdit(f, label, v, optional) {
+    return '<section class="field"><label class="lbl" for="e-' + f + '">' + label + (optional ? ' <span class="opt">optional</span>' : '') + '</label>' +
+      '<textarea class="textarea auto" id="e-' + f + '" data-f="' + f + '" rows="1">' + esc(v) + '</textarea></section>';
+  }
+  // Таблица шагов: колонки и ширины из L.stepColumns(showData). Пустое значение показывается как «—» только в интерфейсе — данные не меняются.
+  function stepsView(steps) {
+    if (!steps.length) return '<p class="prose none">No steps.</p>';
+    const cols = L.stepColumns(S.showData), H = { num: '#', action: 'Action', data: 'Test Data', expected_result: 'Expected Result' };
+    return '<table class="steps-tbl' + (S.showData ? ' with-data' : '') + '"><colgroup>' + cols.map(([k, p]) => '<col class="col-' + k + '" style="width:' + p + '%">').join('') + '</colgroup>' +
+      '<thead><tr>' + cols.map(([k]) => '<th scope="col" class="c-' + k + '">' + H[k] + '</th>').join('') + '</tr></thead><tbody>' +
+      steps.map((s, i) => '<tr>' + cols.map(([k]) => k === 'num' ? '<td class="c-num">' + (i + 1) + '</td>'
+        : '<td class="c-' + k + (String(s[k] ?? '').trim() ? '' : ' empty-cell') + '"><span class="lbl-inline">' + H[k] + '</span>' + (String(s[k] ?? '').trim() ? esc(s[k]) : '—') + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+  }
+  function stepsEdit(steps) {
+    if (!steps.length) return '<div class="empty">No steps — add at least one.</div>';
+    return steps.map((s, i) => '<div class="step-edit" data-row="' + i + '">' +
+      '<div class="step-side"><span class="num">' + (i + 1) + '</span><button class="handle" type="button" data-drag="' + i + '" title="Drag to reorder" aria-label="Drag step ' + (i + 1) + '">⠿</button></div>' +
+      ta(i, 'action', 'Action', s.action) + (S.showData ? ta(i, 'data', 'Test Data', s.data) : '') + ta(i, 'expected_result', 'Expected Result', s.expected_result) +
+      '<div class="step-tools"><button class="btn sm icon" data-act="step-move" data-i="' + i + '" data-d="-1" title="Move up" aria-label="Move step ' + (i + 1) + ' up"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+      '<button class="btn sm icon" data-act="step-move" data-i="' + i + '" data-d="1" title="Move down" aria-label="Move step ' + (i + 1) + ' down"' + (i === steps.length - 1 ? ' disabled' : '') + '>↓</button>' +
+      '<button class="btn sm icon" data-act="step-insert" data-i="' + (i + 1) + '" title="Insert step below" aria-label="Insert step after ' + (i + 1) + '">＋</button>' +
+      '<button class="btn sm icon danger" data-act="step-delete" data-i="' + i + '" title="Delete step" aria-label="Delete step ' + (i + 1) + '">✕</button></div></div>').join('');
+  }
+  const ta = (i, f, lbl, v) => '<div><label class="lbl" for="s' + i + '-' + f + '">' + lbl + '</label><textarea class="textarea auto" id="s' + i + '-' + f + '" data-step="' + i + '" data-field="' + f + '" rows="1">' + esc(v) + '</textarea></div>';
+  function autosize(el) {
+    if (!el || !el.offsetParent) return;
+    const row = el.dataset && el.dataset.step != null ? el.closest('.step-edit') : null;
+    if (row) return fitStepRow(row);
+    el.style.height = 'auto'; el.style.height = (el.scrollHeight + 2) + 'px';
+  }
+  // Action / Test data / Expected result одного шага — одинаковой высоты (по самому длинному полю),
+  // если колонки стоят в ряд; на узком экране (поля друг под другом) каждое поле по своему содержимому.
+  function fitStepRow(row) {
+    const tas = [...row.querySelectorAll('textarea[data-step]')];
+    tas.forEach(t => { t.style.height = 'auto'; });
+    // В ряд: № + Action + [Test Data] + Expected (3–4 колонки); на узком экране сетка в 2 колонки (№ + поле).
+    const inline = getComputedStyle(row).gridTemplateColumns.split(' ').length > 2;
+    if (inline) { const h = Math.max(...tas.map(t => t.scrollHeight)) + 2; tas.forEach(t => { t.style.height = h + 'px'; }); }
+    else tas.forEach(t => { t.style.height = (t.scrollHeight + 2) + 'px'; });
+  }
+  const fitAll = () => { document.querySelectorAll('#case-view textarea.auto').forEach(autosize); autosize($('qa-comment')); };
+
+  function editSteps(fn, focusSel) {
+    const w = work(); w.case.steps = w.case.steps || [];
+    fn(w.case.steps);
+    w.case.steps.forEach((s, i) => { s.position = i + 1; });
+    const box = $('steps'); if (box) { box.innerHTML = stepsEdit(w.case.steps); box.querySelectorAll('textarea.auto').forEach(autosize); }
+    const h = box && box.closest('.field') && box.closest('.field').querySelector('h3 .pill'); if (h) h.textContent = plural(w.case.steps.length, 'step');
+    if (focusSel) { const el = document.querySelector(focusSel); if (el) el.focus(); }
+    onEdit(); renderList();
+  }
+
+  function renderPaused() {
+    const s = (S.data.session && S.data.session.session) || {}, c = s.counts || {};
+    $('case-view').innerHTML = '<div class="paused-box"><h2>Review session paused</h2><p>All edits and comments are saved (' + esc(s.paused_at) + '). <b>This does not mean the test cases are approved</b> — QA decisions were not changed.</p>' +
+      '<div class="ov-stats" style="margin:16px 0"><span class="ov-stat approved"><b>' + (c.approved ?? 0) + '</b> Approved</span><span class="ov-stat needs_fix"><b>' + (c.needs_fix ?? 0) + '</b> Needs Fix</span><span class="ov-stat pending"><b>' + (c.pending ?? 0) + '</b> Pending</span><span class="ov-stat"><b>' + (s.total ?? 0) + '</b> Total</span></div>' +
+      (S.stopped ? '<div class="notice"><span class="grow"><b>Server stopped.</b> Click <b>▶ Start server</b> to continue — the last test case opens automatically. If the server process has exited, run <code>python3 review/server.py</code>; the page reconnects by itself.</span><button class="btn sm primary" data-act="start">▶ Start server</button></div>'
+                 : '<button class="btn primary" data-act="resume">▶ Continue review</button>') + '</div>';
+  }
+
+  // ---------------- Render: action bar ----------------
+  function renderActions() {
+    const bar = $('actionbar');
+    const i = S.selected, has = !!cases()[i] && !S.pausedView && !S.loadError;
+    if (!has) { bar.innerHTML = ''; return; }
+    const st = statusOf(i), w = work(i), errs = L.validCase(L.normalizeCase(w.case));
+    const order = L.filterCases(cases(), reviews(), S.filters);
+    const prev = L.neighbor(order, i, -1), next = L.neighbor(order, i, 1);
+    const b = S.busy ? ' disabled' : '';
+    bar.innerHTML =
+      '<div class="ab-left"><span class="savestate" id="savestate" aria-live="polite"></span><span class="ab-sep" aria-hidden="true"></span>' + footerStats() + '</div>' +
+      '<div class="ab-right"><button class="btn" data-act="prev"' + (prev == null || S.busy ? ' disabled' : '') + ' title="Previous (Alt+↑)" aria-label="Previous">←<span class="ab-t"> Previous</span></button>' +
+      '<button class="btn" id="btn-save" data-act="save" title="Ctrl/⌘+S">Save changes</button>' +
+      '<span class="ab-gap"></span><button class="btn danger" data-act="needs-fix" aria-pressed="' + (st === 'needs_fix') + '"' + b + ' title="Mark: the test case needs rework">' + (st === 'needs_fix' ? '✗ Needs Fix' : 'Needs Fix') + '</button>' +
+      '<button class="btn success" data-act="approve-next" aria-pressed="' + (st === 'approved') + '"' + (errs.length || S.busy ? ' disabled' : '') + ' title="' + esc(errs.length ? 'Fix validation errors first: ' + errs.join('; ') : 'Save the Approved decision and open the next test case') + '">' + (st === 'approved' ? '✓ Approved · Next' : 'Approve &amp; Next') + '</button>' +
+      '<span class="ab-gap"></span><button class="btn" data-act="next"' + (next == null || S.busy ? ' disabled' : '') + ' title="Next (Alt+↓)" aria-label="Next"><span class="ab-t">Next </span>→</button></div>';
+    renderSaveState();
+  }
+
+  // Единый footer (Single-row Footer): статистика ревью из реальных данных (L.counts / L.progress — расчёт не меняется).
+  // Счётчики фильтруют список кейсов по статусу (Total — сброс фильтра статуса). При узком центре — компактный раскрываемый блок.
+  function footerStats() {
+    const c = L.counts(cases(), reviews()), pg = L.progress(cases(), reviews()), f = S.filters.status;
+    const w = n => (c.total ? (n / c.total) * 100 : 0).toFixed(2) + '%';
+    const stat = (v, label, n, cls) => '<button class="ab-stat ' + cls + '" data-act="stat-filter" data-v="' + v + '" aria-pressed="' + (f === v) + '" title="' + (v === 'all' ? 'Show all test cases' : 'Show only ' + label + ' test cases') + '">' + label + ' <b>' + n + '</b></button>';
+    const tip = 'Review progress ' + pg.review + '%: reviewed ' + pg.reviewed + ' of ' + c.total + ' (Approved + Needs Fix) · approved ' + c.approved + ' of ' + c.total + ' (' + pg.approval + '%)';
+    const body = stat('all', 'Total', c.total, '') + stat('approved', 'Approved', c.approved, 'approved') + stat('needs_fix', 'Needs Fix', c.needs_fix, 'needs_fix') + stat('pending', 'Pending', c.pending, 'pending') +
+      '<span class="ab-prog" title="' + esc(tip) + '" role="img" aria-label="' + esc(tip) + '"><span class="bar"><i class="b-approved" style="width:' + w(c.approved) + '"></i><i class="b-needs_fix" style="width:' + w(c.needs_fix) + '"></i></span><b>' + pg.review + '%</b></span>';
+    return '<div class="ab-stats" role="group" aria-label="Review status">' + body + '</div>' +
+      '<details class="ab-stats-compact"><summary title="' + esc(tip) + '"><b>' + pg.reviewed + '/' + c.total + '</b> reviewed · ' + pg.review + '%</summary><div class="ab-pop" role="group" aria-label="Review status">' + body + '</div></details>';
+  }
+
+  // ---------------- Render: Review Insights ----------------
+  function renderSide() {
+    const side = $('side'), i = S.selected, c0 = cases()[i];
+    if (!c0 || S.loadError) { side.innerHTML = '<div class="empty">No test case selected.</div>'; $('insights-nav').innerHTML = ''; $('insights-ai').innerHTML = ''; $('rail-badges').innerHTML = ''; return; }
+    const w = work(i), c = w.case, ai = (S.data.ai_reviews || {})[c0.case_key], st = statusOf(i);
+    const oq = c.open_questions || [];
+    const cov = covItems();
+    const linked = cov.filter(e => (e.cases || []).some(x => x.index === i));
+    const known = new Set(cov.map(e => e.id));
+    const refs = String(c0.source_ref || '').match(/(?:[A-Z]+\d+-)?AC-\d+/g) || [];
+    const missing = [...new Set(refs)].filter(r => cov.length && !known.has(r));
+    const aiName = ai ? (L.AI_STATUSES[ai.status] || ai.status) : '';
+    $('insights-ai').innerHTML = ai ? '<span class="pill ' + esc(ai.status) + '" title="AI recommendation">AI · ' + esc(aiName) + '</span>' : '<span class="pill" title="No AI Reviewer result">AI · —</span>';
+    $('rail-badges').innerHTML = '<span class="rail-ai ' + (ai ? esc(ai.status) : 'none') + '" title="' + esc(ai ? 'AI Review: ' + aiName : 'AI Review: not imported') + '">AI</span>' +
+      '<span class="pill ' + (oq.length ? 'warn' : '') + '" title="' + plural(oq.length, 'open question') + '">' + oq.length + '</span>';
+    const MAXQ = 3;
+    side.innerHTML =
+      '<section class="card ins ins-ai" id="ins-ai" aria-label="AI Recommendation"><h3><span class="ins-tag">AI Recommendation</span><span class="grow"></span>' + (ai ? '<span class="pill ' + esc(ai.status) + '">' + esc(aiName) + '</span>' : '<span class="pill">Not imported</span>') + '</h3>' +
+        (ai ? '<div class="kv">' + (ai.comment ? esc(ai.comment) : '<span class="prose none">No comment</span>') + '</div>' + (ai.evidence ? '<div class="kv ev"><small>Evidence</small><span class="mono">' + esc(ai.evidence) + '</span></div>' : '')
+            : '<div class="kv prose none">No AI Reviewer result for this test case (work/ai_review.json → scripts/reviewer_to_dashboard.py).</div>') +
+        '<div class="hint">AI recommends, QA decides. AI Pass ≠ QA Approved.</div></section>' +
+      '<section class="card ins ins-val" aria-label="Validation" id="ins-val"></section>' +
+      '<section class="card ins ins-oq" id="ins-oq" aria-label="Open Questions"><h3><span class="grow">Open Questions</span><span class="pill ' + (oq.length ? 'warn' : '') + '">' + oq.length + '</span></h3>' +
+        (oq.length ? '<ul>' + oq.slice(0, MAXQ).map(q => '<li>' + esc(q) + '</li>').join('') + '</ul>' + '<button class="link" data-act="goto-oq">' + (oq.length > MAXQ ? 'Show all ' + oq.length + ' in Open Questions' : 'Open in Open Questions') + ' →</button>' : '<div class="kv prose none">No open questions.</div>') + '</section>' +
+      '<section class="card ins ins-qa" id="ins-qa" aria-label="QA Decision"><h3><span class="ins-tag qa">QA Decision</span><span class="grow"></span><span class="pill ' + st + '">' + L.STATUS_LABEL[st] + '</span></h3>' +
+        '<div class="kv">' + (savedComment(i) ? esc(savedComment(i)) : '<span class="prose none">No QA comment</span>') + '</div>' +
+        '<button class="link" data-act="goto-sec" data-sec="review">Edit comment in Review →</button></section>' +
+      '<section class="card ins" id="ins-req" aria-label="Evidence: linked requirements"><h3><span class="grow">Evidence · Linked requirements</span><span class="pill">' + linked.length + '</span></h3>' +
+        (linked.length ? linked.map(e => '<button class="req" data-act="goto-req" data-id="' + esc(e.id) + '" title="' + esc(e.quote) + '"><code>' + esc(e.id) + '</code> <span class="pill ' + esc(e.status) + '">' + covLabel(e.status) + '</span><span class="req-q">' + esc(e.quote) + '</span></button>').join('')
+          : '<div class="kv prose none">' + (cov.length ? 'No linked requirements found in work/ac.json.' : 'No coverage data (work/ac.json).') + '</div>') +
+        (missing.length ? '<div class="hint">source_ref IDs missing from ac.json: ' + missing.map(esc).join(', ') + '</div>' : '') + '</section>';
+    renderValidation();
+  }
+  function validationErrors() {
+    const i = S.selected;
+    return caseDirty(i) ? L.validCase(L.normalizeCase(work(i).case)) : ((S.data.validation || {})[String(i)] || []);
+  }
+  function renderInsightsNav() {
+    const nav = $('insights-nav'), i = S.selected, c0 = cases()[i]; if (!nav || !c0) return;
+    const w = work(i), ai = (S.data.ai_reviews || {})[c0.case_key], errs = validationErrors(), oq = (w.case.open_questions || []).length, st = statusOf(i);
+    const b = (id, label, badge) => '<button class="in-btn" data-act="goto-ins" data-ins="' + id + '">' + label + badge + '</button>';
+    nav.innerHTML =
+      b('ins-ai', 'AI', ai ? ' <span class="dot ai-dot ' + esc(ai.status) + '"></span>' : '') +
+      b('ins-val', 'Validation', ' <span class="pill ' + (errs.length ? 'err' : 'ok') + '">' + (errs.length || 'OK') + '</span>') +
+      b('ins-oq', 'Questions', ' <span class="pill ' + (oq ? 'warn' : '') + '">' + oq + '</span>') +
+      b('ins-qa', 'Decision', ' <span class="dot st-dot ' + st + '"></span>') + b('ins-req', 'Evidence', '');
+  }
+  function renderValidation() {
+    const el = $('ins-val'); if (!el || !cases()[S.selected]) return;
+    const isDirty = caseDirty(S.selected), errs = validationErrors();
+    el.innerHTML = '<h3><span class="grow">Validation</span><span class="pill ' + (errs.length ? 'err' : 'ok') + '">' + (errs.length ? plural(errs.length, 'issue') : 'OK') + '</span></h3>' +
+      (errs.length ? '<ul>' + errs.map(e => '<li>' + esc(e) + '</li>').join('') + '</ul>' : '<div class="kv">Required fields are filled. Semantics are checked by AI Reviewer and QA.</div>') +
+      (isDirty ? '<div class="hint">Checks the current unsaved version; the server validates again on save.</div>' : '');
+    renderInsightsNav();
+  }
+  const covLabel = s => ({ covered: 'Covered', not_covered: 'Not covered', conflict: 'Conflict' }[s] || s);
+  const qaLabel = s => L.STATUS_LABEL[s || 'pending'] || 'Pending';
+  const aiLabel = s => (s ? (L.AI_STATUSES[s] || 'Unknown') : 'Not reviewed');
+  const aiCls = s => (s === 'PASS' ? 'ai-pass' : s ? 'ai-req' : 'ai-none');
+  const baseName = p => String(p || '').split('/').pop();
+  const covItems = () => (S.data && S.data.coverage && S.data.coverage.items) || [];
+  const covItem = id => covItems().find(e => e.id === id);
+
+  // ---------------- Render: coverage (V3) ----------------
+  // Traceability Matrix — основная рабочая область. Технические данные — в панели Source details.
+  // Требования read-only: вкладка ничего не записывает. AI Review и QA Decision показываются раздельно и по каждому кейсу.
+  function renderCoverage() {
+    const root = $('view-coverage'), cv = (S.data && S.data.coverage) || {};
+    if (S.loadError) { root.innerHTML = '<div class="notice err">Data not loaded: ' + esc(S.loadError) + '</div>'; return; }
+    if (!cv.total) { root.innerHTML = '<div class="empty">No requirements to show yet. Coverage appears after test case generation.</div>'; return; }
+    if (!cv.items) { root.innerHTML = '<div class="notice err">The server returned coverage in the old format. Restart the server (Workspace ▾ → Restart server) to apply the updated server.py.</div>'; return; }
+    if (S.cov.view !== 'grid') S.cov.view = 'table';
+    const items = cv.items, sm = L.coverageSummary(items), T = sm.total, b = sm.buckets;
+    const counts = L.coverageFilterCounts(items);
+    const conflicts = items.filter(e => e.status === 'conflict');
+    const stories = L.groupByStory(items).map(g => g.story);
+    const issues = (cv.unknown_refs || []).length + (sm.duplicateIds ? 1 : 0);
+    const seg = (k, n, label) => n ? '<i class="seg-' + k + '" style="width:' + ((n / T) * 100).toFixed(3) + '%" title="' + label + ': ' + n + ' of ' + T + '"></i>' : '';
+    const leg = (k, n, label) => '<span><i class="sw-' + k + '"></i>' + label + ' <b>' + n + '</b></span>';
+    const tip = 'Requirement coverage shows links between acceptance criteria and test cases. It is not a test execution result. ' +
+      'Generated — the requirement is linked to at least one test case. Approved — at least one linked test case has the QA decision “Approved” (an AI Pass does not count). ' +
+      'The bar segments do not overlap; filters can overlap.';
+    root.innerHTML =
+      '<section class="cv-summary" aria-label="Coverage overview">' +
+        '<div class="cv-title"><h2>Requirements Coverage</h2>' +
+          '<span class="info-tip" tabindex="0" role="button" aria-label="About requirement coverage" aria-describedby="cv-tip">i<span class="tip" role="tooltip" id="cv-tip">' + esc(tip) + '</span></span>' +
+          '<span class="pill outline" title="Requirements cannot be edited here">Read-only</span></div>' +
+        '<div class="cv-metrics">' +
+          '<div class="metric"><small>Total requirements</small><b>' + T + '</b></div>' +
+          '<div class="metric m-gen"><small>Generated coverage</small><b>' + sm.generatedPct + '%</b><span>' + sm.covered + ' of ' + T + '</span></div>' +
+          '<div class="metric m-appr"><small>Approved coverage</small><b>' + sm.approvedPct + '%</b><span>' + sm.approved + ' of ' + T + '</span></div>' +
+        '</div>' +
+        '<div class="cv-chart"><div class="cv-bar" role="img" aria-label="' + esc('Generated, not approved ' + b.generated + '; Approved ' + b.approved + '; Conflict ' + b.conflict + '; Not covered ' + b.not_covered + ' of ' + T) + '">' +
+          seg('generated', b.generated, 'Generated, not approved') + seg('approved', b.approved, 'Approved') + seg('conflict', b.conflict, 'Conflict') + seg('not_covered', b.not_covered, 'Not covered') + '</div>' +
+          '<div class="cv-legend">' + leg('generated', b.generated, 'Generated, not approved') + leg('approved', b.approved, 'Approved') + leg('conflict', b.conflict, 'Conflict') + leg('not_covered', b.not_covered, 'Not covered') + '</div></div>' +
+        '<button class="btn sm ghost cv-diag-btn" data-act="cov-diag" aria-controls="cov-drawer">Source details' + (issues ? ' <span class="badge warn" title="Data issues">' + issues + '</span>' : '') + '</button>' +
+      '</section>' +
+      (conflicts.length ? '<div class="cv-conflict" role="status"><span class="ico" aria-hidden="true">!</span><b>' + conflicts.length + ' unresolved requirement conflict' + (conflicts.length > 1 ? 's' : '') + '</b>' +
+        '<span class="ids">' + conflicts.map(e => '<button class="link mono" data-act="cov-open" data-id="' + esc(e.id) + '">' + esc(e.id) + '</button>').join('') + '</span>' +
+        '<button class="btn sm" data-act="cov-open" data-id="' + esc(conflicts[0].id) + '">View details</button></div>' : '') +
+      '<div class="cv-toolbar">' +
+        '<div class="chips" role="group" aria-label="Coverage filter">' + L.COVERAGE_FILTERS.map(k =>
+          '<button class="chip f-' + k + '" data-act="cov-filter" data-v="' + k + '" aria-pressed="' + (S.cov.status === k) + '">' + L.COVERAGE_FILTER_LABEL[k] + ' <b>' + counts[k] + '</b></button>').join('') + '</div>' +
+        '<div class="cv-tools2">' +
+          '<label class="sr-only" for="cov-q">Search by AC ID or requirement text</label><input class="input" id="cov-q" type="search" placeholder="Search AC ID or requirement text" value="' + esc(S.cov.q) + '" autocomplete="off">' +
+          '<label class="sr-only" for="cov-story">BA / User Story</label><select class="select" id="cov-story"><option value="all">All BA / User Stories</option>' + stories.map(s => '<option' + (S.cov.story === s ? ' selected' : '') + '>' + esc(s) + '</option>').join('') + '</select>' +
+          '<label class="check"><input type="checkbox" id="cov-group"' + (S.cov.group !== false ? ' checked' : '') + '> Group by BA / US</label>' +
+          '<div class="seg" role="group" aria-label="View"><button data-act="cov-view" data-v="table" aria-pressed="' + (S.cov.view === 'table') + '" title="Traceability Matrix: one row per requirement">Table</button><button data-act="cov-view" data-v="grid" aria-pressed="' + (S.cov.view === 'grid') + '" title="Requirement × test case grid">AC × TC</button></div>' +
+          '<span class="list-meta" id="cov-count" aria-live="polite"></span>' +
+        '</div></div>' +
+      '<div class="cv-body' + (S.cov.panel ? ' with-drawer' : '') + '"><div class="cv-scroll" id="cov-scroll" tabindex="-1" aria-label="Traceability Matrix"></div>' +
+        '<aside class="cv-drawer" id="cov-drawer" aria-label="Requirement details"' + (S.cov.panel ? '' : ' hidden') + '></aside></div>';
+    renderCovTable(); renderCovDrawer();
+  }
+  function renderCovTable() {
+    const sc = $('cov-scroll'); if (!sc) return;
+    const items = covItems(), list = L.filterCoverage(items, S.cov), cs = cases();
+    $('cov-count').textContent = list.length + ' of ' + items.length; $('cov-count').title = 'Requirements shown: ' + list.length + ' of ' + items.length;
+    if (!list.length) { sc.innerHTML = '<div class="empty">No requirements match the search or filter.</div>'; return; }
+    if (S.cov.view === 'grid') { sc.innerHTML = matrixGrid(list, cs); return; }
+    const head = '<thead><tr><th scope="col" class="c-id">AC ID</th><th scope="col" class="c-req">Requirement</th><th scope="col" class="c-cov">Coverage</th><th scope="col" class="c-tc">Linked Test Cases</th><th scope="col" class="c-ai">AI Review</th><th scope="col" class="c-qa">QA Decision</th></tr></thead>';
+    const groups = S.cov.group !== false ? L.groupByStory(list) : [{ story: null, items: list }];
+    sc.innerHTML = '<table class="tm">' + head + groups.map(g =>
+      '<tbody>' + (g.story != null ? '<tr class="tm-group"><th colspan="6" scope="rowgroup"><span>' + esc(g.story) + '</span><small>' + g.items.length + ' AC · Generated ' + g.covered + ' · Approved ' + g.approved + '</small></th></tr>' : '') +
+      g.items.map(tmRow).join('') + '</tbody>').join('') + '</table>';
+  }
+  function tmRow(e) {
+    const cs = e.cases || [], bk = L.coverageBucket(e), sel = S.cov.panel && S.cov.panel.id === e.id;
+    const per = f => cs.length ? '<ul class="per">' + cs.map(f).join('') + '</ul>' : '<span class="dash">—</span>';
+    return '<tr class="tm-row' + (sel ? ' selected' : '') + '" id="req-' + esc(e.id) + '" data-act="cov-open" data-id="' + esc(e.id) + '">' +
+      '<td class="c-id"><button class="link mono" data-act="cov-open" data-id="' + esc(e.id) + '" aria-label="' + esc('Details for ' + e.id) + '">' + esc(e.id) + '</button></td>' +
+      '<td class="c-req"><div class="clamp">' + esc(e.quote) + '</div></td>' +
+      '<td class="c-cov"><span class="cov-pill b-' + bk + '">' + L.BUCKET_LABEL[bk] + '</span></td>' +
+      '<td class="c-tc">' + (cs.length ? per(x => '<li><button class="tc-link" data-act="open-case" data-i="' + x.index + '" title="' + esc('Open test case: ' + x.title) + '"><b>TC ' + (x.index + 1) + '</b> <span class="mono">' + esc(x.key || '') + '</span></button></li>')
+        : '<div class="nocov">No linked test cases</div>' + (e.reason ? '<div class="why clamp2" title="' + esc(e.reason) + '">' + esc(e.reason) + '</div>' : '<div class="why">Reason not specified</div>')) + '</td>' +
+      '<td class="c-ai">' + per(x => '<li><span class="ai-pill ' + aiCls(x.ai_status) + '">' + aiLabel(x.ai_status) + '</span></li>') + '</td>' +
+      '<td class="c-qa">' + per(x => '<li><span class="pill ' + esc(x.review_status || 'pending') + '">' + qaLabel(x.review_status) + '</span></li>') + '</td></tr>';
+  }
+  function renderCovDrawer() {
+    const d = $('cov-drawer'); if (!d) return;
+    const p = S.cov.panel;
+    if (!p) { d.hidden = true; d.innerHTML = ''; return; }
+    d.hidden = false;
+    const close = '<button class="btn sm icon ghost" data-act="cov-close" aria-label="Close panel" title="Close (Esc)">✕</button>';
+    if (p.type === 'diag') { d.innerHTML = '<div class="dr-head"><h3>Source details &amp; diagnostics</h3>' + close + '</div><div class="dr-body">' + diagHtml() + '</div>'; return; }
+    const e = covItem(p.id);
+    if (!e) { d.innerHTML = '<div class="dr-head"><h3>Requirement</h3>' + close + '</div><div class="dr-body"><div class="empty">Requirement ' + esc(p.id) + ' is not in the current data.</div></div>'; return; }
+    const bk = L.coverageBucket(e), cs = e.cases || [], ai = (S.data && S.data.ai_reviews) || {};
+    let html = '<div class="dr-head"><h3 class="mono">' + esc(e.id) + '</h3><span class="cov-pill b-' + bk + '">' + L.BUCKET_LABEL[bk] + '</span>' + close + '</div><div class="dr-body">' +
+      '<div class="kv"><small>Requirement (original text)</small><div class="req-text">' + esc(e.quote) + '</div></div>' +
+      '<div class="kv"><small>Source</small>' + esc([e.story, baseName((S.data.coverage || {}).source), e.lines && ('lines ' + e.lines), e.kind].filter(Boolean).join(' · ') || '—') + '</div>';
+    if (e.status === 'conflict') {
+      const sides = L.conflictSides(e, covItems());
+      html += '<div class="kv conflict-box"><small>Unresolved conflict</small><p>' + esc(e.reason) + '</p>' +
+        '<div class="sides"><div class="side"><b class="mono">' + esc(e.id) + '</b> · this requirement<div>' + esc(e.quote) + '</div></div>' +
+        sides.others.map(o => '<div class="side"><b class="mono">' + esc(o.id) + '</b> · conflicting requirement <button class="link" data-act="cov-open" data-id="' + esc(o.id) + '">Open</button><div>' + esc(o.quote) + '</div></div>').join('') +
+        sides.missing.map(m => '<div class="side"><b>' + esc(m) + '</b><div class="muted">Referenced requirement is not in the requirement list.</div></div>').join('') +
+        (!sides.others.length && !sides.missing.length ? '<div class="side muted">The other side is not identified in the data. See the description above.</div>' : '') +
+        '</div><p class="muted">Requirements are not changed automatically. A BA / PO / QA decision is needed.</p></div>';
+    } else if (bk === 'not_covered') {
+      html += '<div class="kv"><small>Why not covered</small>' + (e.reason ? esc(e.reason) : '<span class="muted">Reason not specified</span>') + '</div>';
+    } else if (e.reason) html += '<div class="kv"><small>Note</small>' + esc(e.reason) + '</div>';
+    html += '<div class="kv"><small>Linked test cases (' + cs.length + ')</small>' + (cs.length ? cs.map(x => {
+      const r = ai[x.key] || {};
+      return '<div class="tc-card"><div class="tc-top"><button class="tc-link" data-act="open-case" data-i="' + x.index + '"><b>TC ' + (x.index + 1) + '</b> <span class="mono">' + esc(x.key || '') + '</span> ↗</button></div>' +
+        '<div class="tc-title">' + esc(x.title) + '</div>' +
+        '<div class="tc-dec"><span><small>AI Review</small><span class="ai-pill ' + aiCls(x.ai_status) + '">' + aiLabel(x.ai_status) + '</span></span>' +
+        '<span><small>QA Decision</small><span class="pill ' + esc(x.review_status || 'pending') + '">' + qaLabel(x.review_status) + '</span></span></div>' +
+        (r.comment ? '<div class="tc-ai-c"><small>AI comment</small>' + esc(r.comment) + '</div>' : '') + '</div>';
+    }).join('') : '<div class="muted">None</div>') + '</div>' +
+      '<p class="muted small">Read-only. Requirements are edited in the source documents, not in the Dashboard.</p></div>';
+    d.innerHTML = html;
+  }
+  function diagHtml() {
+    const cv = S.data.coverage || {}, items = cv.items || [], sm = L.coverageSummary(items);
+    const att = items.filter(e => (e.attention || []).length);
+    const unlinked = items.filter(e => e.status !== 'covered');
+    return '<div class="kv"><small>Requirement source</small><code>' + esc(cv.source || '—') + '</code></div>' +
+      '<div class="kv"><small>Requirement list</small><code>work/ac.json</code> · ' + items.length + ' AC (items), ' + unlinked.length + ' without a linked case</div>' +
+      '<div class="kv"><small>How links are built</small>AC → test case links are read from each case’s <code>source_ref</code>. AC IDs are matched in full. A requirement with several cases is counted once.</div>' +
+      '<div class="kv"><small>Calculation</small>Generated = AC with ≥1 linked case (' + sm.covered + '). Approved = AC with ≥1 linked case in QA status Approved (' + sm.approved + '). Conflict = AC without cases whose reason in ac.json marks a conflict (' + sm.conflict + '). Not covered = other AC without cases (' + sm.not_covered + '). AI review required = AI verdict NEEDS_FIX / NEEDS_CLARIFICATION on a linked case (' + sm.attention + '); it is not subtracted from coverage.</div>' +
+      '<div class="kv"><small>Unknown AC references</small>' + ((cv.unknown_refs || []).length ? '<span class="warn-t">Test cases reference AC that are not in ac.json: ' + cv.unknown_refs.map(esc).join(', ') + '</span>' : 'None') + '</div>' +
+      (sm.duplicateIds ? '<div class="kv"><small>Duplicate AC IDs</small><span class="warn-t">' + sm.duplicateIds + ' duplicate ID(s) in ac.json</span></div>' : '') +
+      '<div class="kv"><small>AI review raw verdicts</small>' + (att.length ? att.map(e => '<div><code>' + esc(e.id) + '</code>: ' + e.attention.map(esc).join('; ') + '</div>').join('') : 'None') + '</div>' +
+      '<div class="kv"><small>Not covered — reasons from ac.json</small>' + (unlinked.length ? unlinked.map(e => '<div><code>' + esc(e.id) + '</code>: ' + esc(e.reason || '—') + '</div>').join('') : 'None') + '</div>' +
+      '<p class="muted small">Requirement coverage is not a test execution result.</p>';
+  }
+  function openCovPanel(panel) {
+    S.cov.panel = panel; persistUi();
+    const body = document.querySelector('#view-coverage .cv-body');
+    if (body) body.classList.toggle('with-drawer', !!panel);
+    renderCovDrawer();
+    document.querySelectorAll('#cov-scroll tr.tm-row.selected').forEach(r => r.classList.remove('selected'));
+    if (panel && panel.id) {
+      const row = document.getElementById('req-' + panel.id);
+      if (row) { row.classList.add('selected'); row.scrollIntoView({ block: 'nearest' }); }
+    }
+    const h = document.querySelector('#cov-drawer .dr-head button'); if (h && panel) h.focus({ preventScroll: true });
+  }
+  const chip = x => '<button class="case-chip" data-act="open-case" data-i="' + x.index + '" title="' + esc(x.title) + '"><span class="dot" style="background:' + ({ approved: 'var(--success)', needs_fix: 'var(--error)' }[x.review_status] || 'var(--border-strong)') + '"></span>TC ' + (x.index + 1) + '</button>';
+  // AC × TC grid: отдельный ракурс «кейс → какие AC он покрывает». Сохранён из V2 (List заменён таблицей Traceability Matrix).
+  function matrixGrid(list, cs) {
+    const used = cs.map((c, i) => i);
+    return '<div class="grid-matrix"><table><thead><tr><th class="rowh" scope="col">AC</th>' +
+      used.map(i => '<th scope="col"><button data-act="open-case" data-i="' + i + '" title="' + esc(cs[i].title) + '">TC ' + (i + 1) + '</button></th>').join('') + '<th scope="col">Coverage</th></tr></thead><tbody>' +
+      list.map(e => { const by = {}; (e.cases || []).forEach(x => { by[x.index] = x; }); const bk = L.coverageBucket(e);
+        return '<tr><th class="rowh" scope="row" title="' + esc(e.quote) + '"><button class="link mono" data-act="cov-open" data-id="' + esc(e.id) + '">' + esc(e.id) + '</button></th>' + used.map(i => by[i] ? '<td class="hit ' + esc(by[i].review_status || 'pending') + '" title="' + esc(e.id + ' → TC ' + (i + 1) + ' (QA: ' + qaLabel(by[i].review_status) + ')') + '">●</td>' : '<td aria-label="no link"></td>').join('') +
+          '<td><span class="cov-pill b-' + bk + '">' + L.BUCKET_LABEL[bk] + '</span></td></tr>'; }).join('') +
+      '</tbody></table><p class="cov-note">● — link from the test case. Colour = QA decision: green — Approved, red — Needs Fix, grey — Pending.</p></div>';
+  }
+
+  // ---------------- Render: Open Questions ----------------
+  // Только чтение существующих данных: open_questions кейсов + конфликты требований из ac.json. Статус в данных не хранится — не выводится.
+  function renderQuestions() {
+    const root = $('view-questions'); if (!root) return;
+    if (S.loadError) { root.innerHTML = '<div class="notice err">Data not loaded: ' + esc(S.loadError) + '</div>'; return; }
+    const all = questions(), cnt = k => all.filter(g => k === 'all' || g.kinds.includes(k)).length;
+    const conf = all.filter(g => g.kinds.includes('requirement')).length;
+    root.innerHTML =
+      '<section class="oq-summary"><div class="cv-title"><h2>Open Questions</h2><span class="pill outline" title="Questions are read from the data and are not resolved here">Read-only</span></div>' +
+        '<div class="oq-metrics"><span><b>' + all.length + '</b> total</span><span><b>' + all.filter(g => !g.auto).length + '</b> with ID</span>' + (conf ? '<span class="warn-t"><b>' + conf + '</b> linked to a requirement conflict</span>' : '') + '</div>' +
+        '<div class="cv-tools2"><div class="chips" role="group" aria-label="Question source">' + [['all', 'All'], ['case', 'From test cases'], ['requirement', 'Requirement conflicts']].map(([k, l]) =>
+          '<button class="chip" data-act="oq-kind" data-v="' + k + '" aria-pressed="' + (S.oq.kind === k) + '">' + l + ' <b>' + cnt(k) + '</b></button>').join('') + '</div>' +
+          '<label class="sr-only" for="oq-q">Search questions</label><input class="input" id="oq-q" type="search" placeholder="Search ID, text or requirement" value="' + esc(S.oq.q) + '" autocomplete="off"><span class="list-meta" id="oq-count"></span></div></section>' +
+      '<div class="oq-scroll" id="oq-scroll"></div>';
+    renderQuestionTable();
+  }
+  function renderQuestionTable() {
+    const sc = $('oq-scroll'); if (!sc) return;
+    const all = questions(), list = L.filterQuestions(all, S.oq), cs = cases();
+    $('oq-count').textContent = list.length + ' of ' + all.length;
+    if (!all.length) { sc.innerHTML = '<div class="empty">No open questions in the current data.</div>'; return; }
+    if (!list.length) { sc.innerHTML = '<div class="empty">No questions match the search or filter.</div>'; return; }
+    sc.innerHTML = '<table class="tm oq-tbl"><thead><tr><th scope="col" class="c-oid">ID</th><th scope="col">Description</th><th scope="col" class="c-oreq">Requirement</th><th scope="col" class="c-otc">Test case</th><th scope="col" class="c-oev">Evidence</th></tr></thead><tbody>' +
+      list.map(g => '<tr class="' + (g.kinds.includes('requirement') ? 'oq-conflict' : '') + '"><td class="c-oid"><b class="mono">' + esc(g.id) + '</b>' + (g.kinds.includes('requirement') ? '<span class="cov-pill b-conflict">Conflict</span>' : '') + '</td>' +
+        '<td>' + g.texts.map(t => '<div class="oq-text">' + esc(t) + '</div>').join('') + '</td>' +
+        '<td class="c-oreq">' + (g.reqs.length ? g.reqs.map(r => r.id ? '<button class="link mono" data-act="goto-req" data-id="' + esc(r.id) + '" title="Open in Requirements Coverage">' + esc(r.id) + '</button>' : '<span class="mono muted" title="Not resolved to a requirement ID">' + esc(r.raw) + '</span>').join('<br>') : '<span class="dash">—</span>') + '</td>' +
+        '<td class="c-otc">' + (g.cases.length ? g.cases.map(x => '<button class="tc-link" data-act="open-case" data-i="' + x.index + '" title="' + esc((cs[x.index] || {}).title || '') + '"><b>TC ' + (x.index + 1) + '</b> <span class="mono">' + esc(x.key) + '</span></button>').join('') : '<span class="dash">—</span>') + '</td>' +
+        '<td class="c-oev">' + (g.evidence.length ? g.evidence.map(e => '<span class="mono ev-chip">' + esc(e) + '</span>').join('') : '<span class="dash">—</span>') + '</td></tr>').join('') +
+      '</tbody></table><p class="cov-note">IDs and references are taken from the question text (e.g. “C1:”, “US-46000 AC-11”, “W1-7”). Questions without an ID are numbered per test case. Conflicts are not resolved automatically — a BA / PO / QA decision is needed.</p>';
+  }
+
+  // ---------------- Display settings ----------------
+  function applyPanels() {
+    $('view-cases').classList.toggle('left-collapsed', !!S.panels.left);
+    $('view-cases').classList.toggle('right-collapsed', !!S.panels.right);
+    $('view-cases').style.setProperty('--lw-open', S.leftW + 'px');
+    document.body.classList.toggle('density-compact', S.density === 'compact');
+    document.querySelectorAll('[data-act="density"]').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.v === S.density)); b.setAttribute('aria-checked', String(b.dataset.v === S.density)); });
+    const chk = (id, on) => { const el = $(id); if (el) { el.setAttribute('aria-checked', String(on)); el.classList.toggle('on', on); } };
+    chk('mi-right', !S.panels.right); chk('mi-left', !S.panels.left); chk('mi-overview', !document.body.classList.contains('compact')); chk('mi-data', S.showData);
+    document.body.classList.toggle('focus-mode', !!(S.panels.left && S.panels.right));
+  }
+  function render() {
+    if (!S.data && !S.loadError) return;
+    applyPanels(); renderTabs();
+    if (S.data) { renderOverview(); renderList(); }
+    $('f-q').value = S.filters.q; $('f-status').value = S.filters.status; $('f-priority').value = S.filters.priority;
+    if (S.tab === 'coverage') renderCoverage();
+    if (S.tab === 'questions') renderQuestions();
+    renderMain(); renderSide();
+    maybeAutoExport();
+  }
+
+  // ---------------- Workspace menu ----------------
+  function toggleMenu(open) {
+    const m = $('ws-menu'), b = $('btn-menu'); const on = open == null ? m.hidden : open;
+    m.hidden = !on; b.setAttribute('aria-expanded', String(on));
+    if (on) { drawSrv(); const first = m.querySelector('button:not([disabled])'); if (first) first.focus(); }
+  }
+  document.addEventListener('mousedown', e => { document.querySelectorAll('details.ab-stats-compact[open]').forEach(d => { if (!d.contains(e.target)) d.open = false; }); });
+  document.addEventListener('mousedown', e => { if (!$('ws-menu').hidden && !e.target.closest('.menu-wrap') && !e.target.closest('#srv')) toggleMenu(false); });
+
+  // ---------------- Events ----------------
+  document.addEventListener('click', async e => {
+    const t = e.target.closest('[data-act]'); if (!t || t.disabled) return;
+    const a = t.dataset.act;
+    if (t.closest('#ws-menu') && !['density'].includes(a)) toggleMenu(false);
+    switch (a) {
+      case 'menu': toggleMenu(); break;
+      case 'select': selectCase(+t.dataset.i); break;
+      case 'open-case': await selectCase(+t.dataset.i); break;
+      case 'tab': setTab(t.dataset.tab); break;
+      case 'mode': S.mode = t.dataset.mode; renderMain(); if (S.mode === 'edit') { const f = $('e-title'); if (f) f.focus(); } break;
+      case 'goto-sec': if (S.tab !== 'cases') setTab('cases'); gotoSection(t.dataset.sec); if (t.dataset.sec === 'review') { if (!$('qa-comment')) setCommentOpen(true, true); else $('qa-comment').focus({ preventScroll: true }); } break;
+      case 'open-insights': focusInsights(); break;
+      case 'cmt-open': setCommentOpen(true, true); break;
+      case 'cmt-collapse': setCommentOpen(false); { const b = document.querySelector('[data-act=cmt-open]'); if (b) b.focus({ preventScroll: true }); } break;
+      case 'goto-oq': S.oq = { q: '', kind: 'all' }; setTab('questions'); { const k = cases()[S.selected] && cases()[S.selected].case_key; const r = k && [...document.querySelectorAll('#oq-scroll .tc-link')].find(b => b.textContent.includes(k)); if (r) { r.closest('tr').classList.add('flash'); r.scrollIntoView({ block: 'center' }); } } break;
+      case 'oq-kind': S.oq.kind = t.dataset.v; persistUi(); document.querySelectorAll('#view-questions .chip').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.v === S.oq.kind))); renderQuestionTable(); break;
+      case 'toggle-data': setShowData(!S.showData); break;
+      case 'stat-filter': { S.filters.status = t.dataset.v; persistUi(); const d = t.closest('details'); if (d) d.open = false; $('f-status').value = S.filters.status; renderList(); renderActions(); break; }
+      case 'export-download': downloadExport(); break;
+      case 'export-errors': toast('Qase JSON validation failed:\n' + ((S.data.export || {}).errors || []).join('\n'), 'error', 15000); break;
+      case 'goto-ins': { const el = $(t.dataset.ins); if (el) { $('side').scrollTop = relTop($('side'), el) - 8; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); if (t.dataset.ins === 'ins-qa') { const c = $('qa-comment'); if (c) c.focus({ preventScroll: true }); } } break; }
+      case 'prev': step(-1); break;
+      case 'next': step(1); break;
+      case 'save': saveChanges(); break;
+      case 'retry-save': if (S.save.retry) S.save.retry(); break;
+      case 'needs-fix': decide('needs_fix', false); break;
+      case 'approve-next': decide('approved', true); break;
+      case 'add-step': editSteps(st => st.push(L.emptyStep()), null); { const n = work().case.steps.length - 1; const el = $('s' + n + '-action'); if (el) el.focus(); } break;
+      case 'step-insert': { const at = +t.dataset.i; editSteps(st => st.splice(at, 0, L.emptyStep()), '#s' + at + '-action'); break; }
+      case 'step-move': { const i = +t.dataset.i, d = +t.dataset.d; editSteps(st => { const m = L.moveItem(st, i, i + d); st.splice(0, st.length, ...m); }, '[data-act="step-move"][data-i="' + (i + d) + '"][data-d="' + d + '"]'); break; }
+      case 'step-delete': {
+        const i = +t.dataset.i, s = work().case.steps[i];
+        if ([s.action, s.data, s.expected_result].some(v => String(v ?? '').trim()) && !confirm('Delete step ' + (i + 1) + '?')) return;
+        editSteps(st => st.splice(i, 1), null); break;
+      }
+      case 'discard': discardDraft(); break;
+      case 'resume': try { await api('resume', {}); S.pausedView = false; await reload(); render(); } catch (err) { toast('Could not resume: ' + err.message, 'error'); } break;
+      case 'export': buildExport(false); break;
+      case 'reload': reloadData(); break;
+      case 'density': S.density = t.dataset.v; persistUi(); applyPanels(); requestAnimationFrame(fitAll); break;
+      case 'toggle-left': S.panels.left = !S.panels.left; persistUi(); applyPanels(); requestAnimationFrame(fitAll); break;
+      case 'toggle-right': S.panels.right = !S.panels.right; persistUi(); applyPanels(); requestAnimationFrame(fitAll); break;
+      case 'clear-filters': S.filters = { q: '', status: 'all', priority: 'all' }; persistUi(); render(); break;
+      case 'goto-req': S.cov.q = ''; S.cov.status = 'all'; S.cov.story = 'all'; S.cov.view = 'table'; S.cov.panel = { type: 'req', id: t.dataset.id }; setTab('coverage'); openCovPanel(S.cov.panel); break;
+      case 'cov-open': openCovPanel({ type: 'req', id: t.dataset.id }); break;
+      case 'cov-diag': openCovPanel(S.cov.panel && S.cov.panel.type === 'diag' ? null : { type: 'diag' }); break;
+      case 'cov-close': { const id = S.cov.panel && S.cov.panel.id; openCovPanel(null); const r = id && document.querySelector('#req-' + CSS.escape(id) + ' button'); if (r) r.focus({ preventScroll: true }); break; }
+      case 'cov-filter': S.cov.status = t.dataset.v; persistUi(); document.querySelectorAll('#view-coverage .chip').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.v === S.cov.status))); renderCovTable(); break;
+      case 'cov-view': S.cov.view = t.dataset.v; persistUi(); document.querySelectorAll('#view-coverage [data-act=cov-view]').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.v === S.cov.view))); renderCovTable(); break;
+      case 'restart': restartServer(); break;
+      case 'pause': case 'stop': saveAndStop(); break;
+      case 'start': startServer(); break;
+      case 'copy-cmd': copyStartCmd(); break;
+      case 'extend': extend(); break;
+      case 'ping': ping(); break;
+      case 'toggle-overview': { const hide = !document.body.classList.contains('compact'); S.overviewHidden = hide; persistUi(); setCompact(hide, true); break; }
+      case 'hide-banner': $('srvbanner').className = 'banner'; break;
+    }
+  });
+
+  document.addEventListener('input', e => {
+    const t = e.target;
+    if (t.id === 'f-q') { S.filters.q = t.value; persistUi(); renderList(); renderActions(); return; }
+    if (t.id === 'cov-q') { S.cov.q = t.value; persistUi(); renderCovTable(); return; }
+    if (t.id === 'oq-q') { S.oq.q = t.value; persistUi(); renderQuestionTable(); return; }
+    if (!S.data || !cases()[S.selected]) return;
+    const w = work();
+    if (t.id === 'qa-comment') { w.comment = t.value; autosize(t); onEdit(); return; }
+    if (t.dataset.f) { w.case[t.dataset.f] = t.value; if (t.tagName === 'TEXTAREA') autosize(t); onEdit(); return; }
+    if (t.dataset.step != null && t.dataset.field) { const s = w.case.steps[+t.dataset.step]; if (s) { s[t.dataset.field] = t.value; autosize(t); onEdit(); } }
+  });
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (t.id === 'f-status' || t.id === 'f-priority') { S.filters[t.id === 'f-status' ? 'status' : 'priority'] = t.value; persistUi(); renderList(); renderActions(); }
+    else if (t.id === 'cov-story') { S.cov.story = t.value; persistUi(); renderCovTable(); }
+    else if (t.id === 'cov-group') { S.cov.group = t.checked; persistUi(); renderCovTable(); }
+    else if (t.id === 'e-priority') { work().case.priority = t.value; onEdit(); }
+    else if (t.id === 'show-data') setShowData(t.checked);
+  });
+  document.addEventListener('keydown', e => {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+    if (e.key === 'Escape' && !$('ws-menu').hidden) { toggleMenu(false); $('btn-menu').focus(); return; }
+    if (e.key === 'Escape' && S.tab === 'coverage' && S.cov.panel && !(e.target.id === 'cov-q' && e.target.value)) { e.preventDefault(); const id = S.cov.panel.id; openCovPanel(null); const r = id && document.querySelector('#req-' + CSS.escape(id) + ' button'); if (r) r.focus({ preventScroll: true }); return; }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (S.tab === 'cases') saveChanges(); return; }
+    if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && S.tab === 'cases') { e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1); return; }
+    if (e.target.closest && e.target.closest('#ws-menu') && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault(); const items = [...document.querySelectorAll('#ws-menu button:not([disabled])')]; const k = items.indexOf(document.activeElement);
+      const n = items[(k + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]; if (n) n.focus(); return;
+    }
+    if (e.target.closest && e.target.closest('#case-list') && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault(); const items = [...document.querySelectorAll('.case-item')]; const k = items.indexOf(document.activeElement);
+      const n = items[Math.max(0, Math.min(items.length - 1, k + (e.key === 'ArrowDown' ? 1 : -1)))]; if (n) n.focus(); return;
+    }
+    if (e.target.getAttribute && e.target.getAttribute('role') === 'tab' && e.target.closest('.tabs') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { const k = TABS.indexOf(S.tab), t = TABS[(k + (e.key === 'ArrowRight' ? 1 : -1) + TABS.length) % TABS.length]; setTab(t); $('tab-' + t).focus(); return; }
+    if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && S.tab === 'cases' && (e.key === '[' || e.key === ']')) { e.preventDefault(); const side = e.key === '[' ? 'left' : 'right'; S.panels[side] = !S.panels[side]; persistUi(); applyPanels(); requestAnimationFrame(fitAll); return; }
+    if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && S.tab === 'cases' && cases()[S.selected] && !S.pausedView) {
+      if (e.key === 'e' || e.key === 'E' || e.key === 'у' || e.key === 'У') { e.preventDefault(); S.mode = S.mode === 'edit' ? 'view' : 'edit'; renderMain(); if (S.mode === 'edit') { const f = $('e-title'); if (f) f.focus(); } }
+      else if (e.key === '1' || e.key === '2' || e.key === '3') { e.preventDefault(); gotoSection({ 1: 'overview', 2: 'steps', 3: 'review' }[e.key]); }
+    }
+    if (e.key === 'Escape' && S.mode === 'edit' && typing && !caseDirty()) { S.mode = 'view'; renderMain(); $('main').focus(); }
+  });
+
+  document.addEventListener('toggle', e => {
+    const d = e.target; if (!d || !d.matches || !d.matches('details.sec[data-sec]')) return;
+    S.sections[d.dataset.sec] = d.open; persistUi();
+  }, true);
+  function setShowData(on) {
+    S.showData = !!on; persistUi(); applyPanels();
+    if (S.tab === 'cases' && cases()[S.selected]) renderMain(true);
+  }
+
+  // Ширина списка кейсов: перетаскивание разделителя (min 240, по умолчанию 300), стрелки ←/→, двойной клик — сброс.
+  (function () {
+    const r = $('left-resizer'); if (!r) return;
+    const setW = w => { S.leftW = Math.round(Math.min(LEFT_W.max, Math.max(LEFT_W.min, w))); applyPanels(); };
+    r.addEventListener('pointerdown', e => {
+      e.preventDefault(); const x0 = e.clientX, w0 = S.leftW; r.setPointerCapture(e.pointerId); document.body.classList.add('resizing');
+      const mv = ev => setW(w0 + ev.clientX - x0);
+      const up = () => { r.removeEventListener('pointermove', mv); document.body.classList.remove('resizing'); persistUi(); fitAll(); };
+      r.addEventListener('pointermove', mv); r.addEventListener('pointerup', up, { once: true }); r.addEventListener('pointercancel', up, { once: true });
+    });
+    r.addEventListener('dblclick', () => { setW(LEFT_W.def); persistUi(); fitAll(); });
+    r.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setW(S.leftW + (e.key === 'ArrowRight' ? 16 : -16)); persistUi(); } });
+  })();
+
+  // Drag & drop шагов (pointer events; кнопки ↑/↓ — доступная альтернатива)
+  let drag = null;
+  function rowAt(y) { const rows = [...document.querySelectorAll('#steps .step-edit')]; for (const r of rows) { const b = r.getBoundingClientRect(); if (y < b.bottom) return +r.dataset.row; } return rows.length - 1; }
+  document.addEventListener('pointerdown', e => {
+    const h = e.target.closest('[data-drag]'); if (!h) return;
+    e.preventDefault(); const from = +h.dataset.drag; drag = { from, to: from };
+    const row = document.querySelector('.step-edit[data-row="' + from + '"]'); if (row) row.classList.add('dragging');
+    document.addEventListener('pointermove', dragMove); document.addEventListener('pointerup', dragEnd, { once: true });
+  });
+  function dragMove(e) { if (!drag) return; drag.to = rowAt(e.clientY); document.querySelectorAll('#steps .step-edit').forEach(r => r.classList.toggle('over', +r.dataset.row === drag.to && drag.to !== drag.from)); }
+  function dragEnd(e) {
+    document.removeEventListener('pointermove', dragMove); if (!drag) return;
+    const from = drag.from, to = rowAt(e.clientY); drag = null;
+    document.querySelectorAll('#steps .step-edit').forEach(r => r.classList.remove('dragging', 'over'));
+    if (from !== to) editSteps(st => { const m = L.moveItem(st, from, to); st.splice(0, st.length, ...m); }, null);
+  }
+  window.addEventListener('resize', () => { clearTimeout(window.__rs); window.__rs = setTimeout(() => document.querySelectorAll('textarea.auto').forEach(autosize), 150); });
+
+  // Защита от потери данных при закрытии/перезагрузке вкладки
+  window.addEventListener('beforeunload', e => {
+    const i = S.selected;
+    if (S.data && cases()[i] && dirty(i)) {
+      const p = payload(i);
+      putBackup(keyOf(i), p, L.caseHash(cases()[i]));
+      navigator.sendBeacon('/api/autosave', new Blob([JSON.stringify(p)], { type: 'application/json' }));
+      if (S.autosaved[keyOf(i)] !== JSON.stringify(p)) { e.preventDefault(); e.returnValue = ''; }
+    }
+  });
+
+  async function discardDraft() {
+    if (!confirm('Discard the draft? Unsaved edits of this test case will be lost.')) return;
+    const i = S.selected, k = keyOf(i);
+    clearTimeout(autoTimer);
+    try { await enqueue(() => api('autosave', { index: i, clear: true, auto: true })); } catch (e) { toast('Server draft not removed: ' + e.message, 'error'); }
+    delete S.ws[k]; delete S.drafts[k]; delete S.autosaved[k]; dropBackup(k); S.mode = 'view'; S.save = { state: 'idle' };
+    render();
+  }
+  async function reloadData() {
+    try { if (dirty()) await autosave(); await reload(); S.loadError = ''; render(); toast('Data reloaded.'); }
+    catch (e) { toast('Reload failed: ' + e.message, 'error'); }
+  }
+  // Экспорт Qase JSON: актуальные данные → существующая структурная валидация + dashboard_adapter.py + validate_qase_cases.py (сервер).
+  // Только Approved. Ничего не отправляется в Qase. Решения QA не меняются.
+  async function buildExport(auto) {
+    if (S.exporting) return;
+    if (dirtyIndexes().length) {
+      if (auto) return; // автоматически — только когда все правки применены
+      if (!confirm('There are unsaved edits — the export uses the last saved version of each test case. Continue?')) return;
+    }
+    S.exporting = true; renderOverview();
+    try {
+      await reload(); // проверка актуальности данных перед сборкой
+      const c = L.counts(cases(), reviews());
+      if (!c.approved) throw new Error('No approved test cases');
+      let r;
+      try { r = await api('export_qase', {}); }
+      catch (e) { await reload(); throw e; }
+      await reload();
+      toast((auto ? 'All test cases are approved — ' : '') + 'Qase JSON ready: ' + r.count + ' of ' + r.total + ' approved test case(s). Nothing was sent to Qase.', 'success', 8000);
+    } catch (e) {
+      toast('Qase JSON not built: ' + e.message + '. Test cases and QA decisions are unchanged.', 'error', 10000);
+    } finally { S.exporting = false; render(); }
+  }
+  // Все кейсы Approved и JSON отсутствует/устарел → сформировать автоматически (одна попытка на изменение данных).
+  function maybeAutoExport() {
+    if (!S.loaded || S.exporting || S.busy || S.stopping || srv.state !== 'on' || !S.data) return;
+    const pg = L.progress(cases(), reviews()), st = (S.data.export || {}).state || 'none';
+    if (!pg.allApproved || !(st === 'none' || st === 'stale') || dirtyIndexes().length) return;
+    const key = JSON.stringify(reviews()) + cases().map(c => L.caseHash(c)).join();
+    if (S.autoExport === key) return;
+    S.autoExport = key;
+    setTimeout(() => buildExport(true), 0);
+  }
+  async function downloadExport() {
+    try {
+      const r = await fetch('/api/export/download', { cache: 'no-store' });
+      if (!r.ok) { let j = {}; try { j = await r.json(); } catch (e) { /* не JSON */ } await reload(); render(); throw new Error(j.error || 'HTTP ' + r.status); }
+      const blob = await r.blob(), a = document.createElement('a');
+      const name = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [])[1] || 'qase_approved_ru.json';
+      a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast('Downloaded ' + name + '. Import it into Qase manually — nothing is sent automatically.', 'success', 8000);
+    } catch (e) { toast('Download failed: ' + e.message, 'error', 9000); }
+  }
+
+  // ---------------- Сервер: статус, таймер, restart, пауза ----------------
+  let srv = { state: 'unknown', remaining: null, url: location.origin, timeout: 0 }, active = false, lastSync = Date.now(), wasOn = false, firstOn = true, idleFlushed = false;
+  ['keydown', 'mousedown', 'input', 'wheel'].forEach(ev => document.addEventListener(ev, () => { active = true; }, { passive: true }));
+  async function ping() {
+    if (S.restarting) return;
+    try {
+      const r = await fetch('/api/ping', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active }) });
+      if (!r.ok) throw new Error();
+      const j = await r.json(); active = false;
+      const prev = srv.state;
+      srv = { state: j.standby ? 'standby' : 'on', remaining: j.remaining_s, url: j.url, timeout: j.idle_timeout_s, warnBefore: j.warn_before_s, startCmd: j.start_cmd || srv.startCmd }; lastSync = Date.now();
+      if (srv.state === 'on' && (prev === 'off' || prev === 'standby') && S.loaded) onReconnected(prev);
+    } catch (e) { srv.state = 'off'; }
+    drawSrv();
+  }
+  // Сервер снова доступен (Start, ручной запуск после завершения процесса): данные перечитываются, правки из памяти и браузера не теряются.
+  async function onReconnected(prev) {
+    S.stopped = false; S.pausedView = false;
+    try { await reload(); S.loadError = ''; render(); } catch (e) { return; }
+    if (dirty()) await autosave();
+    toast(prev === 'standby' ? 'Server started. Data reloaded — nothing was lost.' : 'Server is back online. Data reloaded — nothing was lost.', 'success');
+  }
+  async function startServer() {
+    try { await api('start', {}); } catch (e) { toast('Could not start: ' + e.message, 'error'); return; }
+    await ping();
+  }
+  async function copyStartCmd() {
+    const cmd = srv.startCmd || 'python3 review/server.py';
+    try { await navigator.clipboard.writeText(cmd); toast('Start command copied. Paste it into Terminal; the page reconnects automatically.', 'success', 8000); }
+    catch (e) { prompt('Copy this command and run it in Terminal:', cmd); }
+  }
+  async function extend() { try { await api('extend', {}); await ping(); } catch (e) { srv.state = 'off'; drawSrv(); } }
+  function drawSrv() {
+    const el = $('srv'), b = $('srvbanner'), m = $('menu-srv');
+    const rem = srv.remaining == null ? null : Math.max(0, srv.remaining - Math.floor((Date.now() - lastSync) / 1000));
+    if (S.restarting) { el.innerHTML = '<span class="dot warn"></span><span>Restarting…</span>'; m.textContent = 'Restarting the server…'; b.className = 'banner warn show'; b.innerHTML = '<span class="grow">⟳ <b>Server is restarting.</b> Your data is saved; the page reconnects automatically.</span>'; return; }
+    if (rem != null && rem <= 15 && dirtyIndexes().length && !idleFlushed) { idleFlushed = true; autosave(); }
+    if (rem != null && rem > 15) idleFlushed = false;
+    drawStatusbar();
+    // Кнопка остановки есть вверху (шапка) и внизу (строка состояния) — состояние у обеих одинаковое.
+    const setHb = (act, label, cls, title) => document.querySelectorAll('[data-stop-btn]').forEach(hb => { hb.dataset.act = act; hb.textContent = label; hb.className = 'btn sm stop-btn ' + cls; hb.title = title; hb.disabled = !!S.stopping; if (S.stopping && act === 'stop') hb.textContent = 'Saving & stopping…'; });
+    if (srv.state === 'off') {
+      el.className = 'srv-chip'; el.innerHTML = '<span class="dot off"></span><span>Offline</span>';
+      m.innerHTML = '<span class="dot off"></span> Server process is not running · ' + esc(srv.url);
+      setHb('copy-cmd', '⧉ Copy start command', 'is-start', 'The server process has exited. Copy the command, run it in Terminal — the page reconnects automatically.');
+      b.className = 'banner off show';
+      b.innerHTML = '<span class="grow"><b>Server process is not running.</b> All saved data is on disk; edits typed now are kept in this browser. Start it in Terminal: <code>' + esc(srv.startCmd || 'python3 review/server.py') + '</code> — the page reconnects automatically.</span><button class="btn sm" data-act="copy-cmd">⧉ Copy command</button><button class="btn sm" data-act="ping">Check again</button>';
+      wasOn = false; $('btn-restart').disabled = true; return;
+    }
+    if (srv.state === 'standby') {
+      el.className = 'srv-chip'; el.innerHTML = '<span class="dot off"></span><span>Stopped</span>';
+      const left = rem == null ? '' : ' The process exits in ' + L.fmtTime(rem) + ' if not started.';
+      m.innerHTML = '<span class="dot off"></span> Server stopped (standby) · ' + esc(srv.url) + '<br><span class="muted">' + esc(left.trim()) + '</span>';
+      setHb('start', '▶ Start server', 'is-start', 'Start the server and continue the review. Nothing was lost.');
+      b.className = 'banner off show';
+      b.innerHTML = '<span class="grow"><b>Server stopped.</b> All changes are saved.' + esc(left) + '</span><button class="btn sm primary" data-act="start">▶ Start server</button><button class="btn sm" data-act="restart">⟳ Restart</button>';
+      wasOn = false; $('btn-restart').disabled = false; return;
+    }
+    if (srv.state !== 'on') return;
+    $('btn-restart').disabled = false;
+    setHb('stop', '■ Save & stop server', '', 'Save all edits, comments and QA decisions, then stop the server. QA decisions are not changed.');
+    const warn = rem != null && rem <= (srv.warnBefore || 300);
+    const timer = rem == null ? 'No auto-stop' : 'Auto-stop in ' + L.fmtTime(rem);
+    el.className = 'srv-chip' + (warn ? ' warn' : '');
+    el.innerHTML = '<span class="dot ' + (warn ? 'warn' : 'on') + '"></span><span>' + (warn ? 'Stops in ' + L.fmtTime(rem) : 'Online') + '</span>';
+    el.title = 'Server online · ' + srv.url + ' · ' + timer + ' — open workspace menu';
+    m.innerHTML = '<span class="dot ' + (warn ? 'warn' : 'on') + '"></span> Online · <a href="' + esc(srv.url) + '">' + esc(srv.url) + '</a><br><span class="muted">' + timer + (srv.timeout ? ' (stops after ' + Math.round(srv.timeout / 60) + ' min of inactivity; any action extends it)' : '') + '</span>';
+    if (warn) { b.className = 'banner warn show'; b.innerHTML = '<span class="grow">⚠ <b>Server stops in ' + L.fmtTime(rem) + '</b> due to inactivity' + (dirtyIndexes().length ? ' — <b>you have unsaved changes</b>; a draft is autosaved before it stops' : '') + '. Any action on the page extends it.</span><button class="btn sm primary" data-act="extend">Extend</button>'; }
+    else if (!wasOn) { b.className = 'banner'; wasOn = true; firstOn = false; }
+    else if (b.classList.contains('warn')) b.className = 'banner';
+  }
+  function drawStatusbar() {
+    const a = $('sb-srv'); if (!a) return;
+    const st = S.restarting ? ['warn', 'Restarting…'] : srv.state === 'on' ? ['on', 'Server online'] : srv.state === 'standby' ? ['off', 'Server stopped'] : srv.state === 'off' ? ['off', 'Server not running'] : ['warn', 'Connecting…'];
+    a.innerHTML = '<span class="dot ' + st[0] + '"></span>' + esc(st[1]) + (srv.url ? ' · <span class="mono">' + esc(String(srv.url).replace(/^https?:\/\//, '')) + '</span>' : '');
+  }
+  async function restartServer() {
+    if (S.restarting) return;
+    try { await flushAll(); }
+    catch (e) { if (!confirm('Could not save edits (' + e.message + '). The draft stays in autosave. Restart anyway?')) return; await autosave(); }
+    S.restarting = true; drawSrv();
+    try { await api('restart', {}); } catch (e) { /* сервер уже закрывает соединение */ }
+    for (let t = 0; t < 40; t++) {
+      await new Promise(r => setTimeout(r, 750));
+      try {
+        const r = await fetch('/api/status', { cache: 'no-store' });
+        if (r.ok) {
+          S.restarting = false; await ping(); await reload(); render();
+          const b = $('srvbanner'); b.className = 'banner on show'; b.innerHTML = '<span class="grow">✓ <b>Server restarted.</b> All your data is saved.</span><button class="btn sm" data-act="hide-banner">Hide</button>';
+          setTimeout(() => { if (b.classList.contains('on')) b.className = 'banner'; }, 6000);
+          return;
+        }
+      } catch (e) { /* ещё не поднялся */ }
+    }
+    S.restarting = false; srv.state = 'off'; drawSrv();
+  }
+  // Save & stop server (только в header): блокировка повторного нажатия → сохранить все правки и комментарии → зафиксировать сессию
+  // ревью с текущими QA Decisions (/api/pause, решения не меняются) → дождаться подтверждения → остановить сервер (/api/stop).
+  // Любая ошибка сохранения — сервер НЕ останавливается, правки остаются в черновике/браузере.
+  async function saveAndStop() {
+    if (S.stopping) return;
+    if (!confirm('Save all edits and comments and stop the server?\nQA decisions are not changed — this pauses the review, it is not Approve.')) return;
+    S.stopping = true; clearTimeout(autoTimer); drawSrv(); setSave('saving');
+    try {
+      await flushAll();
+      await enqueue(() => api('pause', { index: S.selected }));
+      await reload();
+    } catch (e) {
+      S.stopping = false;
+      const i = S.selected; if (cases()[i] && dirty(i)) putBackup(keyOf(i), payload(i), L.caseHash(cases()[i]));
+      S.save = { state: 'failed', error: e.message, retry: saveAndStop };
+      toast('Save failed — the server was NOT stopped: ' + e.message + '. Your edits are kept.', 'error', 12000); render(); drawSrv(); return;
+    }
+    try { await api('stop', {}); }
+    catch (e) { S.stopping = false; S.save = { state: 'idle' }; toast('All data is saved, but the server could not be stopped: ' + e.message, 'error', 10000); render(); drawSrv(); return; }
+    S.stopping = false; S.stopped = true; S.pausedView = true; S.tab = 'cases'; S.save = { state: 'idle' }; render();
+    await ping();
+    toast('All changes saved. Server stopped. Use ▶ Start server to continue.', 'success', 8000);
+  }
+
+  // ---------------- Компактный режим: обзор уходит вверх при прокрутке ----------------
+  let ignoreScrollUntil = 0, pinnedOpen = false; const lastTop = new WeakMap();
+  function setCompact(on, manual) {
+    if (manual) pinnedOpen = !on; // обзор развернули вручную — не сворачиваем автоматически, пока не вернутся к началу
+    document.body.classList.toggle('compact', on);
+    const b = $('btn-overview'); if (b) { b.textContent = on ? 'Overview ▾' : 'Overview ▴'; b.setAttribute('aria-expanded', String(!on)); }
+    const mi = $('mi-overview'); if (mi) { mi.setAttribute('aria-checked', String(!on)); mi.classList.toggle('on', !on); }
+  }
+  document.addEventListener('scroll', e => {
+    const el = e.target; if (!el || !el.id || !['case-view', 'case-list', 'side', 'view-coverage', 'cov-scroll'].includes(el.id)) return;
+    if (el.id === 'case-view') updateActiveSection();
+    return; // V4: project summary не сворачивается автоматически (компактный, всегда виден); скрыть — меню Workspace
+    const prev = lastTop.get(el) ?? 0, top = el.scrollTop; lastTop.set(el, top);
+    if (Date.now() < ignoreScrollUntil || window.innerWidth <= 1024 || S.overviewHidden) return;
+    const room = el.scrollHeight - el.clientHeight; // короткий контент не сворачиваем — иначе «дрожание»
+    if (top > prev && top > 40 && room > 260) { if (!pinnedOpen) setCompact(true); }
+    else if (top < prev && top <= 4) { pinnedOpen = false; setCompact(false); }
+  }, true);
+
+  // ---------------- Init ----------------
+  async function init() {
+    const u = restoreUi();
+    applyPanels();
+    if (S.overviewHidden) setCompact(true, false);
+    try { await reload(); S.loadError = ''; }
+    catch (e) { S.loadError = e.message; render(); return; }
+    const s = S.data.session && S.data.session.session;
+    const k = s && s.status === 'paused' && s.last_case_key ? s.last_case_key : u.selectedKey;
+    if (['#coverage', '#cases', '#questions'].includes(location.hash)) S.tab = location.hash.slice(1); // прямая ссылка на вкладку
+    const idx = k ? indexOfKey(k) : -1, tab = S.tab;
+    openCase(idx >= 0 ? idx : 0);
+    S.tab = tab; persistUi(); // openCase() записал tab='cases' — восстанавливаем сохранённую вкладку
+    S.loaded = true; render();
+  }
+  ping(); setInterval(ping, 10000); setInterval(drawSrv, 1000);
+  init();
+  window.__qa = { S, L }; // для отладки и UI-тестов
+})();

@@ -67,6 +67,33 @@ def norm(text):
     return re.sub(r'\s+', ' ', (text or '').replace('**', '').replace('`', '')).strip().lower()
 
 
+REQUIRED_CUSTOM_FIELDS = CONFIG['qase_defaults'].get('custom_fields') or []
+
+
+def with_required_custom_fields(fields):
+    """Кастомные поля кейса + обязательные из qa_config.json (Case Kind = Checklist).
+
+    Обязательное поле заменяет одноимённое по id; прочие поля кейса сохраняются.
+    """
+    import copy
+    req_ids = {f['id'] for f in REQUIRED_CUSTOM_FIELDS}
+    kept = [f for f in (fields or []) if isinstance(f, dict) and f.get('id') not in req_ids]
+    return copy.deepcopy(REQUIRED_CUSTOM_FIELDS) + kept
+
+
+def custom_field_problems(case):
+    """Список расхождений обязательных кастомных полей (пусто — всё верно)."""
+    have = {f.get('id'): f for f in (case.get('custom_fields') or []) if isinstance(f, dict)}
+    out = []
+    for f in REQUIRED_CUSTOM_FIELDS:
+        got = have.get(f['id'])
+        if got is None:
+            out.append(f'missing custom field {f["title"]!r}')
+        elif got.get('value') != f['value']:
+            out.append(f'custom field {f["title"]!r}={got.get("value")!r}, expected {f["value"]!r}')
+    return out
+
+
 def iter_qase_cases(doc):
     def walk(suites, path):
         for s in suites or []:
@@ -75,3 +102,16 @@ def iter_qase_cases(doc):
                 yield p, c
             yield from walk(s.get('suites'), p)
     yield from walk(doc.get('suites'), [])
+
+
+def qase_id_from_key(key):
+    """QASE-<id> (кейс загружен из Qase на правку) → int id; иначе None. Новые кейсы id не имеют."""
+    m = re.fullmatch(r'QASE-(\d+)', str(key or ''))
+    return int(m.group(1)) if m else None
+
+
+def approved_qase_ids():
+    """id кейсов из Qase, прошедших approval (work/approved_keys.json пишет dashboard_adapter.py approved)."""
+    path = PATHS['work'] / 'approved_keys.json'
+    keys = json.loads(path.read_text(encoding='utf-8')) if path.exists() else []
+    return {i for i in (qase_id_from_key(k) for k in keys) if i is not None}

@@ -7,12 +7,13 @@ Read and follow `QA_AGENT_RULES.md` as the detailed workflow and quality standar
 
 ## 2. Document intake — mandatory before generation
 When the user asks to process a task and has provided or placed files in `requirements/`:
-1. Identify the **specific task folder and User Story ID**. Read all task-relevant sources: User Story, Description, **all Acceptance Criteria**, Wiki, PDF, TXT, Markdown, JSON, screenshots and explicitly provided clarifications. Do not silently omit attachments, images or tables. If an attachment cannot be read, disclose this and request a readable copy.
+1. Identify the **specific task folder and User Story ID**, and the item's **team**: `System.AreaPath` last segment (e.g. `Valetax\Product Hub` → Product Hub; boards: MA Dev Team, Product Hub, Sales CRM Team, Catalyst Team, Analysis Team, …), plus `System.IterationPath` (sprint). The team is not the product area: a Product Hub story titled `[MA] : Mobile app …` is still Member Area/Mobile. Record team and sprint in the consolidated requirement header. Read all task-relevant sources: User Story, Description, **all Acceptance Criteria**, Wiki, PDF, TXT, Markdown, JSON, screenshots and explicitly provided clarifications. Do not silently omit attachments, images or tables. If an attachment cannot be read, disclose this and request a readable copy.
 2. Prefer a task folder, e.g. `requirements/MFA-29921/`, to avoid mixing unrelated features. Do not assume all files in `requirements/` concern the same task.
 3. Determine document title, source path, date/version if available, applicable product area (Member/Manager/Support/API), and whether a source is authoritative for this story. **A newer Wiki does not automatically supersede the User Story's AC.** Do not assume version precedence from filename alone.
 4. Cross-check the User Story against Wiki, screenshots and additional requirements. Record differences as `CONFLICT`, `NEEDS_CLARIFICATION`, or `OUT_OF_SCOPE`; never quietly reconcile contradictory rules or invent missing product behavior.
-5. Do not use generic knowledge or unrelated Wiki content as a substitute for an absent AC. Existing product documentation may clarify terminology, but any unconfirmed behavior must be flagged.
-6. **Wiki knowledge base** (`knowledge/`, see `knowledge/README.md`): use it in Requirements Analysis to find related Wiki pages, known conflicts (`knowledge/open-questions.md`) and dependencies. Query it in a targeted way (`scripts/kb_extract.py knowledge/modules/<m>.md <term>`, `scripts/wiki_kb.py find|show`), never load whole files. A KB summary is an index, not evidence: cite the Wiki page path/URL/date and confirm MATCH/CONFLICT on the raw page text. State the snapshot date; run `python3 scripts/wiki_kb.py sync` (read-only) when it is older than 7 days.
+5. **Figma** (Design Check Guide): for UI/visual expectations Figma is the source of truth over Wiki. Wiki ≠ Figma → `CONFLICT`, ask analysts to fix the Wiki; do not resolve it yourself. Figma does not override the User Story's AC either: AC ≠ Figma is a `CONFLICT` too. Record the Figma node-id link (or screenshot) actually used as «Tested against».
+6. Do not use generic knowledge or unrelated Wiki content as a substitute for an absent AC. Existing product documentation may clarify terminology, but any unconfirmed behavior must be flagged.
+7. **Wiki knowledge base** (`knowledge/`, see `knowledge/README.md`): use it in Requirements Analysis to find related Wiki pages, known conflicts (`knowledge/open-questions.md`) and dependencies. Query it in a targeted way (`scripts/kb_extract.py knowledge/modules/<m>.md <term>`, `scripts/wiki_kb.py find|show`), never load whole files. A KB summary is an index, not evidence: cite the Wiki page path/URL/date and confirm MATCH/CONFLICT on the raw page text. State the snapshot date; run `python3 scripts/wiki_kb.py sync` (read-only) when it is older than 7 days.
 
 ## 2a. Linked sources in the User Story — mandatory, before Requirements Analysis
 Full procedure: `QA_AGENT_RULES.md` → «Linked sources». In short:
@@ -24,7 +25,7 @@ Full procedure: `QA_AGENT_RULES.md` → «Linked sources». In short:
 
 ## 3. Requirements Analysis — required approval gate
 **Before invoking `test-case-generator`, produce a concise Russian Requirements Analysis for the human QA reviewer** with:
-- Story ID/title, source files and their relevance; whether the AC list is complete.
+- Story ID/title, **team (Area Path) and sprint**, source files and their relevance; whether the AC list is complete.
 - **Linked sources** table from `source_report.md`: ID, link, type, level, status (READ / SOURCE_UNAVAILABLE / SKIPPED_IRRELEVANT / SKIPPED_DEPTH_LIMIT) and what each read document adds or contradicts; the request for every unavailable document and the AC that depend on it.
 - **Scope** and **Out of Scope**; impacted areas, roles, platforms, integration points and dependencies.
 - Atomic, numbered **AC inventory** with exact source reference (file and section/page/line where available), preserving original meaning and conditions.
@@ -51,14 +52,15 @@ Once scope is confirmed (or the user explicitly requested end-to-end generation)
 ## 5. Qase case contract — mandatory
 Each case must have:
 - **Title**: `<Фича>: <действие/сценарий>`, concise, business language, no expected result or implementation details; verbs per `QA_AGENT_RULES.md` → «Case quality».
-- **Status**: always `Actual` (Qase value `actual`).
-- **Priority**: High/Medium/Low based on risk (not always High); Smoke → High by default, deviations justified in the Test Case Plan.
-- **Type**: Smoke/Regression/Other, based on the case's purpose.
+- **Status**: always `Draft` (Qase value `draft`) — Test Case Status Model: new cases start as Draft; Ready/Deprecated are set by people in Qase.
+- **Level** (Classification & Priority Model): `smoke` (feature available, main flow, key UI/permissions/integrations), `critical_path` (main business flows, create/edit, validation, roles, state changes, main negatives), `extended` (edge cases, boundaries, sorting/filtering/pagination, data combinations, UI consistency, localization, rare permissions). Python adds the tag `Smoke` / `Critical Path` / `Extended` and the default priority (High / Medium / Low). Qase `type` (QA decision 2026-11-28): `smoke` level → `smoke` (smoke-run-only case), `critical_path` / `extended` → `regression` (the case is part of regression); Qase type values are smoke / regression / other, `functional` is not one. Qase exports define only the JSON **format** (structure/keys/types), never case content or field values.
+- **Priority**: by level — Smoke → High, Critical Path → Medium, Extended → Low; a deviation only for a higher business impact/risk, justified in the Test Case Plan.
 - **Layer**: lowest suitable layer by actual testing scope: `functional` = one validation goal of one feature; `e2e` = combined goals / cross-module main business flows. Confirmed Qase values in `qa_config.json` include `functional` and `e2e`; API Integration/API/Contract must be verified against the actual Qase project enum before import; Unit is a DEV layer and is never generated.
-- **Automation status**: always `Manual` (Qase value `is-not-automated`).
+- **Automation status**: always `Manual` (Qase value `is-not-automated`); «To be automated» is never set — the team does manual QA, not automation.
 - **Milestone**: leave unset (`null`).
-- **Tags**: meaningful area/module/feature/scenario tags.
-- **Description**: **2–5 concise Russian sentences** explaining where to navigate, what to do, and what observable result is expected. Avoid redundant filler. Include a specific expected outcome, not “works correctly.”
+- **Case Kind**: always `Checklist` — Qase custom field `Case Kind` (id 3), added by `build_qase.py` from `qa_config.json`; `validate_qase_cases.py` fails without it. The generator does not write it.
+- **Tags — all mandatory**: level tag (`Smoke`/`Critical Path`/`Extended`), layer tag (`Functional`/`E2E`/`API`), work item ID (e.g. `46075`) — added by `build_qase.py` from `level`, `layer` and compact `work_item` — plus the generator's feature tag (the story's feature name exactly as in the source, same for all its cases) and optional area tag (`Manager Area`/`Member Area`/`Support Area`/`Mobile`). Names follow Wiki /QA/QA Process Guidelines; free slug tags and duplicates of level/layer/type are lint errors. Missing ones fail lint/`validate_qase_cases.py`.
+- **Description** (mandatory — stricter than the Guidelines, where it is optional; user decision so a newcomer to the feature understands the case's purpose and what to prepare): **2–5 concise Russian sentences** explaining where to navigate, what to do, and what observable result is expected (`Ожидаемый результат: …`). Avoid redundant filler. Include a specific expected outcome, not “works correctly.”
 - **Pre-conditions / Post-conditions**: optional. When the scenario needs a prepared state, fill Pre-conditions concretely and reproducibly (role, state, configuration, data); Post-conditions only for real cleanup/rollback. Do not invent prerequisites; an empty field is valid.
 - **Steps**: mandatory, ordered, actionable, forming one connected scenario (normally ≥3 steps; a single-step case only for a genuinely atomic check justified in the Test Case Plan). Test data only where necessary. An Expected Result can be blank for a pure intermediate navigation/click step, but **each case must contain at least one verifiable expected outcome** and the final verification must be clear.
 - **Source traceability**: at least one source requirement/AC per case. Do not invent Qase IDs.
@@ -78,7 +80,26 @@ Approval must be tied to a content fingerprint: changes to a case after approval
 cd /Users/vladimirvyngilev/Claude/Projects/ai_agent/1_Test_Case_Generator && python3 review/server.py
 ```
 
-If the server responds, do not show the block. Do not start the server yourself instead of showing the button unless the user asks.
+If the server responds, do not show the start block in routine replies. Do not start the server yourself instead of showing the button unless the user asks.
+
+**Start / stop buttons when test cases are ready.** In the reply that reports finished test cases (after generation, fix round or review — when new cases land in `output/draft/cases.json`) and whenever the user asks how to start or stop the Dashboard, end the reply with a «Dashboard» block chosen by the `/api/status` check:
+- server **not running** → the start block above;
+- server **running** → this block (bold line with the link, then a single-line `bash` block so the app shows a Run button):
+
+**Dashboard запущен: http://127.0.0.1:8765 — чтобы остановить сервер, нажмите Run**
+
+```bash
+curl -s -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8765/api/shutdown
+```
+
+Add one line under it: «Перед остановкой несохранённые правки лучше сохранить в Dashboard (Save changes или ■ Stop server в шапке — он сохраняет правки сам); черновики автосохраняются примерно через 1 с после ввода. Решения QA остановка не меняет.» Never run the stop command yourself unless the user asks in chat — it stops the user's review session.
+
+**Dashboard code (Valetax QA Workspace, v2.3).** UI = `review/index.html` + `review/static/{app.css,logic.js,app.js}`; `server.py` serves `/static/` only for a whitelist (add new static files to `STATIC`). Details, rollback and limitations: `docs/QA_WORKSPACE.md`.
+- After changing `review/server.py`, the running server must be restarted (header «⟳ Restart» or Ctrl+C → `python3 review/server.py`); an old process cannot serve `/static/` and the page shows a boot error.
+- Keep `review/static/logic.js` free of DOM (tested in Node); `validCase()` there mirrors `server.py valid_case()` — change both together.
+- Coverage: AC IDs are matched in full (`US46000-AC-01`, regex `AC_ID_RE`); never shorten to `AC-\d+` (that caused 0/38). Coverage counts only links; AI verdict is shown as `attention`, not subtracted.
+- Tests before finishing any Dashboard change: `python3 -m unittest discover -s review/tests` and `node --test review/tests/`. `review/tests/ui_smoke.js` changes decisions — run it only against a copy of the project, never against real `output/`.
+- Test UI changes on a scratch copy of the project on another port (e.g. 8766/8768), not on the user's 8765 server with real review data.
 
 ## 7. Translation and Qase import
 After explicit human approval, extract **only approved Russian cases** with the existing Dashboard adapter and translation scripts. Translate to English without changing case IDs/keys, step count/order, conditions, numeric limits, technical terms or meaning. Run `scripts/translation_quality.py` and `scripts/validate_qase_cases.py`, then request semantic review of expected results and negations. Failed checks block import. **Approval to translate is not approval to import.**
@@ -94,9 +115,9 @@ Never call Qase API or upload/import cases without the user's **separate, explic
 ## 9. Expected reports
 **Before generation:** short Russian Requirements Analysis, linked-source status (incl. every `SOURCE_UNAVAILABLE` document with a request for its file/text), conflicts/open questions, Coverage Matrix, and request for scope confirmation when required.
 
-**After generation:** concise Russian report (prefer ≤15 lines): Story ID, sources (read / unavailable / AC blocked by unavailable sources), AC covered/total, case count by suite (with the reason if above the 5–8 target), Test Case Plan location, lint errors/warnings, reviewer PASS/NEEDS_FIX/NEEDS_CLARIFICATION, unresolved questions, Dashboard location and next human action. Put full matrices/review details in project files, not long chat dumps.
+**After generation:** concise Russian report (prefer ≤15 lines): Story ID, team/sprint, suggested Qase test run name `FT-<WI-ID> <short title>` (Test Run Naming Convention; `#2` for a retest), sources (read / unavailable / AC blocked by unavailable sources), AC covered/total, case count by suite (with the reason if above the 5–8 target), Test Case Plan location, lint errors/warnings, reviewer PASS/NEEDS_FIX/NEEDS_CLARIFICATION, unresolved questions, Dashboard location and next human action. Put full matrices/review details in project files, not long chat dumps.
 
 **When updating configuration:** show the list of changed files, checks performed, unresolved compatibility issues, and the resulting workflow. Do not claim an unrun end-to-end test was successful.
 
 ## 10. Story / Feature analysis mode (read-only, chat output)
-When the user sends an Azure DevOps User Story or Feature link/ID and asks for analysis or a checklist (or sends only the link/ID), follow `docs/STORY_ANALYZER.md`: retrieve via MCP (read-only) → full Russian translation of each item → AC analysis → relevant Wiki pages from the KB → Story vs Wiki (MATCH / CONFLICT / MISSING_* with concrete pages) → dependencies and test order (Backend/Shared → Web → Mobile) → one compact QA checklist with `[Web + Mobile]`, `[Web only]`, `[Mobile only]`, `[Backend / Shared]` labels → full result in chat. This mode creates no test cases and writes nothing to `work/`; asking for test cases switches to §2–§9.
+When the user sends an Azure DevOps User Story or Feature link/ID and asks for analysis or a checklist (or sends only the link/ID), follow `docs/STORY_ANALYZER.md`: retrieve via MCP (read-only), noting the team (Area Path) and sprint → full Russian translation of each item → AC analysis → relevant Wiki pages from the KB → Story vs Wiki (MATCH / CONFLICT / MISSING_* with concrete pages) → dependencies and test order (Backend/Shared → Web → Mobile) → one compact QA checklist with `[Web + Mobile]`, `[Web only]`, `[Mobile only]`, `[Backend / Shared]` labels → full result in chat. This mode creates no test cases and writes nothing to `work/`; asking for test cases switches to §2–§9.

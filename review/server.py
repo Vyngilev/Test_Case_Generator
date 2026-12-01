@@ -11,10 +11,16 @@ ROOT=Path(__file__).resolve().parents[1]
 DRAFT=ROOT/'output/draft/cases.json'
 STATE=ROOT/'output/review_state.json'
 APPROVED=ROOT/'output/approved/approved_cases.json'
+# Qase JSON (готов к ручному импорту) и метаданные экспорта: отпечаток данных, по которому определяется устаревание.
+QASE_JSON=ROOT/'output/approved/qase_approved_ru.json'
+EXPORT_META=ROOT/'output/approved/export_meta.json'
 # Сессия ревью: несохранённые черновики (автосохранение из Dashboard) и состояние «перерыв».
 # Не влияет на решения QA (review_state.json) и на cases.json, пока QA не сохранит правку.
 SESSION=ROOT/'output/review_session.json'
 HTML=Path(__file__).with_name('index.html')
+# Статика Dashboard: только файлы из whitelist (без обхода каталогов).
+STATIC_DIR=Path(__file__).with_name('static')
+STATIC={'app.css':'text/css; charset=utf-8','app.js':'application/javascript; charset=utf-8','logic.js':'application/javascript; charset=utf-8'}
 
 # --- Состояние сервера и авто-остановка по бездействию ---
 # QA_REVIEW_IDLE_MIN — минут бездействия до остановки (0 = никогда); за WARN_BEFORE_S до остановки
@@ -26,6 +32,11 @@ STARTED_AT=time.time()
 _activity={'last':time.time(),'warned':False}
 _lock=threading.Lock()
 _restart={'requested':False}
+# Режим ожидания («Stop server» из Dashboard): ревью остановлено, API данных отвечает 503, но процесс жив и
+# принимает /api/start — поэтому в Dashboard работает кнопка «Start server». Данные уже сохранены до остановки.
+# В ожидании действия пользователя не продлевают работу: по истечении таймера бездействия процесс завершается.
+_standby={'on':False,'since':None}
+STANDBY_ALLOWED_POST=('/api/ping','/api/start','/api/restart','/api/shutdown','/api/stop')
 
 def touch():
     with _lock: _activity['last']=time.time(); _activity['warned']=False
@@ -37,14 +48,15 @@ def remaining():
 def server_status(port):
     r=remaining()
     return {'ok':True,'url':f'http://127.0.0.1:{port}','started_at':int(STARTED_AT),'uptime_s':int(time.time()-STARTED_AT),
-            'idle_timeout_s':IDLE_TIMEOUT_S,'remaining_s':r,'warn_before_s':WARN_BEFORE_S,'warning':r is not None and r<=WARN_BEFORE_S}
+            'idle_timeout_s':IDLE_TIMEOUT_S,'remaining_s':r,'warn_before_s':WARN_BEFORE_S,'warning':r is not None and r<=WARN_BEFORE_S,
+            'standby':_standby['on'],'start_cmd':f'cd {ROOT} && python3 review/server.py'}
 
 def watchdog(httpd):
     while True:
         time.sleep(1)
         r=remaining()
         if r is None: return
-        if r<=WARN_BEFORE_S and not _activity['warned']:
+        if r<=WARN_BEFORE_S and not _activity['warned'] and not _standby['on']:
             _activity['warned']=True
             print(f'⚠ Нет активности: сервер остановится через {r//60}:{r%60:02d}. Действие в Dashboard продлит работу.',flush=True)
         if r<=0:
@@ -112,26 +124,89 @@ def valid_case(c):
     return errors
 
 DISPUTED_MARKERS=('NEEDS_CLARIFICATION','CONFLICT','противореч')
+# ID требования с префиксом истории (US46000-AC-01, BA45957-AC-3) или без него (AC-1).
+# Раньше использовалось r'AC-\d+', из-за чего 'US46000-AC-01' превращался в 'AC-01' и не совпадал с ac.json (0/N покрытия).
+AC_ID_RE=re.compile(r'(?<![A-Za-z0-9-])(?:[A-Z]+\d+-)?AC-\d+')
+STORY_RE=re.compile(r'^([A-Z]+)(\d+)-AC-')
 
-def coverage(draft,ai_reviews):
-    """Requirements Coverage: AC из work/ac.json × source_ref кейсов × вердикты AI Reviewer.
-    Только для отдельного раздела Dashboard; трассировка в данных кейсов не меняется."""
+def ac_refs(source_ref):
+    return list(dict.fromkeys(AC_ID_RE.findall(str(source_ref or ''))))
+
+def story_of(aid):
+    m=STORY_RE.match(str(aid or ''))
+    return f'{m.group(1)}-{m.group(2)}' if m else ''
+
+def coverage(draft,ai_reviews,reviews=None):
+    """Requirements Coverage (read-only): AC из work/ac.json × source_ref кейсов.
+    Покрытие считается только по связям AC → кейс (Generated) и AC → effective-approved кейс (Approved).
+    Вердикт AI Reviewer и конфликты — отдельные признаки (attention / conflict), из покрытия не вычитаются.
+    Трассировка в данных кейсов не меняется. Ключи covered/disputed/uncovered сохранены для совместимости."""
+    reviews=reviews or {}
     ac_doc=load(ROOT/'work/ac.json',{'items':[],'uncovered':[]})
     reasons={u.get('id'):str(u.get('reason','')) for u in ac_doc.get('uncovered',[]) if isinstance(u,dict)}
     linked={}
     for i,c in enumerate(draft.get('cases',[])):
-        for aid in dict.fromkeys(re.findall(r'AC-\d+',str(c.get('source_ref','')))):
-            linked.setdefault(aid,[]).append({'index':i,'title':c.get('title',''),'ai_status':(ai_reviews.get(ckey(c,i)) or {}).get('status')})
-    groups={'covered':[],'disputed':[],'uncovered':[]}
+        for aid in ac_refs(c.get('source_ref')):
+            linked.setdefault(aid,[]).append({'index':i,'key':ckey(c,i),'title':c.get('title',''),
+                'ai_status':(ai_reviews.get(ckey(c,i)) or {}).get('status'),
+                'review_status':(reviews.get(str(i)) or {}).get('status','pending')})
+    items=[];groups={'covered':[],'disputed':[],'uncovered':[]}
     for item in ac_doc.get('items',[]):
         aid=item.get('id');cases=linked.get(aid,[]);reason=reasons.get(aid,'')
-        flagged=[x for x in cases if x['ai_status'] in ('NEEDS_FIX','NEEDS_CLARIFICATION')]
-        entry={'id':aid,'quote':item.get('quote',''),'cases':cases,'reason':reason}
-        if flagged: entry['reason']='AI Reviewer: '+', '.join(f"{x['title']} — {x['ai_status']}" for x in flagged); groups['disputed'].append(entry)
-        elif cases: groups['covered'].append(entry)
-        elif any(m.lower() in reason.lower() for m in DISPUTED_MARKERS): groups['disputed'].append(entry)
-        else: groups['uncovered'].append(entry)
-    return {'source':ac_doc.get('source',''),'total':len(ac_doc.get('items',[])),**groups}
+        conflict=not cases and any(m.lower() in reason.lower() for m in DISPUTED_MARKERS)
+        status='covered' if cases else 'conflict' if conflict else 'not_covered'
+        attention=[f"{x['key']} — AI {x['ai_status']}" for x in cases if x['ai_status'] in ('NEEDS_FIX','NEEDS_CLARIFICATION')]
+        entry={'id':aid,'story':story_of(aid),'lines':item.get('lines',''),'kind':item.get('kind',''),'quote':item.get('quote',''),
+               'cases':cases,'reason':reason,'status':status,'approved':any(x['review_status']=='approved' for x in cases),'attention':attention}
+        items.append(entry)
+        groups[{'covered':'covered','conflict':'disputed','not_covered':'uncovered'}[status]].append(entry)
+    known={e['id'] for e in items}
+    unknown=sorted(a for a in linked if a not in known)
+    summary={'total':len(items),'covered':len(groups['covered']),'not_covered':len(groups['uncovered']),'conflict':len(groups['disputed']),
+             'approved':sum(1 for e in items if e['approved']),'attention':sum(1 for e in items if e['attention'])}
+    return {'source':ac_doc.get('source',''),'total':len(items),'items':items,'summary':summary,'unknown_refs':unknown,**groups}
+
+def export_fingerprint(draft,state):
+    """Отпечаток всех кейсов и решений QA: любое изменение содержания или решения делает экспорт устаревшим."""
+    rv=state.get('reviews',{})
+    rows=[[ckey(c,i),case_fingerprint(c),effective_review(c,rv.get(ckey(c,i),{})).get('status','pending')] for i,c in enumerate(draft.get('cases',[]))]
+    return hashlib.sha256(json.dumps([draft.get('suite_path',[]),rows],ensure_ascii=False).encode()).hexdigest()
+
+def export_status(draft,state):
+    """Состояние Qase JSON для Dashboard: ready — сформирован, валиден и соответствует текущим данным; stale — данные изменились."""
+    meta=load(EXPORT_META,{})
+    if not meta: return {'state':'none'}
+    fresh=meta.get('fingerprint')==export_fingerprint(draft,state)
+    ok=meta.get('valid') and QASE_JSON.exists()
+    return {'state':('ready' if fresh else 'stale') if ok else ('failed' if fresh else 'stale'),**{k:meta.get(k) for k in ('generated_at','count','total','partial','errors','path')}}
+
+def run_script(*args):
+    import subprocess
+    r=subprocess.run([sys.executable,*args],cwd=ROOT,capture_output=True,text=True,timeout=120)
+    return r.returncode,(r.stdout+r.stderr).strip()
+
+def build_qase_export():
+    """Программная сборка Qase JSON существующими скриптами (без LLM, без отправки в Qase):
+    approved_cases.json (как /api/export) → dashboard_adapter.py approved → validate_qase_cases.py.
+    Ошибка любого шага — экспорт не помечается готовым; кейсы и решения QA не меняются."""
+    draft=load(DRAFT,{'project':'','cases':[]});state=load(STATE,{'reviews':{}});rv=state.get('reviews',{})
+    total=len(draft.get('cases',[]));fp=export_fingerprint(draft,state)
+    approved=[(i,c) for i,c in enumerate(draft.get('cases',[])) if effective_review(c,rv.get(ckey(c,i),{})).get('status')=='approved']
+    invalid=[f"{ckey(c,i)}: {'; '.join(valid_case(c))}" for i,c in approved if valid_case(c)]
+    meta={'fingerprint':fp,'generated_at':now_iso(),'count':len(approved),'total':total,'partial':len(approved)<total,'path':str(QASE_JSON.relative_to(ROOT)),'valid':False,'errors':[]}
+    def fail(errors):
+        meta['errors']=errors[:50];write(EXPORT_META,meta);return {'ok':False,'export':export_status(draft,state),'errors':meta['errors']}
+    if not approved: return fail(['No approved test cases'])
+    if invalid: return fail(['Structural validation failed: '+x for x in invalid])
+    write(APPROVED,{'project':draft.get('project',''),'suite_path':draft.get('suite_path',[]),'cases':[c for _,c in approved]})
+    code,out=run_script('scripts/dashboard_adapter.py','approved')
+    if code: return fail(['dashboard_adapter.py approved failed: '+out[-1500:]])
+    code,out=run_script('scripts/validate_qase_cases.py',str(QASE_JSON.relative_to(ROOT)))
+    if code: return fail([l.strip()[2:].strip() if l.strip().startswith('- ') else l.strip() for l in out.splitlines() if 'ERROR' in l][:50] or [out[-1500:]])
+    # Данные могли измениться, пока шла сборка: такой экспорт сразу устаревший.
+    meta['fingerprint']=fp;meta['valid']=True;meta['warnings']=[l.strip() for l in out.splitlines() if 'WARN' in l][:50]
+    write(EXPORT_META,meta)
+    return {'ok':True,'export':export_status(load(DRAFT,{'cases':[]}),load(STATE,{'reviews':{}})),'count':len(approved),'total':total,'warnings':meta['warnings']}
 
 class Handler(BaseHTTPRequestHandler):
     def reply(self,obj,status=200):
@@ -143,12 +218,26 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path=='/api/status':
             return self.reply(server_status(self.server.server_address[1]))
-        touch()
+        if not _standby['on']: touch()
         if self.path=='/':
             b=HTML.read_bytes();self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
+        elif self.path.startswith('/static/'):
+            name=self.path[len('/static/'):].split('?',1)[0]
+            if name not in STATIC: return self.reply({'error':'Not found'},404)
+            b=(STATIC_DIR/name).read_bytes();self.send_response(200);self.send_header('Content-Type',STATIC[name]);self.send_header('Content-Length',str(len(b)))
+            self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(b)
         elif self.path=='/api/data':
+            if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
             draft=load(DRAFT,{'project':'','cases':[]}); state=load(STATE,{'reviews':{}}); ai=load(ROOT/'output/ai_reviews.json',{})
-            self.reply({'draft':draft,'state':{'reviews':reviews_by_index(draft,state)},'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'coverage':coverage(draft,ai),'session':load_session()})
+            rv=reviews_by_index(draft,state)
+            self.reply({'draft':draft,'state':{'reviews':rv},'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'coverage':coverage(draft,ai,rv),'session':load_session(),'export':export_status(draft,state)})
+        elif self.path=='/api/export/download':
+            # Выдаётся только актуальный и валидный Qase JSON; устаревший — 409 (нужно сформировать заново).
+            if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
+            st=export_status(load(DRAFT,{'cases':[]}),load(STATE,{'reviews':{}}))
+            if st['state']!='ready': return self.reply({'error':'Qase JSON is not ready or outdated — build it again','export':st},409)
+            b=QASE_JSON.read_bytes();self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)))
+            self.send_header('Content-Disposition','attachment; filename="'+QASE_JSON.name+'"');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b)
         else: self.reply({'error':'Not found'},404)
     def do_POST(self):
         try:
@@ -156,8 +245,19 @@ class Handler(BaseHTTPRequestHandler):
             if n>2_000_000: return self.reply({'error':'Too large'},413)
             payload=json.loads(self.rfile.read(n))
             if self.path=='/api/ping':
-                if payload.get('active'): touch()
+                if payload.get('active') and not _standby['on']: touch()
                 return self.reply(server_status(self.server.server_address[1]))
+            if _standby['on'] and self.path not in STANDBY_ALLOWED_POST:
+                return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
+            if self.path=='/api/stop':
+                # Остановка ревью без завершения процесса: решения и данные не меняются (сохранение — до вызова, на стороне Dashboard).
+                _standby['on']=True;_standby['since']=now_iso()
+                print('■ Сервер остановлен из Dashboard (режим ожидания). '+drafts_note()+' Запуск: кнопка «Start server» в Dashboard.',flush=True)
+                return self.reply({'ok':True,**server_status(self.server.server_address[1])})
+            if self.path=='/api/start':
+                _standby['on']=False;_standby['since']=None;touch()
+                print('▶ Сервер снова работает (Start server в Dashboard).',flush=True)
+                return self.reply({'ok':True,**server_status(self.server.server_address[1])})
             if not payload.get('auto'): touch()
             if self.path=='/api/autosave':
                 # Черновик текущего кейса: без изменения cases.json и решений QA.
@@ -232,6 +332,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not cases:return self.reply({'error':'No approved valid cases'},400)
                 write(APPROVED,{'project':draft.get('project',''),'suite_path':draft.get('suite_path',[]),'cases':cases})
                 return self.reply({'ok':True,'count':len(cases),'path':str(APPROVED.relative_to(ROOT)),'note':'Next: python3 scripts/dashboard_adapter.py approved'})
+            if self.path=='/api/export_qase':
+                r=build_qase_export();return self.reply(r,200 if r['ok'] else 422)
             return self.reply({'error':'Not found'},404)
         except (ValueError,TypeError,json.JSONDecodeError) as e:self.reply({'error':str(e)},400)
 

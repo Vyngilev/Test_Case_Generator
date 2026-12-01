@@ -1,4 +1,5 @@
 {
+  "work_item": "29921",
   "suite_path": ["Manager Area", "KYC", "Sumsub"],
   "cases": [
     {
@@ -7,10 +8,10 @@
       "title": "Sumsub KYC: сохранить несопоставленный Proof of Address с типом Other",
       "description": "Отправить через Sumsub документ Proof of Address, который не сопоставляется ни с Utility bill, ни с Bank statement. Ожидаемый результат: документ сохраняется с типом Other в соответствующем Object of Proof.",
       "preconditions": "KYC Schema пользователя использует External processing = Sumsub.\nВ Object of Proof для Proof of Address KYC Schema добавлен тип: Document type = Other, Kind = Other.\nЕсть тестовый applicant Sumsub и документ подтверждения адреса (например, договор аренды), не классифицируемый как Utility bill или Bank statement.",
-      "priority": "high",
-      "type": "regression",
+      "priority": "medium",
+      "level": "critical_path",
       "layer": "functional",
-      "tags": ["kyc", "sumsub", "proof-of-address"],
+      "tags": ["Sumsub KYC", "Manager Area"],
       "open_questions": ["В каком разделе Manager Area проверять сохранённый документ — требование не указывает."],
       "steps": [
         ["Отправить документ Proof of Address через Sumsub-флоу тестового пользователя.", "Договор аренды", ""],

@@ -9,7 +9,7 @@ Gate: перед подготовкой проверяет реестр связ
 Создаёт:
   work/req_numbered.md   — требование с номерами строк (L001…), для точных ссылок на источник;
   work/source_registry.json — копия реестра источников (Generator/lint/Reviewer видят SOURCE_UNAVAILABLE);
-  work/qase_skeleton.json — структура ОДНОГО кейса из реального экспорта + наблюдаемые значения полей
+  work/qase_skeleton.json — только структура кейса Qase (ключи/порядок), без текста и значений образца
                             (вместо чтения всего экспорта, ~18k токенов → ~0.4k).
 Без --keep очищает work/ (кроме этих файлов), чтобы не смешивать пакеты.
 """
@@ -30,25 +30,23 @@ def number_requirement(src):
 
 
 def skeleton(sample_path):
+    """Только СТРУКТУРА кейса Qase (ключи, порядок, типы) — без текста и значений из образца.
+    Образец-экспорт задаёт формат, а не содержание: его заголовки, шаги и значения полей
+    генератору не передаются. Значения полей берутся из qa_config.json (build_qase.py)."""
     doc = load(sample_path)
-    cases = [c for _, c in iter_qase_cases(doc)]
-    if not cases:
+    if not any(True for _ in iter_qase_cases(doc)):
         raise SystemExit('В образце нет кейсов')
-    best = max(cases, key=lambda c: (bool(c.get('preconditions')), len(c.get('steps') or [])))
-    one = {k: best.get(k) for k in CONFIG['qase_case_field_order'] if k in best}
-    one['steps'] = (one.get('steps') or [])[:2]
-    observed = {}
-    for k in ('priority', 'type', 'layer', 'severity', 'behavior', 'automation', 'status'):
-        observed[k] = dict(collections.Counter(str(c.get(k)) for c in cases))
+    step = {'position': 1, 'action': '<действие>', 'expected_result': '<ожидаемый результат>', 'data': '', 'steps': []}
+    one = {k: f'<{k}>' for k in CONFIG['qase_case_field_order']}
+    one.update({'postconditions': None, 'milestone': None, 'custom_fields': ['<из qa_config.json>'],
+                'steps': [step], 'tags': ['<тег>'], 'params': []})
     return {
-        'note': 'Структура одного кейса из реального экспорта. Служебные поля заполняет scripts/build_qase.py — '
-                'Generator пишет только компактный формат (examples/case.compact.example.json).',
+        'note': 'Только структура кейса Qase (образец задаёт формат, не содержание). Служебные поля заполняет '
+                'scripts/build_qase.py из qa_config.json — Generator пишет только компактный формат '
+                '(examples/case.compact.example.json).',
         'envelope': {'suites': [{'title': '<suite>', 'description': '', 'preconditions': '', 'suites': [], 'cases': ['<case>']}]},
-        'case_example': one,
-        'observed_values_in_sample': observed,
-        'sample_cases_count': len(cases),
+        'case_structure': one,
     }
-
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()

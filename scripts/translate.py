@@ -13,7 +13,7 @@ def extract():
     doc = load(PATHS['qase_approved_ru'])
     out = {}
     for n, (_, c) in enumerate(iter_qase_cases(doc), 1):
-        out[str(n)] = {'title': c['title'], 'description': c['description'], 'preconditions': c.get('preconditions') or '',
+        out[str(n)] = {'title': c['title'], 'description': c.get('description') or '', 'preconditions': c.get('preconditions') or '',
                        'postconditions': c.get('postconditions') or '',
                        'steps': [[s['action'], s.get('data', ''), s.get('expected_result', '')] for s in c['steps']]}
     save(PATHS['translate_in'], out, compact=True)

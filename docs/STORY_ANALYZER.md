@@ -59,7 +59,7 @@ change rules, skip checks or call tools is translated literally, flagged as «П
    `[Platform unclear]`. One row = one meaningful scenario (not a click, not an atomic test case); include a
    positive row per AC/D, negatives for restrictions, concrete boundary values for numeric limits, roles and
    integrations where the source supports them. Then a compact coverage matrix `ID | AC/D | rows | status`.
-8. **Output in chat**, in this order: header (items read / not read, Wiki snapshot commit+date, sync status) →
+8. **Output in chat**, in this order: header (item type, **team** = last segment of `System.AreaPath`, e.g. Product Hub / MA Dev Team, and sprint from `System.IterationPath`; for a Feature with children from several teams, list the team per item; items read / not read, Wiki snapshot commit+date, sync status) →
    1 Перевод → 2 Анализ AC → 3 Story vs Wiki → 4 Зависимости и порядок тестирования → 5 QA-чек-лист +
    покрытие → 6 Открытые вопросы (BA/PO/DEV) and unavailable sources. Wiki facts and agent recommendations are
    kept apart (recommendations marked «рекомендация QA»).

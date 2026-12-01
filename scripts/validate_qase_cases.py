@@ -5,9 +5,11 @@ v2: не падает на null-полях; значения enum берутся
 неподтверждённый layer — предупреждения (финальный арбитр — человек).
 Exit code 1 только при ERROR.
 """
+import re
 import sys
 from pathlib import Path
-from _common import CONFIG, load, sentences, iter_qase_cases
+from _common import CONFIG, load, sentences, iter_qase_cases, custom_field_problems, approved_qase_ids
+from qase_format import format_problems
 
 E = CONFIG['enums']
 L = CONFIG['limits']
@@ -15,7 +17,7 @@ L = CONFIG['limits']
 
 def validate(path):
     doc = load(Path(path))
-    errors, warns, count = [], [], 0
+    errors, warns, count = list(format_problems(doc, allowed_case_ids=approved_qase_ids())), [], 0  # структура = как в экспорте Qase
     for _, case in iter_qase_cases(doc):
         count += 1
         label = f"case {case.get('id', count)}"
@@ -25,7 +27,7 @@ def validate(path):
         n = len(sentences(case.get('description')))
         if case.get('description') and not L['description_sentences_min'] <= n <= L['description_sentences_max']:
             warns.append(f'{label}: description should contain {L["description_sentences_min"]}-{L["description_sentences_max"]} sentences (detected {n})')
-        allowed = {'priority': set(E['priority']), 'type': set(E['type']), 'status': {'actual'}, 'automation': {'is-not-automated'}}
+        allowed = {'priority': set(E['priority']), 'type': set(E['type']), 'status': {CONFIG['qase_defaults']['status']}, 'automation': {'is-not-automated'}}  # automation: Qase UI «Automation status = Manual»
         for field, ok in allowed.items():
             if case.get(field) not in ok:
                 errors.append(f'{label}: invalid {field}={case.get(field)!r}')
@@ -38,6 +40,22 @@ def validate(path):
             warns.append(f'{label}: layer={layer!r} not confirmed in Qase config')
         elif layer not in E['layer_confirmed']:
             errors.append(f'{label}: unknown layer={layer!r}')
+        tags = [str(t) for t in case.get('tags') or []]
+        lv_tags = [r['tag'] for r in CONFIG['level_rules'].values()]
+        got = [t for t in tags if t in lv_tags]
+        if len(got) != 1:
+            errors.append(f'{label}: needs exactly one level tag of {lv_tags}, got {got}')
+        ly_tags = list(CONFIG['layer_tags'].values())
+        want_layer = CONFIG['layer_tags'].get(layer)
+        got_layer = [t for t in tags if t in ly_tags]
+        if got_layer != ([want_layer] if want_layer else got_layer) or not got_layer:
+            errors.append(f'{label}: layer tag must be {want_layer!r} for layer={layer!r}, got {got_layer}')
+        if not any(re.fullmatch(r'\d+', t) for t in tags):
+            errors.append(f'{label}: missing work item ID tag (e.g. 46075)')
+        if not [t for t in tags if t not in lv_tags + ly_tags and not re.fullmatch(r'\d+', t)]:
+            warns.append(f'{label}: no feature/area tag')
+        for p in custom_field_problems(case):  # Case Kind = Checklist обязателен
+            errors.append(f'{label}: {p}')
         if case.get('milestone') is not None:
             errors.append(f'{label}: milestone must be null')
         if case.get('steps_type') != 'classic':

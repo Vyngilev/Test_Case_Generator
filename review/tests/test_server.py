@@ -1,0 +1,395 @@
+#!/usr/bin/env python3
+"""Тесты review/server.py (stdlib unittest, без внешних пакетов).
+
+Каждый тест поднимает сервер на временной копии проекта (review/, scripts/, qa_config.json) с собственными данными,
+поэтому реальные output/ и work/ не меняются.
+
+  python3 -m unittest discover -s review/tests -v
+"""
+import json, os, shutil, socket, subprocess, sys, tempfile, time, unittest, urllib.request, urllib.error
+from pathlib import Path
+
+PROJECT = Path(__file__).resolve().parents[2]
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0)); return s.getsockname()[1]
+
+
+# Теги по правилам validate_qase_cases.py: уровень, слой, ID задачи, область.
+def make_case(key, ac, title=None, **over):
+    c = {'title': title or f'Фича: сценарий {key}', 'description': 'Открыть страницу. Выполнить действие. Ожидаемый результат: отображается сообщение.',
+         'preconditions': 'Пользователь авторизован.', 'postconditions': None, 'priority': 'high', 'severity': 'normal', 'type': 'smoke',
+         'behavior': 'positive', 'automation': 'is-not-automated', 'status': 'actual', 'is_flaky': 'no', 'layer': 'functional',
+         'milestone': None, 'custom_fields': [], 'steps_type': 'classic',
+         'steps': [{'position': 1, 'action': 'Открыть страницу', 'expected_result': '', 'data': '', 'steps': []},
+                   {'position': 2, 'action': 'Нажать кнопку', 'expected_result': 'Отображается сообщение', 'data': 'X', 'steps': []}],
+         'tags': ['Smoke', 'Functional', '46000', 'Feature'], 'params': [], 'is_muted': 'no', 'case_key': key, 'source_ref': ac, 'open_questions': []}
+    c.update(over); return c
+
+
+AC = {'source': 'requirements/BA-1/BA-1_consolidated.md',
+      'items': [{'id': 'BA1-AC-1', 'lines': 'L1-L1', 'quote': 'Rule one', 'kind': 'rule'},
+                {'id': 'US2-AC-01', 'lines': 'L2-L2', 'quote': 'Rule two', 'kind': 'rule'},
+                {'id': 'US2-AC-02', 'lines': 'L3-L3', 'quote': 'Rule three', 'kind': 'rule'},
+                {'id': 'US2-AC-03', 'lines': 'L4-L4', 'quote': 'Rule four', 'kind': 'rule'}],
+      'uncovered': [{'id': 'US2-AC-02', 'reason': 'Вне scope — решение QA'},
+                    {'id': 'US2-AC-03', 'reason': 'CONFLICT C1: противоречит BA1-AC-1'}]}
+
+
+class ServerCase(unittest.TestCase):
+    cases = None
+    idle_min = '30'
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='qaws_'))
+        shutil.copytree(PROJECT / 'review', self.tmp / 'review', ignore=shutil.ignore_patterns('__pycache__', '_backup_*', '*.bak*', 'tests'))
+        shutil.copytree(PROJECT / 'scripts', self.tmp / 'scripts', ignore=shutil.ignore_patterns('__pycache__'))
+        shutil.copy(PROJECT / 'qa_config.json', self.tmp / 'qa_config.json')
+        (self.tmp / 'output/draft').mkdir(parents=True); (self.tmp / 'work').mkdir()
+        cases = self.cases if self.cases is not None else [make_case('K-001', 'BA1-AC-1: L1; US2-AC-01: L2'), make_case('K-002', 'US2-AC-01: L2'),
+                                                          make_case('K-003', 'AC-9', description='')]
+        self.write('output/draft/cases.json', {'project': '', 'suite_path': ['Feature', 'Phase 1'], 'cases': cases})
+        self.write('work/ac.json', AC)
+        self.write('output/ai_reviews.json', {'K-001': {'status': 'PASS', 'comment': 'ok', 'evidence': 'BA1-AC-1'},
+                                              'K-002': {'status': 'NEEDS_CLARIFICATION', 'comment': '?', 'evidence': ''}})
+        self.start()
+
+    def start(self):
+        self.port = free_port()
+        env = dict(os.environ, QA_REVIEW_PORT=str(self.port), QA_REVIEW_NO_BROWSER='1', QA_REVIEW_IDLE_MIN=self.idle_min)
+        self.proc = subprocess.Popen([sys.executable, str(self.tmp / 'review/server.py')], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.wait_up()
+
+    def wait_up(self, timeout=10):
+        end = time.time() + timeout
+        while time.time() < end:
+            try: return self.get('/api/status')
+            except Exception: time.sleep(0.1)
+        raise RuntimeError('server did not start: ' + (self.proc.stdout.read() if self.proc.poll() is not None else ''))
+
+    def tearDown(self):
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try: self.proc.wait(5)
+            except subprocess.TimeoutExpired: self.proc.kill()
+        if self.proc.stdout: self.proc.stdout.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    # helpers
+    def write(self, rel, obj):
+        p = self.tmp / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(obj, ensure_ascii=False), encoding='utf-8')
+
+    def read(self, rel, default=None):
+        p = self.tmp / rel
+        return json.loads(p.read_text(encoding='utf-8')) if p.exists() else default
+
+    def raw(self, path, body=None):
+        req = urllib.request.Request(f'http://127.0.0.1:{self.port}{path}', data=None if body is None else json.dumps(body).encode(),
+                                     method='GET' if body is None else 'POST', headers={'Content-Type': 'application/json'})
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r: return r.status, r.headers, r.read()
+        except urllib.error.HTTPError as e: return e.code, e.headers, e.read()
+
+    def get(self, path):
+        s, _, b = self.raw(path); assert s == 200, (s, b); return json.loads(b)
+
+    def post(self, path, body, ok=True):
+        s, _, b = self.raw(path, body); j = json.loads(b)
+        if ok: self.assertEqual(s, 200, j)
+        return s, j
+
+
+class TestCoverage(ServerCase):
+    def test_prefixed_ids_are_linked(self):
+        cv = self.get('/api/data')['coverage']
+        self.assertEqual(cv['summary'], {'total': 4, 'covered': 2, 'not_covered': 1, 'conflict': 1, 'approved': 0, 'attention': 1})
+        by = {e['id']: e for e in cv['items']}
+        self.assertEqual([c['key'] for c in by['US2-AC-01']['cases']], ['K-001', 'K-002'])
+        self.assertEqual(by['BA1-AC-1']['story'], 'BA-1'); self.assertEqual(by['US2-AC-01']['story'], 'US-2')
+        self.assertEqual(by['US2-AC-03']['status'], 'conflict')
+        self.assertEqual(by['US2-AC-02']['status'], 'not_covered'); self.assertIn('Вне scope', by['US2-AC-02']['reason'])
+        self.assertEqual(cv['unknown_refs'], ['AC-9'])
+
+    def test_ai_verdict_does_not_reduce_coverage(self):
+        by = {e['id']: e for e in self.get('/api/data')['coverage']['items']}
+        self.assertEqual(by['US2-AC-01']['status'], 'covered')
+        self.assertEqual(by['US2-AC-01']['attention'], ['K-002 — AI NEEDS_CLARIFICATION'])
+
+    def test_legacy_keys_kept(self):
+        cv = self.get('/api/data')['coverage']
+        self.assertEqual((len(cv['covered']), len(cv['disputed']), len(cv['uncovered'])), (2, 1, 1))
+        self.assertEqual(cv['total'], 4)
+
+    def test_approved_coverage_follows_qa_decision(self):
+        self.post('/api/decision', {'index': 1, 'status': 'approved', 'comment': ''})
+        cv = self.get('/api/data')['coverage']
+        self.assertEqual(cv['summary']['approved'], 1)  # K-002 ссылается только на US2-AC-01; K-001 не одобрен
+        by = {e['id']: e for e in cv['items']}
+        self.assertTrue(by['US2-AC-01']['approved']); self.assertFalse(by['BA1-AC-1']['approved'])
+
+    def test_v3_counts_once_and_segments_exclusive(self):
+        # Coverage V3: AC с несколькими кейсами считается один раз; Approved ⊂ Generated; сегменты диаграммы не пересекаются.
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': ''})
+        cv = self.get('/api/data')['coverage']; sm = cv['summary']; items = cv['items']
+        self.assertEqual(len({e['id'] for e in items}), len(items))
+        self.assertEqual(sm['covered'], 2)  # US2-AC-01 связан с K-001 и K-002, но учитывается один раз
+        self.assertTrue(all(e['status'] == 'covered' for e in items if e['approved']))
+        generated_only = sm['covered'] - sm['approved']
+        self.assertEqual(generated_only + sm['approved'] + sm['conflict'] + sm['not_covered'], sm['total'])
+        # решение QA по кейсу не меняет AI-вердикт и наоборот
+        by = {e['id']: e for e in items}
+        k2 = next(c for c in by['US2-AC-01']['cases'] if c['key'] == 'K-002')
+        self.assertEqual((k2['ai_status'], k2['review_status']), ('NEEDS_CLARIFICATION', 'pending'))
+
+
+class TestReviewContract(ServerCase):
+    def test_approve_requires_valid_case(self):
+        s, j = self.post('/api/decision', {'index': 2, 'status': 'approved'}, ok=False)
+        self.assertEqual(s, 400); self.assertIn('validation', j['error'])
+        self.assertEqual(self.read('output/review_state.json', {'reviews': {}})['reviews'], {})
+
+    def test_edit_after_approve_invalidates_approval(self):
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': 'ok'})
+        self.assertEqual(self.get('/api/data')['state']['reviews']['0']['status'], 'approved')
+        case = self.get('/api/data')['draft']['cases'][0]; case['title'] += ' (правка)'
+        _, j = self.post('/api/save', {'index': 0, 'case': case, 'comment': 'ok'})
+        self.assertTrue(j['changed'])
+        r = self.get('/api/data')['state']['reviews']['0']
+        self.assertEqual(r['status'], 'pending'); self.assertTrue(r['edited'])
+
+    def test_comment_only_keeps_approval(self):
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': ''})
+        self.post('/api/comment', {'index': 0, 'comment': 'заметка'})
+        r = self.get('/api/data')['state']['reviews']['0']
+        self.assertEqual((r['status'], r['comment']), ('approved', 'заметка'))
+
+    def test_unchanged_save_keeps_approval(self):
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': ''})
+        case = self.get('/api/data')['draft']['cases'][0]
+        _, j = self.post('/api/save', {'index': 0, 'case': case})
+        self.assertFalse(j['changed'])
+        self.assertEqual(self.get('/api/data')['state']['reviews']['0']['status'], 'approved')
+
+    def test_steps_add_delete_reorder_persist(self):
+        case = self.get('/api/data')['draft']['cases'][0]
+        case['steps'] = [case['steps'][1], {'position': 9, 'action': 'Новый шаг', 'expected_result': '', 'data': '', 'steps': []}]
+        for i, s in enumerate(case['steps'], 1): s['position'] = i
+        self.post('/api/save', {'index': 0, 'case': case})
+        saved = self.read('output/draft/cases.json')['cases'][0]['steps']
+        self.assertEqual([s['action'] for s in saved], ['Нажать кнопку', 'Новый шаг']); self.assertEqual([s['position'] for s in saved], [1, 2])
+
+    def test_autosave_writes_only_session(self):
+        before_cases = (self.tmp / 'output/draft/cases.json').read_bytes()
+        case = self.get('/api/data')['draft']['cases'][0]; case['title'] = 'черновик'
+        self.post('/api/autosave', {'index': 0, 'case': case, 'comment': 'коммент', 'auto': True})
+        self.assertEqual((self.tmp / 'output/draft/cases.json').read_bytes(), before_cases)
+        self.assertFalse((self.tmp / 'output/review_state.json').exists())
+        d = self.get('/api/data')['session']['drafts']['K-001']
+        self.assertEqual((d['case']['title'], d['comment']), ('черновик', 'коммент'))
+        self.post('/api/autosave', {'index': 0, 'clear': True, 'auto': True})
+        self.assertNotIn('K-001', self.get('/api/data')['session']['drafts'])
+
+    def test_save_drops_draft(self):
+        case = self.get('/api/data')['draft']['cases'][0]; case['title'] = 'новое'
+        self.post('/api/autosave', {'index': 0, 'case': case, 'comment': '', 'auto': True})
+        self.post('/api/save', {'index': 0, 'case': case, 'comment': ''})
+        self.assertNotIn('K-001', self.get('/api/data')['session']['drafts'])
+
+    def test_invalid_payloads_rejected(self):
+        for path, body in [('/api/save', {'index': 99, 'case': {}}), ('/api/save', {'index': 0, 'case': 'x'}),
+                           ('/api/decision', {'index': 0, 'status': 'done'}), ('/api/autosave', {'index': -1})]:
+            s, _ = self.post(path, body, ok=False); self.assertEqual(s, 400, path)
+
+
+class TestExport(ServerCase):
+    def test_export_only_approved_valid_and_adapter_compatible(self):
+        s, j = self.post('/api/export', {}, ok=False); self.assertEqual(s, 400)  # нечего экспортировать
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': ''})
+        self.post('/api/decision', {'index': 1, 'status': 'needs_fix', 'comment': 'исправить'})
+        _, j = self.post('/api/export', {})
+        self.assertEqual(j['count'], 1)
+        doc = self.read('output/approved/approved_cases.json')
+        self.assertEqual([c['case_key'] for c in doc['cases']], ['K-001']); self.assertEqual(doc['suite_path'], ['Feature', 'Phase 1'])
+        r = subprocess.run([sys.executable, str(self.tmp / 'scripts/dashboard_adapter.py'), 'approved'], capture_output=True, text=True, cwd=self.tmp)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = subprocess.run([sys.executable, str(self.tmp / 'scripts/validate_qase_cases.py'), str(self.tmp / 'output/approved/qase_approved_ru.json')], capture_output=True, text=True, cwd=self.tmp)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+class TestQaseJsonExport(ServerCase):
+    """Session 1: Export approved (N) → Qase JSON (существующие dashboard_adapter.py + validate_qase_cases.py), JSON ready / outdated."""
+    cases = [make_case('K-001', 'BA1-AC-1: L1'),
+             make_case('K-002', 'US2-AC-01: L2', steps=[{'position': 1, 'action': 'Открыть', 'expected_result': 'Открыто', 'data': None, 'steps': []}]),
+             make_case('K-003', 'US2-AC-01: L2')]
+
+    def qase_cases(self, doc):
+        out = []
+        def walk(ss):
+            for x in ss: out.extend(x['cases']); walk(x['suites'])
+        walk(doc['suites']); return out
+
+    def test_status_none_and_no_approved(self):
+        self.assertEqual(self.get('/api/data')['export'], {'state': 'none'})
+        s, j = self.post('/api/export_qase', {}, ok=False); self.assertEqual(s, 422); self.assertFalse(j['ok'])
+        s, _, _ = self.raw('/api/export/download'); self.assertEqual(s, 409)
+
+    def test_partial_export_only_approved_and_test_data(self):
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': ''})
+        self.post('/api/decision', {'index': 1, 'status': 'approved', 'comment': ''})
+        self.post('/api/decision', {'index': 2, 'status': 'needs_fix', 'comment': 'x'})
+        before = self.read('output/review_state.json')
+        _, j = self.post('/api/export_qase', {})
+        self.assertEqual((j['count'], j['total']), (2, 3)); self.assertEqual(j['export']['state'], 'ready'); self.assertTrue(j['export']['partial'])
+        self.assertEqual(self.read('output/review_state.json'), before)  # решения QA не меняются
+        s, h, b = self.raw('/api/export/download'); self.assertEqual(s, 200); self.assertIn('attachment', h['Content-Disposition'])
+        cs = self.qase_cases(json.loads(b))
+        self.assertEqual([c['title'] for c in cs], ['Фича: сценарий K-001', 'Фича: сценарий K-002'])  # только Approved
+        steps = [st for c in cs for st in c['steps']]
+        self.assertEqual([st['data'] for st in steps], ['', 'X', ''])  # заполненное — как есть, пустое/None — ''
+        self.assertNotIn('—', b.decode())  # placeholder интерфейса не экспортируется
+
+    def test_export_becomes_outdated_after_decision_or_edit(self):
+        for i in range(3): self.post('/api/decision', {'index': i, 'status': 'approved', 'comment': ''})
+        _, j = self.post('/api/export_qase', {}); self.assertFalse(j['export']['partial'])
+        self.assertEqual(self.get('/api/data')['export']['state'], 'ready')
+        self.post('/api/decision', {'index': 1, 'status': 'needs_fix', 'comment': ''})
+        self.assertEqual(self.get('/api/data')['export']['state'], 'stale')
+        s, _, b = self.raw('/api/export/download'); self.assertEqual(s, 409, b)  # устаревший JSON не выдаётся
+        self.post('/api/decision', {'index': 1, 'status': 'approved', 'comment': ''})
+        self.post('/api/export_qase', {}); self.assertEqual(self.get('/api/data')['export']['state'], 'ready')
+        c = self.get('/api/data')['draft']['cases'][0]; c['title'] = 'Фича: изменённый сценарий'
+        self.post('/api/save', {'index': 0, 'case': c})
+        self.assertEqual(self.get('/api/data')['export']['state'], 'stale')
+
+    def test_validation_error_keeps_data_and_no_json_ready(self):
+        c = self.get('/api/data')['draft']['cases'][0]
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': ''})
+        self.write('output/draft/cases.json', {'project': '', 'suite_path': ['Feature', 'Phase 1'],
+                   'cases': [dict(c, tags=['46000'])] + self.get('/api/data')['draft']['cases'][1:]})  # нет тега уровня/слоя
+        # Правка вне Dashboard сбрасывает approval (fingerprint) — одобряем заново, затем сборка падает на validate_qase_cases.py
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': ''})
+        draft_before, state_before = self.read('output/draft/cases.json'), self.read('output/review_state.json')
+        s, j = self.post('/api/export_qase', {}, ok=False)
+        self.assertEqual(s, 422); self.assertFalse(j['ok']); self.assertTrue(any('level tag' in e for e in j['errors']), j['errors'])
+        self.assertEqual(self.get('/api/data')['export']['state'], 'failed')
+        s, _, _ = self.raw('/api/export/download'); self.assertEqual(s, 409)
+        self.assertEqual(self.read('output/draft/cases.json'), draft_before); self.assertEqual(self.read('output/review_state.json'), state_before)
+
+    def test_structural_validation_blocks_export(self):
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': ''})
+        d = self.read('output/draft/cases.json'); d['cases'][0]['steps'][1]['expected_result'] = ''
+        st = self.read('output/review_state.json')
+        st['reviews']['K-001']['fingerprint'] = __import__('hashlib').sha256(json.dumps({k: v for k, v in d['cases'][0].items() if k not in ('case_key', 'ai_review', 'reviewer_notes')}, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        self.write('output/draft/cases.json', d); self.write('output/review_state.json', st)
+        s, j = self.post('/api/export_qase', {}, ok=False)
+        self.assertEqual(s, 422); self.assertTrue(any('Structural validation failed' in e for e in j['errors']), j)
+
+    def test_failed_save_does_not_change_data(self):
+        state = self.read('output/review_state.json', {}); draft = self.read('output/draft/cases.json')
+        s, _ = self.post('/api/save', {'index': 0, 'case': 'broken'}, ok=False); self.assertEqual(s, 400)
+        s, _ = self.post('/api/save', {'index': 99, 'case': {}}, ok=False); self.assertEqual(s, 400)
+        self.assertEqual(self.read('output/draft/cases.json'), draft); self.assertEqual(self.read('output/review_state.json', {}), state)
+        self.assertFalse(self.get('/api/status')['standby'])  # сервер не остановлен
+
+
+class TestServerManagement(ServerCase):
+    def test_static_whitelist(self):
+        for name in ('app.js', 'app.css', 'logic.js'):
+            s, h, b = self.raw('/static/' + name); self.assertEqual(s, 200, name); self.assertTrue(b)
+            self.assertEqual(h.get('X-Content-Type-Options'), 'nosniff')
+        for bad in ('/static/../server.py', '/static/%2e%2e/server.py', '/static/index.html', '/static/'):
+            self.assertEqual(self.raw(bad)[0], 404, bad)
+        s, _, b = self.raw('/'); self.assertEqual(s, 200); self.assertIn(b'/static/app.js', b)
+
+    def test_pause_keeps_decisions_and_shutdown_stops(self):
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': ''})
+        before = self.read('output/review_state.json')
+        _, j = self.post('/api/pause', {'index': 1})
+        self.assertEqual(j['session']['status'], 'paused'); self.assertEqual(j['session']['last_case_key'], 'K-002')
+        self.assertEqual(j['session']['counts'], {'approved': 1, 'needs_fix': 0, 'pending': 2})
+        self.assertEqual(self.read('output/review_state.json'), before)
+        self.post('/api/shutdown', {})
+        self.proc.wait(5); self.assertIsNotNone(self.proc.poll())
+
+    def test_stop_standby_then_start_keeps_data(self):
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': 'ok'})
+        self.post('/api/comment', {'index': 1, 'comment': 'до остановки'})
+        before = self.read('output/review_state.json')
+        _, j = self.post('/api/stop', {})
+        self.assertTrue(j['standby']); self.assertIn('python3 review/server.py', j['start_cmd'])
+        self.assertTrue(self.get('/api/status')['standby'])
+        s, _, _ = self.raw('/api/data'); self.assertEqual(s, 503)                 # данные недоступны в ожидании
+        s, _ = self.post('/api/comment', {'index': 1, 'comment': 'x'}, ok=False); self.assertEqual(s, 503)
+        self.assertEqual(self.raw('/')[0], 200); self.assertEqual(self.raw('/static/app.js')[0], 200)  # страница с кнопкой Start грузится
+        self.assertIsNone(self.proc.poll())                                         # процесс жив
+        self.assertEqual(self.read('output/review_state.json'), before)             # ничего не изменилось
+        self.post('/api/start', {})
+        self.assertFalse(self.get('/api/status')['standby'])
+        d = self.get('/api/data')['state']['reviews']
+        self.assertEqual((d['0']['status'], d['1']['comment']), ('approved', 'до остановки'))
+
+    def test_restart_comes_back(self):
+        t0 = self.get('/api/status')['started_at']
+        time.sleep(1.1)
+        self.post('/api/restart', {})
+        time.sleep(0.5); st = self.wait_up()
+        self.assertGreater(st['started_at'], t0)
+        self.assertIsNone(self.proc.poll())
+
+    def test_status_ping_is_not_activity(self):
+        st = self.get('/api/status'); self.assertEqual(st['idle_timeout_s'], 1800)
+        self.post('/api/ping', {'active': False})
+        self.assertLessEqual(self.get('/api/status')['remaining_s'], st['remaining_s'])
+
+
+class TestIdleShutdown(ServerCase):
+    idle_min = '0.05'  # 3 с
+
+    def test_standby_exits_after_idle_timeout(self):
+        self.post('/api/stop', {})
+        self.post('/api/ping', {'active': True})  # действия в ожидании не продлевают работу
+        self.proc.wait(10); self.assertIsNotNone(self.proc.poll())
+
+    def test_idle_warning_and_stop(self):
+        st = self.get('/api/status'); self.assertTrue(st['warning'])  # timeout < 5 мин → сразу предупреждение
+        self.proc.wait(10); self.assertIsNotNone(self.proc.poll())
+        self.assertIn('бездействия', self.proc.stdout.read())
+
+
+class TestLargeAndEmpty(ServerCase):
+    cases = [make_case(f'BIG-{i:03d}', f'US2-AC-01: L{i}', title=('Очень длинное название кейса / very long English title ' * 4) + str(i)) for i in range(150)]
+
+    def test_many_cases(self):
+        t = time.time(); d = self.get('/api/data'); dt = time.time() - t
+        self.assertEqual(len(d['draft']['cases']), 150); self.assertLess(dt, 3)
+        self.assertEqual(len(next(e for e in d['coverage']['items'] if e['id'] == 'US2-AC-01')['cases']), 150)
+
+
+class TestEmpty(ServerCase):
+    cases = []
+
+    def test_empty_data(self):
+        (self.tmp / 'work/ac.json').unlink()
+        d = self.get('/api/data')
+        self.assertEqual(d['draft']['cases'], []); self.assertEqual(d['coverage']['total'], 0); self.assertEqual(d['coverage']['items'], [])
+
+
+class TestRealDataRegression(unittest.TestCase):
+    """Регрессия расследования 0/38: на реальных данных проекта (если есть) покрытие считается по полным ID."""
+    def test_real_project_coverage(self):
+        if not (PROJECT / 'work/ac.json').exists() or not (PROJECT / 'output/draft/cases.json').exists():
+            self.skipTest('нет реальных данных')
+        sys.path.insert(0, str(PROJECT / 'review'))
+        import server
+        draft = server.load(server.DRAFT, {}); ac = server.load(PROJECT / 'work/ac.json', {})
+        cv = server.coverage(draft, {}, {})
+        refs = {a for c in draft.get('cases', []) for a in server.ac_refs(c.get('source_ref'))}
+        known = {i['id'] for i in ac.get('items', [])}
+        self.assertEqual(cv['summary']['covered'], len(refs & known))
+        if refs & known: self.assertGreater(cv['summary']['covered'], 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

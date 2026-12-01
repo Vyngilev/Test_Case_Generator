@@ -10,10 +10,10 @@
   ERROR  источники: реестр BLOCKED; недоступный документ (SOURCE_UNAVAILABLE с blocks) без записи
          uncovered с причиной SOURCE_UNAVAILABLE:<ID>; такой AC всё же покрыт кейсом;
   ERROR  язык до approval — русский (английские строки в preconditions/шагах);
-  ERROR  layer из layer_forbidden (unit — слой DEV);
+  ERROR  layer из layer_forbidden (unit — слой DEV); нет work_item; у кейса нет тега фичи/области;
   WARN   описание 2–5 предложений и маркер «Ожидаемый результат»; размытые формулировки;
          неконкретные preconditions; возможные дубли; неподтверждённый layer;
-         title: префикс «<Фича>: », длина, детали реализации; priority ≠ priority_by_type[type].
+         title: префикс «<Фича>: », длина, детали реализации; priority ≠ priority уровня (level_rules).
 Семантику (бизнес-логика, полнота негативных/граничных сценариев) проверяет Reviewer.
 """
 import argparse
@@ -27,7 +27,7 @@ import source_links
 E = CONFIG['enums']
 L = CONFIG['limits']
 T = CONFIG['title_rules']
-REQUIRED = ('key', 'title', 'description', 'priority', 'type', 'layer', 'tags', 'ac', 'steps')  # preconditions/postconditions — необязательные
+REQUIRED = ('key', 'title', 'description', 'priority', 'level', 'layer', 'tags', 'ac', 'steps')  # preconditions/postconditions — необязательные
 
 
 def has_phrase(text, phrases):
@@ -61,6 +61,9 @@ def lint(compact, ac_doc, req_text, only=None):
         return ['Файл: нет cases'], [], {}
     if not compact.get('suite_path'):
         errs.append('Файл: нет suite_path')
+    if not re.fullmatch(r'\d+', str(compact.get('work_item') or '')):
+        errs.append('Файл: нет work_item (ID User Story/Feature, только цифры) — нужен для обязательного тега')
+    system = {r['tag'].lower() for r in CONFIG['level_rules'].values()} | {v.lower() for v in CONFIG['layer_tags'].values()}
     ac_items = {a.get('id'): a for a in (ac_doc or {}).get('items', [])}
     req_norm = norm(req_text)
     for aid, a in ac_items.items():
@@ -87,11 +90,27 @@ def lint(compact, ac_doc, req_text, only=None):
                 errs.append(f'{k}: пустое поле {f}')
         if c.get('priority') not in E['priority']:
             errs.append(f'{k}: priority={c.get("priority")!r} ∉ {E["priority"]}')
-        if c.get('type') not in E['type']:
-            errs.append(f'{k}: type={c.get("type")!r} ∉ {E["type"]}')
-        want = CONFIG['priority_by_type'].get(c.get('type'))
-        if want and c.get('priority') != want:
-            warns.append(f'{k}: type={c.get("type")!r} → по умолчанию priority={want!r}; отклонение обоснуй риском в test_plan.md')
+        lvl = c.get('level')
+        if lvl not in E['level']:
+            errs.append(f'{k}: level={lvl!r} ∉ {E["level"]} (Smoke / Critical Path / Extended)')
+        else:
+            want = CONFIG['level_rules'][lvl]['priority']
+            if c.get('priority') != want:
+                warns.append(f'{k}: level={lvl!r} → по умолчанию priority={want!r}; отклонение обоснуй риском в test_plan.md')
+        if 'type' in c:
+            warns.append(f'{k}: поле type не нужно — Qase type выводится из level в build_qase.py')
+        own = [x for x in c.get('tags') or [] if str(x).lower() not in system and not re.fullmatch(r'\d+', str(x))]
+        areas = {a.lower() for a in CONFIG.get('area_tags', [])}
+        if c.get('work_item') is not None and not re.fullmatch(r'\d+', str(c.get('work_item'))):
+            errs.append(f'{k}: work_item кейса должен быть ID (только цифры)')
+        for x in c.get('tags') or []:
+            xl = str(x).lower()
+            if xl in system or xl in {t.lower() for t in E['type']}:
+                errs.append(f'{k}: тег {x!r} дублирует системный (уровень/слой/Qase type) — Python ставит его сам')
+            elif re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', str(x)) and not re.fullmatch(r'\d+', str(x)):
+                errs.append(f'{k}: тег {x!r} — свободный slug; нужен тег фичи (точное название из источника) или области {CONFIG.get("area_tags")}')
+        if not [x for x in own if str(x).lower() not in areas]:
+            errs.append(f'{k}: нет тега фичи — уровень, слой и ID задачи Python ставит сам; нужен тег фичи = точное название фичи из источника (одно на все кейсы истории)')
         lay = c.get('layer')
         if lay in E['layer_forbidden']:
             errs.append(f'{k}: layer={lay!r} — слой DEV, ручные кейсы QA его не используют')

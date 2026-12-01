@@ -1,0 +1,48 @@
+{
+  "suites": [
+    {
+      "id": 1,
+      "title": "<suite>",
+      "description": null,
+      "preconditions": null,
+      "suites": [
+        {
+          "id": 2,
+          "title": "<child suite>",
+          "description": "",
+          "preconditions": "",
+          "suites": [],
+          "cases": [
+            {
+              "id": 1,
+              "title": "<title>",
+              "description": "<description>",
+              "preconditions": "<preconditions>",
+              "postconditions": null,
+              "priority": "<priority>",
+              "severity": "<severity>",
+              "type": "<type>",
+              "behavior": "<behavior>",
+              "automation": "<automation>",
+              "status": "<status>",
+              "is_flaky": "<is_flaky>",
+              "layer": "<layer>",
+              "milestone": null,
+              "custom_fields": [
+                {"id": 3, "internal_id": 3, "title": "<custom field>", "type": 3, "value": ["<value>"]}
+              ],
+              "steps_type": "classic",
+              "steps": [
+                {"position": 1, "action": "<action>", "expected_result": "<expected result>", "data": "", "steps": []}
+              ],
+              "tags": ["<tag>"],
+              "params": [],
+              "is_muted": "<is_muted>"
+            }
+          ]
+        }
+      ],
+      "cases": []
+    }
+  ]
+}
