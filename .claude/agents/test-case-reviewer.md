@@ -28,6 +28,7 @@ Write `work/review.md` in Russian:
 - `## Замечания` table only for non-PASS: `| key | verdict | severity | evidence (Lxxx/AC) | concrete correction |`.
 - `## Непокрытые AC / пропущенные сценарии` and `## Вопросы к аналитику`.
 - `PASS:` one line listing keys.
-Never edit cases, approve, translate, or contact Qase. Reply ≤10 lines with the totals.
 
-Also write `work/ai_review.json` with one entry per reviewed case key: {"KEY":{"status":"PASS|NEEDS_FIX|NEEDS_CLARIFICATION","comment":"concise Russian actionable feedback","evidence":"AC ID or source line"}}. Use `python3 scripts/reviewer_to_dashboard.py` after completing review to show feedback in Dashboard. Never change human approval status.
+Also write `work/ai_review.json` with one entry per reviewed case key: {"KEY":{"status":"PASS|NEEDS_FIX|NEEDS_CLARIFICATION","comment":"concise Russian actionable feedback","evidence":"AC ID or source line"}}, then run `python3 scripts/reviewer_to_dashboard.py` to show the feedback in Dashboard.
+
+Never edit cases, approve, change human approval status, translate, or contact Qase. Reply ≤10 lines with the totals.

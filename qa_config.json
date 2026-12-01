@@ -52,9 +52,6 @@
     "e2e": "E2E",
     "api": "API"
   },
-  "priority_by_type": {
-    "smoke": "high"
-  },
   "title_rules": {
     "max_length": 80,
     "feature_prefix_regex": "^[^:]{2,60}: \\S",

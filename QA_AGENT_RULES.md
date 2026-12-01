@@ -62,7 +62,7 @@
 - **Case Kind = Checklist**: Qase custom field on every case; Python adds it (`qa_config.json` → `qase_defaults.custom_fields`), never in the compact format.
 
 ## Token discipline
-- Read `work/req_numbered.md` and `work/qase_skeleton.json`; do NOT read `samples/` exports or whole `knowledge/` files — use `python3 scripts/kb_extract.py knowledge/modules/<module>.md <terms>` (module summaries) or `python3 scripts/wiki_kb.py find <terms> --module <module>` (raw Wiki fragments with path/URL/date) only when the requirement references an undefined term. KB facts not in the requirement go to `open_questions`, never into expected results.
+- Generator reads `work/req_numbered.md`, `work/source_registry.json` and the compact example (`work/qase_skeleton.json` is not needed for generation); do NOT read `samples/` exports or whole `knowledge/` files — use `python3 scripts/kb_extract.py knowledge/modules/<module>.md <terms>` (module summaries) or `python3 scripts/wiki_kb.py find <terms> --module <module>` (raw Wiki fragments with path/URL/date) only when the requirement references an undefined term. KB facts not in the requirement go to `open_questions`, never into expected results.
 - Write only the compact format (`examples/case.compact.example.json`); metadata/defaults are added by `build_qase.py` from `qa_config.json`.
 - Fixes: targeted `Edit` per case key; never rewrite the whole file.
 - Subagents return ≤10 lines (paths, counts, blockers). Never paste JSON or full reports into chat.
