@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Valetax QA Workspace</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to test case</a>
+<header class="topbar">
+  <div class="brand" title="Less routine. More quality."><svg class="logo" viewBox="0 0 110 72" aria-hidden="true" focusable="false"><defs><mask id="vx-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="110" height="72"><rect width="110" height="72" fill="#fff"/><polygon points="26.9,-5 61.9,-5 131.4,80 96.4,80" fill="#000"/></mask></defs><polygon points="0,3 16,3 51.5,50.4 92,4 109,4 54.2,70.8" fill="#FFFFFF" mask="url(#vx-cut)"/><polygon points="31,0 48,0 106,71 89,71" fill="#5DC08E"/></svg><span class="brand-name">Valetax QA Workspace</span></div>
+  <div class="top-project" id="top-project"></div><span class="grow"></span>
+  <div class="top-right">
+    <button class="srv-chip" id="srv" data-act="menu" aria-haspopup="true" aria-controls="ws-menu" title="Server status — open workspace menu"><span class="dot"></span><span>Connecting…</span></button>
+    <button class="btn sm stop-btn" id="btn-stop" data-stop-btn data-act="stop" title="Save all edits, comments and QA decisions, then stop the server. QA decisions are not changed.">■ Save &amp; stop server</button>
+    <div class="menu-wrap">
+      <button class="btn sm" id="btn-menu" data-act="menu" aria-haspopup="true" aria-expanded="false" aria-controls="ws-menu">Workspace ▾</button>
+      <div class="menu" id="ws-menu" role="menu" aria-label="Workspace menu" hidden>
+        <div class="menu-sec">
+          <div class="menu-title">Local server</div>
+          <div class="menu-srv" id="menu-srv">Checking…</div>
+          <button class="menu-item" role="menuitem" id="btn-restart" data-act="restart">⟳ Restart server<small>Saves all edits and comments, then restarts</small></button>
+        </div>
+        <div class="menu-sec">
+          <div class="menu-title">Display</div>
+          <div class="menu-seg seg" role="group" aria-label="Density"><button data-act="density" data-v="comfortable" role="menuitemradio">Comfortable</button><button data-act="density" data-v="compact" role="menuitemradio">Compact</button></div>
+          <button class="menu-item" role="menuitemcheckbox" data-act="toggle-right" id="mi-right">Review Insights panel</button>
+          <button class="menu-item" role="menuitemcheckbox" data-act="toggle-left" id="mi-left">Test case list</button>
+          <button class="menu-item" role="menuitemcheckbox" data-act="toggle-overview" id="mi-overview">Project summary</button>
+          <button class="menu-item" role="menuitemcheckbox" data-act="toggle-data" id="mi-data">Show Test Data</button>
+        </div>
+        <div class="menu-sec">
+          <button class="menu-item" role="menuitem" data-act="reload">↻ Reload data<small>Unsaved edits are kept</small></button>
+          <div class="menu-title">Keyboard</div>
+          <div class="kbd-list"><span><kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> Previous / next case</span><span><kbd>Ctrl/⌘</kbd>+<kbd>S</kbd> Save changes</span><span><kbd>E</kbd> View / Edit</span><span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> Overview / Steps / Review</span><span><kbd>[</kbd> / <kbd>]</kbd> Collapse list / Review Insights</span></div>
+          <div class="menu-foot">Local mode · server listens on 127.0.0.1 · nothing is sent to Qase</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+<div class="banner" id="srvbanner" role="status" aria-live="polite"></div>
+<!-- Объединённая панель (Header Variant 2): навигация слева · проект в центре · Export approved справа -->
+<div class="navbar" id="top-zone">
+<nav class="tabs" role="tablist" aria-label="Workspace">
+  <button class="tab" role="tab" id="tab-cases" aria-controls="view-cases" data-act="tab" data-tab="cases">Test Cases <span class="count" id="tab-cases-count"></span></button>
+  <button class="tab" role="tab" id="tab-coverage" aria-controls="view-coverage" data-act="tab" data-tab="coverage">Requirements Coverage <span class="count" id="tab-coverage-count"></span></button>
+  <button class="tab" role="tab" id="tab-questions" aria-controls="view-questions" data-act="tab" data-tab="questions">Open Questions <span class="count" id="tab-questions-count"></span></button>
+</nav>
+<span class="nb-sep" aria-hidden="true"></span>
+<section class="overview" id="overview" aria-label="Project overview"></section>
+</div>
+<section class="workspace" id="view-cases" role="tabpanel" aria-labelledby="tab-cases">
+  <aside class="panel left" id="left" aria-label="Test case list">
+    <button class="collapsed-rail rail-btn" data-act="toggle-left" aria-label="Expand test case list" title="Expand list"><span class="rail-ico" aria-hidden="true">»</span><span class="rail-label">Test cases</span></button>
+    <div class="panel-head"><h2>Test cases</h2><button class="btn sm icon ghost" data-act="reload" title="Reload data from server (unsaved edits are kept)" aria-label="Reload data">↻</button><button class="btn sm icon ghost" data-act="toggle-left" aria-label="Collapse test case list" title="Collapse">«</button></div>
+    <div class="list-tools">
+      <label class="sr-only" for="f-q">Search by title or ID</label>
+      <input class="input" id="f-q" type="search" placeholder="Search by title or ID" autocomplete="off">
+      <div class="row">
+        <label class="sr-only" for="f-status">Status</label>
+        <select class="select" id="f-status"><option value="all">All statuses</option><option value="pending">Pending</option><option value="needs_fix">Needs Fix</option><option value="approved">Approved</option></select>
+        <label class="sr-only" for="f-priority">Priority</label>
+        <select class="select" id="f-priority"><option value="all">All priorities</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
+      </div>
+      <div class="list-meta"><span id="list-count"></span><button class="btn sm ghost" data-act="clear-filters" id="clear-filters" hidden>Clear filters</button></div>
+    </div>
+    <div class="case-list" id="case-list" aria-label="Test cases"></div>
+    <div class="resizer" id="left-resizer" role="separator" aria-orientation="vertical" aria-label="Resize test case list" tabindex="0" title="Drag to resize · double-click to reset"></div>
+  </aside>
+  <main class="panel main" id="main" tabindex="-1" aria-label="Test case">
+    <div class="quicknav" id="quicknav"></div>
+    <div class="main-scroll" id="case-view"><div class="empty">Loading…</div></div>
+    <div class="actionbar" id="actionbar"></div>
+  </main>
+  <aside class="panel right" id="right" aria-label="Review Insights">
+    <button class="collapsed-rail rail-btn" data-act="toggle-right" aria-label="Expand Review Insights" title="Expand Review Insights"><span class="rail-ico" aria-hidden="true">«</span><span class="rail-badges" id="rail-badges"></span><span class="rail-label">Review Insights</span></button>
+    <div class="panel-head insights-head"><h2>Review Insights</h2><span id="insights-ai"></span><button class="btn sm icon ghost" data-act="toggle-right" aria-label="Collapse Review Insights" title="Collapse">»</button></div>
+    <div class="insights-nav" id="insights-nav"></div>
+    <div class="side-scroll" id="side"></div>
+  </aside>
+</section>
+<section class="coverage" id="view-coverage" role="tabpanel" aria-labelledby="tab-coverage" hidden></section>
+<section class="questions" id="view-questions" role="tabpanel" aria-labelledby="tab-questions" hidden></section>
+<!-- Single-row Footer: статус сохранения и статистика ревью — в панели действий (#actionbar); сервер — в header (Online) и меню Workspace -->
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<noscript><div class="notice err">JavaScript is required for the Dashboard.</div></noscript>
+<div id="boot-error" hidden style="position:fixed;inset:0;background:#F5F6FA;padding:40px;font:15px/1.6 system-ui,sans-serif;color:#202B46;z-index:999">
+  <h2>Dashboard interface failed to load</h2>
+  <p>An older server version without the <code>/static/</code> route is probably running. Stop the server (Ctrl+C), start it again with <code>python3 review/server.py</code> and reload the page. Data and QA decisions are not affected.</p>
+</div>
+<script src="/static/logic.js" onerror="document.getElementById('boot-error').hidden=false"></script>
+<script src="/static/app.js" onerror="document.getElementById('boot-error').hidden=false"></script>
+</body>
+</html>

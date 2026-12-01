@@ -1,0 +1,6 @@
+.env
+output/
+.DS_Store
+output/review_state.json
+output/review_session.json
+output/approved/

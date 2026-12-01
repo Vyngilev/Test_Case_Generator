@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Шаг 0 (без LLM): подготовить компактный вход для Generator и Reviewer.
+
+  python3 scripts/prepare.py requirements/<file>.txt [--sample samples/qase_export_sample.json] [--keep] [--sources <registry>]
+
+Gate: перед подготовкой проверяет реестр связанных источников (scripts/source_links.py check).
+Нет реестра или вердикт BLOCKED (не изученные / недоступные документы без решения QA) → exit 2, work/ не трогается.
+
+Создаёт:
+  work/req_numbered.md   — требование с номерами строк (L001…), для точных ссылок на источник;
+  work/source_registry.json — копия реестра источников (Generator/lint/Reviewer видят SOURCE_UNAVAILABLE);
+  work/qase_skeleton.json — только структура кейса Qase (ключи/порядок), без текста и значений образца
+                            (вместо чтения всего экспорта, ~18k токенов → ~0.4k).
+Без --keep очищает work/ (кроме этих файлов), чтобы не смешивать пакеты.
+"""
+import argparse
+import collections
+import shutil
+import os
+import re
+from pathlib import Path
+from _common import ROOT, PATHS, CONFIG, load, save, rel, iter_qase_cases
+import source_links
+
+
+def number_requirement(src):
+    lines = Path(src).read_text(encoding='utf-8').splitlines()
+    body = '\n'.join(f'L{i:03d}: {line}' for i, line in enumerate(lines, 1))
+    return f'# Source: {rel(src)}\n# Ссылайся на строки как "{Path(src).name}#L012-L015".\n\n{body}\n'
+
+
+def skeleton(sample_path):
+    """Только СТРУКТУРА кейса Qase (ключи, порядок, типы) — без текста и значений из образца.
+    Образец-экспорт задаёт формат, а не содержание: его заголовки, шаги и значения полей
+    генератору не передаются. Значения полей берутся из qa_config.json (build_qase.py)."""
+    doc = load(sample_path)
+    if not any(True for _ in iter_qase_cases(doc)):
+        raise SystemExit('В образце нет кейсов')
+    step = {'position': 1, 'action': '<действие>', 'expected_result': '<ожидаемый результат>', 'data': '', 'steps': []}
+    one = {k: f'<{k}>' for k in CONFIG['qase_case_field_order']}
+    one.update({'postconditions': None, 'milestone': None, 'custom_fields': ['<из qa_config.json>'],
+                'steps': [step], 'tags': ['<тег>'], 'params': []})
+    return {
+        'note': 'Только структура кейса Qase (образец задаёт формат, не содержание). Служебные поля заполняет '
+                'scripts/build_qase.py из qa_config.json — Generator пишет только компактный формат '
+                '(examples/case.compact.example.json).',
+        'envelope': {'suites': [{'title': '<suite>', 'description': '', 'preconditions': '', 'suites': [], 'cases': ['<case>']}]},
+        'case_structure': one,
+    }
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser()
+    ap.add_argument('requirement')
+    ap.add_argument('--sample', default=str(ROOT / 'samples/qase_export_sample.json'))
+    ap.add_argument('--keep', action='store_true')
+    ap.add_argument('--sources', help='реестр источников (по умолчанию ищется рядом с требованием)')
+    a = ap.parse_args()
+    reg_file = Path(a.sources).resolve() if a.sources else source_links.find_registry(a.requirement)
+    if not reg_file or not reg_file.exists():
+        raise SystemExit('BLOCKED: нет реестра связанных источников. Сначала: '
+                         'python3 scripts/source_links.py scan <папка задачи или файл требования>')
+    reg = load(reg_file)
+    verdict, problems, partial = source_links.gate(reg)
+    if verdict == 'BLOCKED':
+        print(f'BLOCKED: {rel(reg_file)} — генерация запрещена до решения:', *problems, sep='\n - ')
+        raise SystemExit(2)
+    work = PATHS['work']
+    if work.exists() and not a.keep and any(work.iterdir()):
+        archive = ROOT / "work_archive" / __import__("datetime").datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(work, archive)
+        print(f"INFO: previous work archived to {rel(archive)}")
+    if work.exists() and not a.keep:
+        shutil.rmtree(work)
+    work.mkdir(parents=True, exist_ok=True)
+    PATHS['req_numbered'].write_text(number_requirement(a.requirement), encoding='utf-8')
+    save(PATHS['sources'], reg)
+    if partial:
+        print('PARTIAL: AC, зависящие от недоступных источников, → ac.json.uncovered с причиной SOURCE_UNAVAILABLE:<ID>:')
+        for s in partial:
+            print(f'  - {s["id"]}: {", ".join(s["blocks"])}')
+    if Path(a.sample).exists():
+        save(PATHS['skeleton'], skeleton(a.sample))
+    else:
+        print(f'WARN: нет образца {a.sample}; skeleton не создан')
+    print(f'OK: {rel(PATHS["req_numbered"])}, {rel(PATHS["skeleton"])}')

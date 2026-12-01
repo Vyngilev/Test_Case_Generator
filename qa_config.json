@@ -1,0 +1,183 @@
+{
+  "_comment": "Единый источник метаданных и лимитов. Читают только Python-скрипты; агентам этот файл читать не нужно.",
+  "language_before_approval": "ru",
+  "enums": {
+    "priority": [
+      "high",
+      "medium",
+      "low"
+    ],
+    "type": [
+      "smoke",
+      "regression",
+      "other"
+    ],
+    "layer_confirmed": [
+      "functional",
+      "e2e"
+    ],
+    "layer_unconfirmed": [
+      "api"
+    ],
+    "layer_forbidden": [
+      "unit"
+    ],
+    "level": [
+      "smoke",
+      "critical_path",
+      "extended"
+    ]
+  },
+  "_comment_qase_guidelines": "Источник: Azure Wiki /QA/QA Process Guidelines/Qase Documentation, перечитано 2026-11-28 (Test Case Status Model, Test Classification and Priority Model, Test Layers Model, Test Cases guidelines). Статус новых кейсов — draft. Уровень Smoke/Critical Path/Extended выражается тегом и приоритетом по умолчанию (High/Medium/Low). Qase type (решение QA 2026-11-28): Smoke → smoke (кейс только для смоук-прогона), Critical Path и Extended → regression (кейс входит в регресс). Значения поля в проекте Qase: smoke / regression / other; functional — не значение type. Unit — слой DEV, агент его не генерирует.",
+  "level_rules": {
+    "smoke": {
+      "tag": "Smoke",
+      "priority": "high",
+      "type": "smoke"
+    },
+    "critical_path": {
+      "tag": "Critical Path",
+      "priority": "medium",
+      "type": "regression"
+    },
+    "extended": {
+      "tag": "Extended",
+      "priority": "low",
+      "type": "regression"
+    }
+  },
+  "_comment_tags": "Теги кейса по Wiki /QA/QA Process Guidelines (сверено 2026-11-28): уровень — ровно как в Test Classification and Priority Model (Smoke / Critical Path / Extended), слой — как в Test Layers Model (Functional / E2E / API; Unit — DEV, не генерируется), ID work item (как в Test Run Naming Convention: поиск по WI ID), затем тег фичи — точное название фичи из источника, одно на все кейсы истории (обычно совпадает с <Feature> заголовка по Test Cases guidelines) и, при необходимости, тег области из area_tags (Mobile — как в Wiki Bugs Creation). Системные теги ставит build_qase.py. Свободные slug-теги (lowercase-с-дефисами), дубли уровня/слоя и названия Qase type (smoke/regression) запрещены. Отдельного правила тегов тест-кейсов в Wiki нет — схема собрана из названий, определённых в Wiki.",
+  "layer_tags": {
+    "functional": "Functional",
+    "e2e": "E2E",
+    "api": "API"
+  },
+  "title_rules": {
+    "max_length": 80,
+    "feature_prefix_regex": "^[^:]{2,60}: \\S",
+    "implementation_patterns": [
+      "css",
+      "xpath",
+      "data-testid",
+      "компонент",
+      "component",
+      "модальн",
+      "modal",
+      "клик",
+      "click",
+      "нажат",
+      "в бд",
+      "database",
+      "sql"
+    ]
+  },
+  "_comment_case_kind": "Case Kind (Qase custom field id 3) = Checklist — обязателен для всех кейсов агента. validate_qase_cases.py проверяет, dashboard_adapter.py дописывает, если поля нет.",
+  "qase_defaults": {
+    "postconditions": null,
+    "severity": "normal",
+    "behavior": "undefined",
+    "automation": "is-not-automated",
+    "status": "draft",
+    "is_flaky": "no",
+    "layer": "functional",
+    "milestone": null,
+    "custom_fields": [
+      {
+        "id": 3,
+        "internal_id": 3,
+        "title": "Case Kind",
+        "type": 3,
+        "value": [
+          "Checklist"
+        ]
+      }
+    ],
+    "steps_type": "classic",
+    "params": [],
+    "is_muted": "no"
+  },
+  "qase_case_field_order": [
+    "title",
+    "description",
+    "preconditions",
+    "postconditions",
+    "priority",
+    "severity",
+    "type",
+    "behavior",
+    "automation",
+    "status",
+    "is_flaky",
+    "layer",
+    "milestone",
+    "custom_fields",
+    "steps_type",
+    "steps",
+    "tags",
+    "params",
+    "is_muted"
+  ],
+  "limits": {
+    "max_cases_per_generator_call": 15,
+    "max_fix_rounds": 1,
+    "description_sentences_min": 2,
+    "description_sentences_max": 5,
+    "duplicate_title_ratio": 0.9,
+    "duplicate_steps_ratio": 0.85
+  },
+  "description_expected_marker": "Ожидаемый результат",
+  "vague_phrases": [
+    "корректно",
+    "правильно",
+    "как ожидается",
+    "должным образом",
+    "нормально",
+    "успешно работает",
+    "и т.д.",
+    "и т. д.",
+    "etc",
+    "works correctly",
+    "properly",
+    "as expected",
+    "works fine"
+  ],
+  "vague_precondition_phrases": [
+    "известен",
+    "известно",
+    "доступен",
+    "is known",
+    "is available",
+    "подготовлен при необходимости"
+  ],
+  "paths": {
+    "work": "work",
+    "compact": "work/cases_compact.json",
+    "ac": "work/ac.json",
+    "req_numbered": "work/req_numbered.md",
+    "skeleton": "work/qase_skeleton.json",
+    "lint": "work/lint.md",
+    "review": "work/review.md",
+    "trace": "work/trace.json",
+    "qase_candidates": "output/review_pending/qase_candidates.json",
+    "dashboard_draft": "output/draft/cases.json",
+    "dashboard_approved": "output/approved/approved_cases.json",
+    "qase_approved_ru": "output/approved/qase_approved_ru.json",
+    "translate_in": "work/translate_in.json",
+    "translate_out": "work/translate_out.json",
+    "qase_import_en": "output/approved/qase_import_en.json",
+    "sources": "work/source_registry.json"
+  },
+  "source_links": {
+    "_comment": "Обязательный анализ ссылок User Story: scripts/source_links.py. max_depth=1 — ссылки истории + один уровень вложенности.",
+    "max_depth": 1,
+    "registry_name": "source_registry.json"
+  },
+  "_comment_format": "Экспорты Qase используются ТОЛЬКО как образец формата JSON (структура, ключи, типы) — scripts/qase_format.py, examples/qase_import_format.json. Значения полей и содержание кейсов из них не берутся.",
+  "_comment_description": "Description обязательное (строже QA Process Guidelines, где оно optional — решение пользователя 2026-11-28): 2–5 предложений — что сделать и «Ожидаемый результат: …», чтобы новый человек без знания фичи понял цель кейса и что подготовить.",
+  "area_tags": [
+    "Manager Area",
+    "Member Area",
+    "Support Area",
+    "Mobile"
+  ]
+}
