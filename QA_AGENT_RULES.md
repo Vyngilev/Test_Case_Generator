@@ -46,7 +46,7 @@
 - **Do not merge** checks that need incompatible initial states (e.g. different KYC statuses, users, configurations) or that cannot be executed one after another in a single run (a step that destroys the state the next check needs).
 - **Steps:** every case is a logically connected sequence (normally ≥3 steps) with verifiable expected results at the key checkpoints; a single-step case is allowed only for a genuinely atomic check and must be justified in the plan.
 - **Test Case Plan before generation** (`work/test_plan.md`, Russian): table `| # | Planned title | AC | Suite | Initial state | Why a separate case |`, the section `## Suite Structure Rationale` (see «Suite structure»), plus a short note on merges done and duplicates removed, and the reason if the count is above 8. Cases are written only from this plan.
-- Coverage must not drop: every AC is still covered or listed in `ac.json.uncovered` with a reason.
+- No AC may be lost: every AC is in a case or listed in `ac.json.uncovered` with a reason (lint ERROR).
 
 ## Suite structure (v2.3 — Feature First, QA decision 2026-12-04)
 - **Scope of the agent:** only the structure **inside the feature folder** `<WI-ID> | <Feature>`. Import puts it into `Feature Testing — In Progress`; the permanent place in Qase (and dropping the WI-ID from the name) is the Lead QA's decision. The agent never moves, renames or reorganizes existing Qase suites.

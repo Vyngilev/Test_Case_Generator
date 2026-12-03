@@ -261,19 +261,13 @@ def lint(compact, ac_doc, req_text, only=None):
     return errs, warns, coverage
 
 
-def report(errs, warns, coverage, ac_doc, n_cases):
+def report(errs, warns, n_cases):
     out = [f'# Lint: {n_cases} кейсов, ERROR {len(errs)}, WARN {len(warns)}', '']
     if errs:
         out += ['## ERROR'] + [f'- {e}' for e in errs] + ['']
     if warns:
         out += ['## WARN'] + [f'- {w}' for w in warns] + ['']
-    out += ['## Покрытие AC', '| AC | Кейсы |', '|---|---|']
-    for aid, ks in coverage.items():
-        out.append(f'| {aid} | {", ".join(ks) or "—"} |')
-    for u in (ac_doc or {}).get('uncovered', []):
-        out.append(f'| {u.get("id")} | не покрыт: {u.get("reason", "")} |')
     return '\n'.join(out) + '\n'
-
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
@@ -301,7 +295,7 @@ if __name__ == '__main__':
     errs += d_errs
     warns += d_warns
     PATHS['lint'].parent.mkdir(parents=True, exist_ok=True)
-    PATHS['lint'].write_text(report(errs, warns, cov, ac_doc, len(compact.get('cases') or [])), encoding='utf-8')
+    PATHS['lint'].write_text(report(errs, warns, len(compact.get('cases') or [])), encoding='utf-8')
     print(f'{rel(PATHS["lint"])}: ERROR {len(errs)}, WARN {len(warns)}')
     for e in errs[:15]:
         print(' -', e)

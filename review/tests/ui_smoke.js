@@ -71,84 +71,7 @@
     ok('Review progress updates', (() => { const c = window.__qa.L.counts(S.data.draft.cases, S.data.state.reviews); return $('actionbar').querySelector('.ab-prog b').textContent === c.progress + '%'; })());
     // AI reviewer separate from QA decision
     ok('AI Reviewer panel separate from QA decision', !!document.querySelector('#ins-ai') && !!document.querySelector('#ins-qa'));
-    // Coverage V3: компактная сводка + Traceability Matrix
-    const L = window.__qa.L, cv = () => S.data.coverage, items = () => cv().items;
-    const rows = () => document.querySelectorAll('#cov-scroll tr.tm-row');
-    const chipN = k => +document.querySelector('.chip[data-v=' + k + '] b').textContent;
-    click('#tab-coverage'); await wait(200);
-    click('[data-act=cov-filter][data-v=all]'); type($('cov-q'), ''); $('cov-story').value = 'all'; $('cov-story').dispatchEvent(new Event('change', { bubbles: true }));
-    if (S.cov.view !== 'table') click('[data-act=cov-view][data-v=table]');
-    if (!$('cov-group').checked) click('#cov-group');
-    await wait(100);
-    const sm = L.coverageSummary(items()), cnt = L.coverageFilterCounts(items());
-    ok('V3: Coverage tab shows matrix', !$('view-coverage').hidden && rows().length === items().length, rows().length);
-    ok('V3: three metrics only', document.querySelectorAll('.cv-metrics .metric').length === 3 && !document.querySelector('.cov-cards'));
-    ok('V3: total is a single number', document.querySelector('.cv-metrics .metric b').textContent === String(sm.total));
-    ok('V3: metrics match server summary', sm.covered === cv().summary.covered && sm.approved === cv().summary.approved && sm.conflict === cv().summary.conflict && sm.not_covered === cv().summary.not_covered);
-    ok('V3: bar segments mutually exclusive (sum = total)', Object.values(sm.buckets).reduce((x, y) => x + y, 0) === sm.total);
-    ok('V3: bar has no "attention" segment', !document.querySelector('.cv-bar [class*=attention]'));
-    ok('V3: filter chips show counts', L.COVERAGE_FILTERS.every(k => chipN(k) === cnt[k]));
-    ok('V3: AI review required label', /AI review required/.test(document.querySelector('.chip[data-v=attention]').textContent));
-    const mainText = [...document.querySelectorAll('.cv-summary,.cv-conflict,.cv-toolbar,#cov-scroll')].map(e => e.innerText).join(' ');
-    ok('V3: no technical noise in work area', !/work\/ac\.json|source_ref|NEEDS_|requirements\//.test(mainText));
-    ok('V3: sticky table header', getComputedStyle(document.querySelector('.tm thead th')).position === 'sticky');
-    ok('V3: table scrolls independently', ['auto', 'scroll'].includes(getComputedStyle($('cov-scroll')).overflowY));
-    ok('V3: no duplicate AC rows', new Set([...rows()].map(r => r.dataset.id)).size === rows().length);
-    // поиск
-    type($('cov-q'), items()[0].id); await wait(100);
-    ok('V3: search by AC ID', [...rows()].some(r => r.dataset.id === items()[0].id) && rows().length >= 1);
-    const word = (items()[1].quote.match(/[A-Za-zА-Яа-я]{6,}/) || [''])[0];
-    type($('cov-q'), word); await wait(100);
-    ok('V3: search by requirement text', rows().length === L.filterCoverage(items(), { q: word }).length && rows().length > 0, word);
-    type($('cov-q'), 'zzz-no-such-ac'); await wait(100); ok('V3: empty search state', !rows().length && /No requirements match/.test($('cov-scroll').textContent));
-    type($('cov-q'), ''); await wait(50);
-    // фильтры не меняют глобальную статистику
-    const metricsBefore = document.querySelector('.cv-metrics').innerText;
-    for (const k of L.COVERAGE_FILTERS) {
-      click('[data-act=cov-filter][data-v=' + k + ']'); await wait(50);
-      ok('V3: filter ' + k + ' → ' + cnt[k], rows().length === cnt[k], rows().length);
-    }
-    ok('V3: filters keep global statistics', document.querySelector('.cv-metrics').innerText === metricsBefore);
-    click('[data-act=cov-filter][data-v=all]'); await wait(50);
-    // группировка
-    const nStories = L.groupByStory(items()).length;
-    ok('V3: grouped by BA / User Story', document.querySelectorAll('#cov-scroll tr.tm-group').length === nStories);
-    click('#cov-group'); await wait(50); ok('V3: grouping can be turned off', !document.querySelector('#cov-scroll tr.tm-group') && rows().length === items().length);
-    click('#cov-group'); await wait(50);
-    const st = L.groupByStory(items())[0].story; $('cov-story').value = st; $('cov-story').dispatchEvent(new Event('change', { bubbles: true })); await wait(50);
-    ok('V3: filter by story', rows().length === L.groupByStory(items())[0].items.length);
-    $('cov-story').value = 'all'; $('cov-story').dispatchEvent(new Event('change', { bubbles: true })); await wait(50);
-    // несколько связанных кейсов: по строке статуса на каждый кейс
-    const multi = items().find(e => (e.cases || []).length > 1);
-    if (multi) {
-      const r = document.getElementById('req-' + multi.id), n = multi.cases.length;
-      ok('V3: multiple linked cases — one AI + one QA status per case', r.querySelectorAll('.c-tc li').length === n && r.querySelectorAll('.c-ai li').length === n && r.querySelectorAll('.c-qa li').length === n);
-      r.querySelector('.c-req').click(); await wait(100);
-      ok('V3: row opens details panel', !$('cov-drawer').hidden && $('cov-drawer').querySelector('h3').textContent === multi.id);
-      ok('V3: panel shows full text, source and per-case decisions', $('cov-drawer').querySelector('.req-text').textContent === multi.quote && $('cov-drawer').querySelectorAll('.tc-card').length === n && $('cov-drawer').querySelectorAll('.tc-card .ai-pill').length === n && $('cov-drawer').querySelectorAll('.tc-card .pill').length === n);
-      key('Escape'); await wait(50); ok('V3: Escape closes panel', $('cov-drawer').hidden);
-    } else ok('V3: multiple linked cases (no data)', true);
-    const unc = items().find(e => e.status === 'not_covered');
-    if (unc) ok('V3: not covered row shows reason', /No linked test cases/.test(document.getElementById('req-' + unc.id).textContent));
-    const conf = items().filter(e => e.status === 'conflict');
-    ok('V3: conflict notice', conf.length ? /unresolved requirement conflict/.test(document.querySelector('.cv-conflict').textContent) && conf.every(e => document.querySelector('.cv-conflict').textContent.includes(e.id)) : !document.querySelector('.cv-conflict'));
-    if (conf.length) {
-      click('.cv-conflict .btn'); await wait(100);
-      ok('V3: conflict details show both sides', !!$('cov-drawer').querySelector('.conflict-box') && $('cov-drawer').querySelectorAll('.side').length >= 2, $('cov-drawer').querySelectorAll('.side').length);
-      click('[data-act=cov-close]'); await wait(50);
-    }
-    click('[data-act=cov-diag]'); await wait(50);
-    ok('V3: Source details keep technical data', $('cov-drawer').textContent.includes(cv().source) && /source_ref/.test($('cov-drawer').textContent));
-    click('[data-act=cov-close]'); await wait(50);
-    // Approved coverage после решения QA (кейс 0 одобрен выше)
-    const appr0 = items().filter(e => (e.cases || []).some(x => x.review_status === 'approved')).length;
-    ok('V3: Approved coverage follows QA decision', sm.approved === appr0 && document.querySelector('.m-appr span').textContent.startsWith(String(appr0)), appr0);
-    ok('V3: AI Pass is not Approved', items().every(e => !e.approved || e.cases.some(x => x.review_status === 'approved')));
-    click('[data-act=cov-view][data-v=grid]'); await wait(100); ok('V3: AC × TC grid view', !!document.querySelector('.grid-matrix table'));
-    click('[data-act=cov-view][data-v=table]'); await wait(100);
-    // переход к связанному кейсу
-    const lk = document.querySelector('#cov-scroll .tc-link'), li = +lk.dataset.i;
-    click(lk); await wait(300); ok('V3: linked case opens in Test Cases', S.tab === 'cases' && S.selected === li && !$('view-cases').hidden);
+    ok('Only Test Cases and Requirements Review tabs', document.querySelectorAll('.tabs .tab').length === 2 && !document.getElementById('tab-coverage'));
     click('.case-item[data-i="1"]'); await wait(300);
     click('#tab-cases'); await wait(200); ok('Tab state preserved', S.selected === 1 && !$('view-cases').hidden);
     // Export
@@ -198,7 +121,7 @@
     ok('S1: list width ≥ 240', $('left').getBoundingClientRect().width >= 240);
     // Open Questions tab
     click('#tab-questions'); await wait(150);
-    ok('S1: Open Questions tab renders data, count matches', !$('view-questions').hidden && $('tab-questions-count').textContent === String(window.__qa.L.openQuestions(S.data.draft.cases, S.data.coverage.items).length) && document.querySelectorAll('#oq-scroll tbody tr').length === window.__qa.L.filterQuestions(window.__qa.L.openQuestions(S.data.draft.cases, S.data.coverage.items), S.oq).length);
+    ok('S1: Open Questions tab renders data, count matches', !$('view-questions').hidden && $('tab-questions-count').textContent === String(window.__qa.L.openQuestions(S.data.draft.cases, S.data.requirements.items).length) && document.querySelectorAll('#oq-scroll tbody tr').length === window.__qa.L.filterQuestions(window.__qa.L.openQuestions(S.data.draft.cases, S.data.requirements.items), S.oq).length);
     const oqLink = document.querySelector('#oq-scroll .tc-link');
     if (oqLink) { const oi = +oqLink.dataset.i; click(oqLink); await wait(300); ok('S1: question → test case', S.tab === 'cases' && S.selected === oi); }
     click('#tab-cases'); await wait(100);
@@ -257,13 +180,13 @@
     ok('Header V2: tabs, project and export in one bar', !!nb.querySelector('.tabs') && !!nb.querySelector('#overview .sm-title') && !!nb.querySelector('#export-box') && document.querySelectorAll('.tabs').length === 1);
     ok('Header V2: bar height 48–56 px, one row', nbR.height >= 48 && nbR.height <= 56 && Math.abs(nb.querySelector('.tabs').getBoundingClientRect().top + nb.querySelector('.tabs').getBoundingClientRect().height / 2 - (nb.querySelector('#export-box').getBoundingClientRect().top + nb.querySelector('#export-box').getBoundingClientRect().height / 2)) < 4, nbR.height);
     ok('Header V2: order — tabs left, project centre, export right', nb.querySelector('.tabs').getBoundingClientRect().right <= nb.querySelector('.sm-title').getBoundingClientRect().left && nb.querySelector('.sm-title').getBoundingClientRect().right <= $('export-box').getBoundingClientRect().left);
-    const meta = window.__qa.L.deriveMeta(S.data.draft, S.data.coverage);
+    const meta = window.__qa.L.deriveMeta(S.data.draft, S.data.requirements);
     ok('Header V2: project name not duplicated in global header', !$('top-project').textContent.includes(meta.title) && nb.querySelector('.sm-title h1').textContent === meta.title);
     ok('Header V2: no counter duplicates in the bar', !nb.querySelector('.sm-stats') && !nb.querySelector('.sm-progress'));
-    ok('Header V2: tab counters from data', $('tab-cases-count').textContent === String(S.data.draft.cases.length) && $('tab-questions-count').textContent === String(window.__qa.L.openQuestions(S.data.draft.cases, S.data.coverage.items).length));
+    ok('Header V2: tab counters from data', $('tab-cases-count').textContent === String(S.data.draft.cases.length) && $('tab-questions-count').textContent === String(window.__qa.L.openQuestions(S.data.draft.cases, S.data.requirements.items).length));
     ok('Header V2: tab labels not truncated', [...document.querySelectorAll('.tabs .tab')].every(t => t.scrollWidth <= t.clientWidth + 1));
-    click('#tab-coverage'); await wait(150);
-    ok('Header V2: tab switching works', !$('view-coverage').hidden && $('tab-coverage').getAttribute('aria-selected') === 'true');
+    click('#tab-questions'); await wait(150);
+    ok('Header V2: tab switching works', !$('view-questions').hidden && $('tab-questions').getAttribute('aria-selected') === 'true');
     click('#tab-cases'); await wait(150);
     // XSS
     ok('XSS: no injected handlers executed', window.__xss === undefined);

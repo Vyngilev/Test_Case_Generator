@@ -103,47 +103,16 @@ class ServerCase(unittest.TestCase):
         return s, j
 
 
-class TestCoverage(ServerCase):
-    def test_prefixed_ids_are_linked(self):
-        cv = self.get('/api/data')['coverage']
-        self.assertEqual(cv['summary'], {'total': 4, 'covered': 2, 'not_covered': 1, 'conflict': 1, 'approved': 0, 'attention': 1})
-        by = {e['id']: e for e in cv['items']}
-        self.assertEqual([c['key'] for c in by['US2-AC-01']['cases']], ['K-001', 'K-002'])
+class TestRequirements(ServerCase):
+    """requirements: AC из ac.json для Requirements Review, Evidence и шапки — без расчёта покрытия."""
+    def test_lean_requirements_payload(self):
+        d = self.get('/api/data'); self.assertNotIn('coverage', d)
+        rq = d['requirements']; by = {e['id']: e for e in rq['items']}
+        self.assertEqual(set(rq), {'source', 'items'}); self.assertEqual(len(rq['items']), 4)
+        self.assertEqual(set(by['US2-AC-01']), {'id', 'story', 'lines', 'kind', 'quote', 'reason', 'conflict'})
         self.assertEqual(by['BA1-AC-1']['story'], 'BA-1'); self.assertEqual(by['US2-AC-01']['story'], 'US-2')
-        self.assertEqual(by['US2-AC-03']['status'], 'conflict')
-        self.assertEqual(by['US2-AC-02']['status'], 'not_covered'); self.assertIn('Вне scope', by['US2-AC-02']['reason'])
-        self.assertEqual(cv['unknown_refs'], ['AC-9'])
-
-    def test_ai_verdict_does_not_reduce_coverage(self):
-        by = {e['id']: e for e in self.get('/api/data')['coverage']['items']}
-        self.assertEqual(by['US2-AC-01']['status'], 'covered')
-        self.assertEqual(by['US2-AC-01']['attention'], ['K-002 — AI NEEDS_CLARIFICATION'])
-
-    def test_legacy_keys_kept(self):
-        cv = self.get('/api/data')['coverage']
-        self.assertEqual((len(cv['covered']), len(cv['disputed']), len(cv['uncovered'])), (2, 1, 1))
-        self.assertEqual(cv['total'], 4)
-
-    def test_approved_coverage_follows_qa_decision(self):
-        self.post('/api/decision', {'index': 1, 'status': 'approved', 'comment': ''})
-        cv = self.get('/api/data')['coverage']
-        self.assertEqual(cv['summary']['approved'], 1)  # K-002 ссылается только на US2-AC-01; K-001 не одобрен
-        by = {e['id']: e for e in cv['items']}
-        self.assertTrue(by['US2-AC-01']['approved']); self.assertFalse(by['BA1-AC-1']['approved'])
-
-    def test_v3_counts_once_and_segments_exclusive(self):
-        # Coverage V3: AC с несколькими кейсами считается один раз; Approved ⊂ Generated; сегменты диаграммы не пересекаются.
-        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': ''})
-        cv = self.get('/api/data')['coverage']; sm = cv['summary']; items = cv['items']
-        self.assertEqual(len({e['id'] for e in items}), len(items))
-        self.assertEqual(sm['covered'], 2)  # US2-AC-01 связан с K-001 и K-002, но учитывается один раз
-        self.assertTrue(all(e['status'] == 'covered' for e in items if e['approved']))
-        generated_only = sm['covered'] - sm['approved']
-        self.assertEqual(generated_only + sm['approved'] + sm['conflict'] + sm['not_covered'], sm['total'])
-        # решение QA по кейсу не меняет AI-вердикт и наоборот
-        by = {e['id']: e for e in items}
-        k2 = next(c for c in by['US2-AC-01']['cases'] if c['key'] == 'K-002')
-        self.assertEqual((k2['ai_status'], k2['review_status']), ('NEEDS_CLARIFICATION', 'pending'))
+        self.assertTrue(by['US2-AC-03']['conflict']); self.assertFalse(by['US2-AC-02']['conflict'])
+        self.assertIn('Вне scope', by['US2-AC-02']['reason'])
 
 
 class TestReviewContract(ServerCase):
@@ -759,7 +728,6 @@ class TestLargeAndEmpty(ServerCase):
     def test_many_cases(self):
         t = time.time(); d = self.get('/api/data'); dt = time.time() - t
         self.assertEqual(len(d['draft']['cases']), 150); self.assertLess(dt, 3)
-        self.assertEqual(len(next(e for e in d['coverage']['items'] if e['id'] == 'US2-AC-01')['cases']), 150)
 
 
 class TestEmpty(ServerCase):
@@ -768,7 +736,7 @@ class TestEmpty(ServerCase):
     def test_empty_data(self):
         (self.tmp / 'work/ac.json').unlink()
         d = self.get('/api/data')
-        self.assertEqual(d['draft']['cases'], []); self.assertEqual(d['coverage']['total'], 0); self.assertEqual(d['coverage']['items'], [])
+        self.assertEqual(d['draft']['cases'], []); self.assertEqual(d['requirements']['items'], [])
 
 
 class TestFeatureWorkspaces(ServerCase):
@@ -812,21 +780,6 @@ class TestFeatureWorkspaces(ServerCase):
         for bad in ('legacy', '../x', 'NOPE-1'):
             s, j = self.post('/api/job_delete', {'id': bad}, ok=False)
             self.assertEqual(s, 400, (bad, j))
-
-
-class TestRealDataRegression(unittest.TestCase):
-    """Регрессия расследования 0/38: на реальных данных проекта (если есть) покрытие считается по полным ID."""
-    def test_real_project_coverage(self):
-        if not (PROJECT / 'work/ac.json').exists() or not (PROJECT / 'output/draft/cases.json').exists():
-            self.skipTest('нет реальных данных')
-        sys.path.insert(0, str(PROJECT / 'review'))
-        import server
-        draft = server.load(server.DRAFT, {}); ac = server.load(PROJECT / 'work/ac.json', {})
-        cv = server.coverage(draft, {}, {})
-        refs = {a for c in draft.get('cases', []) for a in server.ac_refs(c.get('source_ref'))}
-        known = {i['id'] for i in ac.get('items', [])}
-        self.assertEqual(cv['summary']['covered'], len(refs & known))
-        if refs & known: self.assertGreater(cv['summary']['covered'], 0)
 
 
 if __name__ == '__main__':

@@ -16,7 +16,6 @@
   const S = {
     data: null, selected: 0, tab: 'cases', mode: 'view', home: true,
     filters: { q: '', status: 'all', priority: 'all' },
-    cov: { q: '', status: 'all', story: 'all', view: 'table', group: true, panel: null },
     ws: {},          // рабочие копии по case_key: {case, comment, restored}
     drafts: {},      // черновики, подтверждённые сервером (review_session.json)
     autosaved: {},   // case_key → payload последнего успешного автосохранения
@@ -154,23 +153,22 @@
 
   // ---------------- UI prefs (только удобство) ----------------
   function persistUi() {
-    store.set(UI_KEY, { selectedKey: cases()[S.selected] ? keyOf(S.selected) : null, tab: S.tab, filters: S.filters, cov: S.cov, panels: S.panels, density: S.density, overviewHidden: S.overviewHidden,
+    store.set(UI_KEY, { selectedKey: cases()[S.selected] ? keyOf(S.selected) : null, tab: S.tab, filters: S.filters, panels: S.panels, density: S.density, overviewHidden: S.overviewHidden,
       leftW: S.leftW, showData: S.showData, sections: S.sections, oq: S.oq, home: S.home });
   }
   function restoreUi() {
     // v2: новые настройки панелей. Из v1 переносятся только фильтры, вкладка и плотность — Review Insights при первом открытии свёрнута.
     let u = store.get(UI_KEY, null);
-    if (!u) { const v1 = store.get(UI_KEY_V1, {}); u = { selectedKey: v1.selectedKey, tab: v1.tab, filters: v1.filters, cov: v1.cov, density: v1.density, overviewHidden: v1.overviewHidden }; }
+    if (!u) { const v1 = store.get(UI_KEY_V1, {}); u = { selectedKey: v1.selectedKey, tab: v1.tab, filters: v1.filters, density: v1.density, overviewHidden: v1.overviewHidden }; }
     if (typeof u.leftW === 'number') S.leftW = Math.min(LEFT_W.max, Math.max(LEFT_W.min, u.leftW));
     S.showData = u.showData === true;
     if (u.sections) Object.assign(S.sections, u.sections);
     if (u.oq) Object.assign(S.oq, u.oq);
     if (u.filters) Object.assign(S.filters, u.filters);
-    if (u.cov) Object.assign(S.cov, u.cov);
     if (u.panels) Object.assign(S.panels, u.panels);
     if (u.density === 'compact' || u.density === 'comfortable') S.density = u.density;
     S.overviewHidden = !!u.overviewHidden;
-    if (u.tab === 'coverage' || u.tab === 'questions') S.tab = u.tab;
+    if (u.tab === 'questions') S.tab = u.tab;
     // Обновление страницы внутри фичи оставляет в ней (активная фича хранится на сервере в jobs/active.json).
     if (u.home === false) S.home = false;
     return u;
@@ -337,18 +335,17 @@
   }
   function setTab(t) {
     S.tab = t; persistUi(); renderTabs();
-    if (t === 'coverage') renderCoverage(); else if (t === 'questions') renderQuestions(); else { renderMain(); renderSide(); }
+    if (t === 'questions') renderQuestions(); else { renderMain(); renderSide(); }
   }
 
   // ---------------- Render: header + overview ----------------
-  const TABS = ['cases', 'questions', 'coverage']; // порядок = порядок вкладок в шапке (стрелки ← →)
+  const TABS = ['cases', 'questions']; // порядок = порядок вкладок в шапке (стрелки ← →)
   function renderTabs() {
     TABS.forEach(t => { $('view-' + t).hidden = S.tab !== t; $('tab-' + t).setAttribute('aria-selected', S.tab === t); $('tab-' + t).tabIndex = S.tab === t ? 0 : -1; });
-    document.body.classList.toggle('tab-coverage', S.tab === 'coverage');
     document.body.classList.toggle('tab-questions', S.tab === 'questions');
   }
   function renderOverview() {
-    const cs = cases(), c = L.counts(cs, reviews()), meta = L.deriveMeta(S.data && S.data.draft, S.data && S.data.coverage);
+    const cs = cases(), c = L.counts(cs, reviews()), meta = L.deriveMeta(S.data && S.data.draft, S.data && S.data.requirements);
     const pg = L.progress(cs, reviews()), ex = L.exportView(c, S.data.export);
     // Global Header: только Phase — название проекта показывается в центре объединённой панели (без дублирования)
     $('top-project').innerHTML = meta.subtitle ? '<span class="tp-phase">' + esc(meta.subtitle) + '</span>' : '';
@@ -363,11 +360,9 @@
         '<div class="sm-ids">' + (ids.length ? ids.map(esc).join(' · ') : '<span class="muted">No BA / US IDs in data</span>') + '</div></div>' +
       '<div class="sm-export" id="export-box">' + exportHtml(c, ex) + '</div>';
     $('tab-cases-count').textContent = c.total;
-    const cv = (S.data && S.data.coverage) || {};
-    $('tab-coverage-count').textContent = cv.summary ? cv.summary.covered + '/' + cv.summary.total : (cv.total || '');
     $('tab-questions-count').textContent = questions().length;
   }
-  const questions = () => L.discrepancies(cases(), covItems(), S.data && S.data.discrepancies);
+  const questions = () => L.discrepancies(cases(), reqItems(), S.data && S.data.discrepancies);
   function exportHtml(c, ex) {
     const e = S.data.export || {}, n = c.approved, tr = L.translationView(S.data.translation), t = S.data.translation || {};
     const qi = L.qaseImportView(S.data.qase_import), q = S.data.qase_import || {};
@@ -686,11 +681,10 @@
     if (!c0 || S.loadError) { side.innerHTML = '<div class="empty">No test case selected.</div>'; $('insights-nav').innerHTML = ''; $('insights-ai').innerHTML = ''; $('rail-badges').innerHTML = ''; return; }
     const w = work(i), c = w.case, ai = (S.data.ai_reviews || {})[c0.case_key], st = statusOf(i);
     const oq = c.open_questions || [];
-    const cov = covItems();
-    const linked = cov.filter(e => (e.cases || []).some(x => x.index === i));
-    const known = new Set(cov.map(e => e.id));
-    const refs = String(c0.source_ref || '').match(/(?:[A-Z]+\d+-)?AC-\d+/g) || [];
-    const missing = [...new Set(refs)].filter(r => cov.length && !known.has(r));
+    const reqs = reqItems();
+    const refs = [...new Set(String(c0.source_ref || '').match(/(?:[A-Z]+\d+-)?AC-\d+/g) || [])];
+    const linked = reqs.filter(e => refs.includes(e.id));
+    const missing = refs.filter(r => reqs.length && !reqs.some(e => e.id === r));
     const aiName = ai ? (L.AI_STATUSES[ai.status] || ai.status) : '';
     $('insights-ai').innerHTML = ai ? '<span class="pill ' + esc(ai.status) + '" title="AI recommendation">AI · ' + esc(aiName) + '</span>' : '<span class="pill" title="No AI Reviewer result">AI · —</span>';
     $('rail-badges').innerHTML = '<span class="rail-ai ' + (ai ? esc(ai.status) : 'none') + '" title="' + esc(ai ? 'AI Review: ' + aiName : 'AI Review: not imported') + '">AI</span>' +
@@ -708,8 +702,8 @@
         '<div class="kv">' + (savedComment(i) ? esc(savedComment(i)) : '<span class="prose none">No QA comment</span>') + '</div>' +
         '<button class="link" data-act="goto-sec" data-sec="review">Edit comment in Review →</button></section>' +
       '<section class="card ins" id="ins-req" aria-label="Evidence: linked requirements"><h3><span class="grow">Evidence · Linked requirements</span><span class="pill">' + linked.length + '</span></h3>' +
-        (linked.length ? linked.map(e => '<button class="req" data-act="goto-req" data-id="' + esc(e.id) + '" title="' + esc(e.quote) + '"><code>' + esc(e.id) + '</code> <span class="pill ' + esc(e.status) + '">' + covLabel(e.status) + '</span><span class="req-q">' + esc(e.quote) + '</span></button>').join('')
-          : '<div class="kv prose none">' + (cov.length ? 'No linked requirements found in work/ac.json.' : 'No coverage data (work/ac.json).') + '</div>') +
+        (linked.length ? linked.map(e => '<div class="req"><code>' + esc(e.id) + '</code><span class="req-q">' + esc(e.quote) + '</span></div>').join('')
+          : '<div class="kv prose none">' + (reqs.length ? 'No linked requirements found in work/ac.json.' : 'No requirements data (work/ac.json).') + '</div>') +
         (missing.length ? '<div class="hint">source_ref IDs missing from ac.json: ' + missing.map(esc).join(', ') + '</div>' : '') + '</section>';
     renderValidation();
   }
@@ -735,161 +729,7 @@
       (isDirty ? '<div class="hint">Checks the current unsaved version; the server validates again on save.</div>' : '');
     renderInsightsNav();
   }
-  const covLabel = s => ({ covered: 'Covered', not_covered: 'Not covered', conflict: 'Conflict' }[s] || s);
-  const qaLabel = s => L.STATUS_LABEL[s || 'pending'] || 'Pending';
-  const aiLabel = s => (s ? (L.AI_STATUSES[s] || 'Unknown') : 'Not reviewed');
-  const aiCls = s => (s === 'PASS' ? 'ai-pass' : s ? 'ai-req' : 'ai-none');
-  const baseName = p => String(p || '').split('/').pop();
-  const covItems = () => (S.data && S.data.coverage && S.data.coverage.items) || [];
-  const covItem = id => covItems().find(e => e.id === id);
-
-  // ---------------- Render: coverage (V3) ----------------
-  // Traceability Matrix — основная рабочая область. Технические данные — в панели Source details.
-  // Требования read-only: вкладка ничего не записывает. AI Review и QA Decision показываются раздельно и по каждому кейсу.
-  function renderCoverage() {
-    const root = $('view-coverage'), cv = (S.data && S.data.coverage) || {};
-    if (S.loadError) { root.innerHTML = '<div class="notice err">Data not loaded: ' + esc(S.loadError) + '</div>'; return; }
-    if (!cv.total) { root.innerHTML = '<div class="empty">No requirements to show yet. Coverage appears after test case generation.</div>'; return; }
-    if (!cv.items) { root.innerHTML = '<div class="notice err">The server returned coverage in the old format. Restart the server (Workspace ▾ → Restart server) to apply the updated server.py.</div>'; return; }
-    if (S.cov.view !== 'grid') S.cov.view = 'table';
-    const items = cv.items, sm = L.coverageSummary(items), T = sm.total, b = sm.buckets;
-    const counts = L.coverageFilterCounts(items);
-    const conflicts = items.filter(e => e.status === 'conflict');
-    const stories = L.groupByStory(items).map(g => g.story);
-    const issues = (cv.unknown_refs || []).length + (sm.duplicateIds ? 1 : 0);
-    const seg = (k, n, label) => n ? '<i class="seg-' + k + '" style="width:' + ((n / T) * 100).toFixed(3) + '%" title="' + label + ': ' + n + ' of ' + T + '"></i>' : '';
-    const leg = (k, n, label) => '<span><i class="sw-' + k + '"></i>' + label + ' <b>' + n + '</b></span>';
-    const tip = 'Requirement coverage shows links between acceptance criteria and test cases. It is not a test execution result. ' +
-      'Generated — the requirement is linked to at least one test case. Approved — at least one linked test case has the QA decision “Approved” (an AI Pass does not count). ' +
-      'The bar segments do not overlap; filters can overlap.';
-    root.innerHTML =
-      '<section class="cv-summary" aria-label="Coverage overview">' +
-        '<div class="cv-title"><h2>Requirements Coverage</h2>' +
-          '<span class="info-tip" tabindex="0" role="button" aria-label="About requirement coverage" aria-describedby="cv-tip">i<span class="tip" role="tooltip" id="cv-tip">' + esc(tip) + '</span></span>' +
-          '<span class="pill outline" title="Requirements cannot be edited here">Read-only</span></div>' +
-        '<div class="cv-metrics">' +
-          '<div class="metric"><small>Total requirements</small><b>' + T + '</b></div>' +
-          '<div class="metric m-gen"><small>Generated coverage</small><b>' + sm.generatedPct + '%</b><span>' + sm.covered + ' of ' + T + '</span></div>' +
-          '<div class="metric m-appr"><small>Approved coverage</small><b>' + sm.approvedPct + '%</b><span>' + sm.approved + ' of ' + T + '</span></div>' +
-        '</div>' +
-        '<div class="cv-chart"><div class="cv-bar" role="img" aria-label="' + esc('Generated, not approved ' + b.generated + '; Approved ' + b.approved + '; Conflict ' + b.conflict + '; Not covered ' + b.not_covered + ' of ' + T) + '">' +
-          seg('generated', b.generated, 'Generated, not approved') + seg('approved', b.approved, 'Approved') + seg('conflict', b.conflict, 'Conflict') + seg('not_covered', b.not_covered, 'Not covered') + '</div>' +
-          '<div class="cv-legend">' + leg('generated', b.generated, 'Generated, not approved') + leg('approved', b.approved, 'Approved') + leg('conflict', b.conflict, 'Conflict') + leg('not_covered', b.not_covered, 'Not covered') + '</div></div>' +
-        '<button class="btn sm ghost cv-diag-btn" data-act="cov-diag" aria-controls="cov-drawer">Source details' + (issues ? ' <span class="badge warn" title="Data issues">' + issues + '</span>' : '') + '</button>' +
-      '</section>' +
-      (conflicts.length ? '<div class="cv-conflict" role="status"><span class="ico" aria-hidden="true">!</span><b>' + conflicts.length + ' unresolved requirement conflict' + (conflicts.length > 1 ? 's' : '') + '</b>' +
-        '<span class="ids">' + conflicts.map(e => '<button class="link mono" data-act="cov-open" data-id="' + esc(e.id) + '">' + esc(e.id) + '</button>').join('') + '</span>' +
-        '<button class="btn sm" data-act="cov-open" data-id="' + esc(conflicts[0].id) + '">View details</button></div>' : '') +
-      '<div class="cv-toolbar">' +
-        '<div class="chips" role="group" aria-label="Coverage filter">' + L.COVERAGE_FILTERS.map(k =>
-          '<button class="chip f-' + k + '" data-act="cov-filter" data-v="' + k + '" aria-pressed="' + (S.cov.status === k) + '">' + L.COVERAGE_FILTER_LABEL[k] + ' <b>' + counts[k] + '</b></button>').join('') + '</div>' +
-        '<div class="cv-tools2">' +
-          '<label class="sr-only" for="cov-q">Search by AC ID or requirement text</label><input class="input" id="cov-q" type="search" placeholder="Search AC ID or requirement text" value="' + esc(S.cov.q) + '" autocomplete="off">' +
-          '<label class="sr-only" for="cov-story">BA / User Story</label><select class="select" id="cov-story"><option value="all">All BA / User Stories</option>' + stories.map(s => '<option' + (S.cov.story === s ? ' selected' : '') + '>' + esc(s) + '</option>').join('') + '</select>' +
-          '<label class="check"><input type="checkbox" id="cov-group"' + (S.cov.group !== false ? ' checked' : '') + '> Group by BA / US</label>' +
-          '<div class="seg" role="group" aria-label="View"><button data-act="cov-view" data-v="table" aria-pressed="' + (S.cov.view === 'table') + '" title="Traceability Matrix: one row per requirement">Table</button><button data-act="cov-view" data-v="grid" aria-pressed="' + (S.cov.view === 'grid') + '" title="Requirement × test case grid">AC × TC</button></div>' +
-          '<span class="list-meta" id="cov-count" aria-live="polite"></span>' +
-        '</div></div>' +
-      '<div class="cv-body' + (S.cov.panel ? ' with-drawer' : '') + '"><div class="cv-scroll" id="cov-scroll" tabindex="-1" aria-label="Traceability Matrix"></div>' +
-        '<aside class="cv-drawer" id="cov-drawer" aria-label="Requirement details"' + (S.cov.panel ? '' : ' hidden') + '></aside></div>';
-    renderCovTable(); renderCovDrawer();
-  }
-  function renderCovTable() {
-    const sc = $('cov-scroll'); if (!sc) return;
-    const items = covItems(), list = L.filterCoverage(items, S.cov), cs = cases();
-    $('cov-count').textContent = list.length + ' of ' + items.length; $('cov-count').title = 'Requirements shown: ' + list.length + ' of ' + items.length;
-    if (!list.length) { sc.innerHTML = '<div class="empty">No requirements match the search or filter.</div>'; return; }
-    if (S.cov.view === 'grid') { sc.innerHTML = matrixGrid(list, cs); return; }
-    const head = '<thead><tr><th scope="col" class="c-id">AC ID</th><th scope="col" class="c-req">Requirement</th><th scope="col" class="c-cov">Coverage</th><th scope="col" class="c-tc">Linked Test Cases</th><th scope="col" class="c-ai">AI Review</th><th scope="col" class="c-qa">QA Decision</th></tr></thead>';
-    const groups = S.cov.group !== false ? L.groupByStory(list) : [{ story: null, items: list }];
-    sc.innerHTML = '<table class="tm">' + head + groups.map(g =>
-      '<tbody>' + (g.story != null ? '<tr class="tm-group"><th colspan="6" scope="rowgroup"><span>' + esc(g.story) + '</span><small>' + g.items.length + ' AC · Generated ' + g.covered + ' · Approved ' + g.approved + '</small></th></tr>' : '') +
-      g.items.map(tmRow).join('') + '</tbody>').join('') + '</table>';
-  }
-  function tmRow(e) {
-    const cs = e.cases || [], bk = L.coverageBucket(e), sel = S.cov.panel && S.cov.panel.id === e.id;
-    const per = f => cs.length ? '<ul class="per">' + cs.map(f).join('') + '</ul>' : '<span class="dash">—</span>';
-    return '<tr class="tm-row' + (sel ? ' selected' : '') + '" id="req-' + esc(e.id) + '" data-act="cov-open" data-id="' + esc(e.id) + '">' +
-      '<td class="c-id"><button class="link mono" data-act="cov-open" data-id="' + esc(e.id) + '" aria-label="' + esc('Details for ' + e.id) + '">' + esc(e.id) + '</button></td>' +
-      '<td class="c-req"><div class="clamp">' + esc(e.quote) + '</div></td>' +
-      '<td class="c-cov"><span class="cov-pill b-' + bk + '">' + L.BUCKET_LABEL[bk] + '</span></td>' +
-      '<td class="c-tc">' + (cs.length ? per(x => '<li><button class="tc-link" data-act="open-case" data-i="' + x.index + '" title="' + esc('Open test case: ' + x.title) + '"><b>TC ' + (x.index + 1) + '</b> <span class="mono">' + esc(x.key || '') + '</span></button></li>')
-        : '<div class="nocov">No linked test cases</div>' + (e.reason ? '<div class="why clamp2" title="' + esc(e.reason) + '">' + esc(e.reason) + '</div>' : '<div class="why">Reason not specified</div>')) + '</td>' +
-      '<td class="c-ai">' + per(x => '<li><span class="ai-pill ' + aiCls(x.ai_status) + '">' + aiLabel(x.ai_status) + '</span></li>') + '</td>' +
-      '<td class="c-qa">' + per(x => '<li><span class="pill ' + esc(x.review_status || 'pending') + '">' + qaLabel(x.review_status) + '</span></li>') + '</td></tr>';
-  }
-  function renderCovDrawer() {
-    const d = $('cov-drawer'); if (!d) return;
-    const p = S.cov.panel;
-    if (!p) { d.hidden = true; d.innerHTML = ''; return; }
-    d.hidden = false;
-    const close = '<button class="btn sm icon ghost" data-act="cov-close" aria-label="Close panel" title="Close (Esc)">✕</button>';
-    if (p.type === 'diag') { d.innerHTML = '<div class="dr-head"><h3>Source details &amp; diagnostics</h3>' + close + '</div><div class="dr-body">' + diagHtml() + '</div>'; return; }
-    const e = covItem(p.id);
-    if (!e) { d.innerHTML = '<div class="dr-head"><h3>Requirement</h3>' + close + '</div><div class="dr-body"><div class="empty">Requirement ' + esc(p.id) + ' is not in the current data.</div></div>'; return; }
-    const bk = L.coverageBucket(e), cs = e.cases || [], ai = (S.data && S.data.ai_reviews) || {};
-    let html = '<div class="dr-head"><h3 class="mono">' + esc(e.id) + '</h3><span class="cov-pill b-' + bk + '">' + L.BUCKET_LABEL[bk] + '</span>' + close + '</div><div class="dr-body">' +
-      '<div class="kv"><small>Requirement (original text)</small><div class="req-text">' + esc(e.quote) + '</div></div>' +
-      '<div class="kv"><small>Source</small>' + esc([e.story, baseName((S.data.coverage || {}).source), e.lines && ('lines ' + e.lines), e.kind].filter(Boolean).join(' · ') || '—') + '</div>';
-    if (e.status === 'conflict') {
-      const sides = L.conflictSides(e, covItems());
-      html += '<div class="kv conflict-box"><small>Unresolved conflict</small><p>' + esc(e.reason) + '</p>' +
-        '<div class="sides"><div class="side"><b class="mono">' + esc(e.id) + '</b> · this requirement<div>' + esc(e.quote) + '</div></div>' +
-        sides.others.map(o => '<div class="side"><b class="mono">' + esc(o.id) + '</b> · conflicting requirement <button class="link" data-act="cov-open" data-id="' + esc(o.id) + '">Open</button><div>' + esc(o.quote) + '</div></div>').join('') +
-        sides.missing.map(m => '<div class="side"><b>' + esc(m) + '</b><div class="muted">Referenced requirement is not in the requirement list.</div></div>').join('') +
-        (!sides.others.length && !sides.missing.length ? '<div class="side muted">The other side is not identified in the data. See the description above.</div>' : '') +
-        '</div><p class="muted">Requirements are not changed automatically. A BA / PO / QA decision is needed.</p></div>';
-    } else if (bk === 'not_covered') {
-      html += '<div class="kv"><small>Why not covered</small>' + (e.reason ? esc(e.reason) : '<span class="muted">Reason not specified</span>') + '</div>';
-    } else if (e.reason) html += '<div class="kv"><small>Note</small>' + esc(e.reason) + '</div>';
-    html += '<div class="kv"><small>Linked test cases (' + cs.length + ')</small>' + (cs.length ? cs.map(x => {
-      const r = ai[x.key] || {};
-      return '<div class="tc-card"><div class="tc-top"><button class="tc-link" data-act="open-case" data-i="' + x.index + '"><b>TC ' + (x.index + 1) + '</b> <span class="mono">' + esc(x.key || '') + '</span> ↗</button></div>' +
-        '<div class="tc-title">' + esc(x.title) + '</div>' +
-        '<div class="tc-dec"><span><small>AI Review</small><span class="ai-pill ' + aiCls(x.ai_status) + '">' + aiLabel(x.ai_status) + '</span></span>' +
-        '<span><small>QA Decision</small><span class="pill ' + esc(x.review_status || 'pending') + '">' + qaLabel(x.review_status) + '</span></span></div>' +
-        (r.comment ? '<div class="tc-ai-c"><small>AI comment</small>' + esc(r.comment) + '</div>' : '') + '</div>';
-    }).join('') : '<div class="muted">None</div>') + '</div>' +
-      '<p class="muted small">Read-only. Requirements are edited in the source documents, not in the Dashboard.</p></div>';
-    d.innerHTML = html;
-  }
-  function diagHtml() {
-    const cv = S.data.coverage || {}, items = cv.items || [], sm = L.coverageSummary(items);
-    const att = items.filter(e => (e.attention || []).length);
-    const unlinked = items.filter(e => e.status !== 'covered');
-    return '<div class="kv"><small>Requirement source</small><code>' + esc(cv.source || '—') + '</code></div>' +
-      '<div class="kv"><small>Requirement list</small><code>work/ac.json</code> · ' + items.length + ' AC (items), ' + unlinked.length + ' without a linked case</div>' +
-      '<div class="kv"><small>How links are built</small>AC → test case links are read from each case’s <code>source_ref</code>. AC IDs are matched in full. A requirement with several cases is counted once.</div>' +
-      '<div class="kv"><small>Calculation</small>Generated = AC with ≥1 linked case (' + sm.covered + '). Approved = AC with ≥1 linked case in QA status Approved (' + sm.approved + '). Conflict = AC without cases whose reason in ac.json marks a conflict (' + sm.conflict + '). Not covered = other AC without cases (' + sm.not_covered + '). AI review required = AI verdict NEEDS_FIX / NEEDS_CLARIFICATION on a linked case (' + sm.attention + '); it is not subtracted from coverage.</div>' +
-      '<div class="kv"><small>Unknown AC references</small>' + ((cv.unknown_refs || []).length ? '<span class="warn-t">Test cases reference AC that are not in ac.json: ' + cv.unknown_refs.map(esc).join(', ') + '</span>' : 'None') + '</div>' +
-      (sm.duplicateIds ? '<div class="kv"><small>Duplicate AC IDs</small><span class="warn-t">' + sm.duplicateIds + ' duplicate ID(s) in ac.json</span></div>' : '') +
-      '<div class="kv"><small>AI review raw verdicts</small>' + (att.length ? att.map(e => '<div><code>' + esc(e.id) + '</code>: ' + e.attention.map(esc).join('; ') + '</div>').join('') : 'None') + '</div>' +
-      '<div class="kv"><small>Not covered — reasons from ac.json</small>' + (unlinked.length ? unlinked.map(e => '<div><code>' + esc(e.id) + '</code>: ' + esc(e.reason || '—') + '</div>').join('') : 'None') + '</div>' +
-      '<p class="muted small">Requirement coverage is not a test execution result.</p>';
-  }
-  function openCovPanel(panel) {
-    S.cov.panel = panel; persistUi();
-    const body = document.querySelector('#view-coverage .cv-body');
-    if (body) body.classList.toggle('with-drawer', !!panel);
-    renderCovDrawer();
-    document.querySelectorAll('#cov-scroll tr.tm-row.selected').forEach(r => r.classList.remove('selected'));
-    if (panel && panel.id) {
-      const row = document.getElementById('req-' + panel.id);
-      if (row) { row.classList.add('selected'); row.scrollIntoView({ block: 'nearest' }); }
-    }
-    const h = document.querySelector('#cov-drawer .dr-head button'); if (h && panel) h.focus({ preventScroll: true });
-  }
-  const chip = x => '<button class="case-chip" data-act="open-case" data-i="' + x.index + '" title="' + esc(x.title) + '"><span class="dot" style="background:' + ({ approved: 'var(--success)', needs_fix: 'var(--error)' }[x.review_status] || 'var(--border-strong)') + '"></span>TC ' + (x.index + 1) + '</button>';
-  // AC × TC grid: отдельный ракурс «кейс → какие AC он покрывает». Сохранён из V2 (List заменён таблицей Traceability Matrix).
-  function matrixGrid(list, cs) {
-    const used = cs.map((c, i) => i);
-    return '<div class="grid-matrix"><table><thead><tr><th class="rowh" scope="col">AC</th>' +
-      used.map(i => '<th scope="col"><button data-act="open-case" data-i="' + i + '" title="' + esc(cs[i].title) + '">TC ' + (i + 1) + '</button></th>').join('') + '<th scope="col">Coverage</th></tr></thead><tbody>' +
-      list.map(e => { const by = {}; (e.cases || []).forEach(x => { by[x.index] = x; }); const bk = L.coverageBucket(e);
-        return '<tr><th class="rowh" scope="row" title="' + esc(e.quote) + '"><button class="link mono" data-act="cov-open" data-id="' + esc(e.id) + '">' + esc(e.id) + '</button></th>' + used.map(i => by[i] ? '<td class="hit ' + esc(by[i].review_status || 'pending') + '" title="' + esc(e.id + ' → TC ' + (i + 1) + ' (QA: ' + qaLabel(by[i].review_status) + ')') + '">●</td>' : '<td aria-label="no link"></td>').join('') +
-          '<td><span class="cov-pill b-' + bk + '">' + L.BUCKET_LABEL[bk] + '</span></td></tr>'; }).join('') +
-      '</tbody></table><p class="cov-note">● — link from the test case. Colour = QA decision: green — Approved, red — Needs Fix, grey — Pending.</p></div>';
-  }
+  const reqItems = () => (S.data && S.data.requirements && S.data.requirements.items) || [];
 
   // ---------------- Render: Discrepancy Registry ----------------
   function renderQuestions() {
@@ -918,13 +758,13 @@
         (g.context ? '<section><small>Context</small><p>' + esc(g.context) + '</p></section>' : '') + '<section><small>Evidence</small>' + ((g.sources || []).map(source).join('') || '<span class="dash">No structured evidence</span>') + '</section>' +
         ((g.impact || []).length ? '<section><small>Impact</small><p>' + g.impact.map(esc).join(' · ') + '</p></section>' : '') + ((g.possible_options || []).length ? '<section><small>Possible Options</small><ul>' + g.possible_options.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></section>' : '') +
         '<section class="req-edit"><small>QA decision</small><div class="row"><label>Severity<select class="select req-severity">' + opts(['blocking','major','minor'], g.severity) + '</select></label><label>Status<select class="select req-status">' + opts(L.REQ_STATUS || [], g.status) + '</select></label></div><label>Decision / rationale<textarea class="input req-decision" rows="3">' + esc(g.decision || '') + '</textarea></label><button class="btn sm primary" data-act="req-save" data-id="' + esc(g.id) + '"' + (!g.explicit ? ' disabled title="Legacy question must be migrated to work/discrepancies.json before editing"' : '') + '>Save decision</button></section>' +
-        (g.reqs.length ? '<section><small>Affected Requirements</small>' + g.reqs.map(r => r.id ? '<button class="link mono" data-act="goto-req" data-id="' + esc(r.id) + '">' + esc(r.id) + '</button>' : esc(r.raw)).join(' · ') + '</section>' : '') +
+        (g.reqs.length ? '<section><small>Affected Requirements</small>' + g.reqs.map(r => r.id ? '<code>' + esc(r.id) + '</code>' : esc(r.raw)).join(' · ') + '</section>' : '') +
         (g.cases.length ? '<section><small>Affected Test Cases</small>' + g.cases.map(x => '<button class="tc-link" data-act="open-case" data-i="' + x.index + '">TC ' + (x.index + 1) + '</button>').join('') + '</section>' : '') + '</div></details></td>' +
-        '<td>' + esc(g.typeLabel || (L.ISSUE_TYPE_LABEL || {})[g.type] || g.type) + '</td><td><span class="cov-pill dq-' + esc(g.severity) + '">' + esc(g.severity) + '</span>' + (g.blocks_development ? '<small class="err-t"> blocks development</small>' : '') + '</td><td>' + esc((g.owner_roles || []).join(', ') || '—') + '</td><td>' + esc(g.status.replaceAll('_', ' ')) + '</td><td>' + (g.sources || []).map(s => '<span class="ev-chip">' + esc((L.SOURCE_LABEL || {})[s.kind] || s.kind) + '</span>').join('') + '</td></tr>').join('') +
-      '</tbody></table><p class="cov-note">Structured issues are stored in work/discrepancies.json. Legacy open_questions remain visible, but test-execution questions should stay in Test Cases and do not affect readiness.</p>';
+        '<td>' + esc(g.typeLabel || (L.ISSUE_TYPE_LABEL || {})[g.type] || g.type) + '</td><td><span class="sev-pill dq-' + esc(g.severity) + '">' + esc(g.severity) + '</span>' + (g.blocks_development ? '<small class="err-t"> blocks development</small>' : '') + '</td><td>' + esc((g.owner_roles || []).join(', ') || '—') + '</td><td>' + esc(g.status.replaceAll('_', ' ')) + '</td><td>' + (g.sources || []).map(s => '<span class="ev-chip">' + esc((L.SOURCE_LABEL || {})[s.kind] || s.kind) + '</span>').join('') + '</td></tr>').join('') +
+      '</tbody></table><p class="tbl-note">Structured issues are stored in work/discrepancies.json. Legacy open_questions remain visible, but test-execution questions should stay in Test Cases and do not affect readiness.</p>';
   }
   function refinementText() {
-    const meta = L.deriveMeta((S.data || {}).draft, (S.data || {}).coverage);
+    const meta = L.deriveMeta((S.data || {}).draft, (S.data || {}).requirements);
     meta.date = new Date().toISOString().slice(0, 10);
     return L.refinementMarkdown(meta, L.filterDiscrepancies(questions(), { kind: 'open' }));
   }
@@ -986,7 +826,6 @@
     applyPanels(); renderTabs();
     if (S.data) { renderOverview(); renderList(); }
     $('f-q').value = S.filters.q; $('f-status').value = S.filters.status; $('f-priority').value = S.filters.priority;
-    if (S.tab === 'coverage') renderCoverage();
     if (S.tab === 'questions') renderQuestions();
     renderMain(); renderSide();
     maybeAutoExport(); pollTranslation();
@@ -1062,12 +901,6 @@
       case 'toggle-left': S.panels.left = !S.panels.left; persistUi(); applyPanels(); requestAnimationFrame(fitAll); break;
       case 'toggle-right': S.panels.right = !S.panels.right; persistUi(); applyPanels(); requestAnimationFrame(fitAll); break;
       case 'clear-filters': S.filters = { q: '', status: 'all', priority: 'all' }; persistUi(); render(); break;
-      case 'goto-req': S.cov.q = ''; S.cov.status = 'all'; S.cov.story = 'all'; S.cov.view = 'table'; S.cov.panel = { type: 'req', id: t.dataset.id }; setTab('coverage'); openCovPanel(S.cov.panel); break;
-      case 'cov-open': openCovPanel({ type: 'req', id: t.dataset.id }); break;
-      case 'cov-diag': openCovPanel(S.cov.panel && S.cov.panel.type === 'diag' ? null : { type: 'diag' }); break;
-      case 'cov-close': { const id = S.cov.panel && S.cov.panel.id; openCovPanel(null); const r = id && document.querySelector('#req-' + CSS.escape(id) + ' button'); if (r) r.focus({ preventScroll: true }); break; }
-      case 'cov-filter': S.cov.status = t.dataset.v; persistUi(); document.querySelectorAll('#view-coverage .chip').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.v === S.cov.status))); renderCovTable(); break;
-      case 'cov-view': S.cov.view = t.dataset.v; persistUi(); document.querySelectorAll('#view-coverage [data-act=cov-view]').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.v === S.cov.view))); renderCovTable(); break;
       case 'restart': restartServer(); break;
       case 'pause': case 'stop': saveAndStop(); break;
       case 'start': startServer(); break;
@@ -1082,7 +915,6 @@
   document.addEventListener('input', e => {
     const t = e.target;
     if (t.id === 'f-q') { S.filters.q = t.value; persistUi(); renderList(); renderActions(); return; }
-    if (t.id === 'cov-q') { S.cov.q = t.value; persistUi(); renderCovTable(); return; }
     if (t.id === 'oq-q') { S.oq.q = t.value; persistUi(); renderQuestionTable(); return; }
     if (!S.data || !cases()[S.selected]) return;
     const w = work();
@@ -1093,8 +925,6 @@
   document.addEventListener('change', e => {
     const t = e.target;
     if (t.id === 'f-status' || t.id === 'f-priority') { S.filters[t.id === 'f-status' ? 'status' : 'priority'] = t.value; persistUi(); renderList(); renderActions(); }
-    else if (t.id === 'cov-story') { S.cov.story = t.value; persistUi(); renderCovTable(); }
-    else if (t.id === 'cov-group') { S.cov.group = t.checked; persistUi(); renderCovTable(); }
     else if (t.dataset && t.dataset.qf) {
       const f = t.dataset.qf, v = t.value;
       editCase(c => {
@@ -1117,7 +947,6 @@
       if (e.key === 'Backspace' && !e.target.value) { const free = L.freeTags(work().case, F()); if (free.length) { e.preventDefault(); editCase(c => L.removeTag(c, free[free.length - 1]), 'tag-input'); } return; }
     }
     if (e.key === 'Escape' && !$('ws-menu').hidden) { toggleMenu(false); $('btn-menu').focus(); return; }
-    if (e.key === 'Escape' && S.tab === 'coverage' && S.cov.panel && !(e.target.id === 'cov-q' && e.target.value)) { e.preventDefault(); const id = S.cov.panel.id; openCovPanel(null); const r = id && document.querySelector('#req-' + CSS.escape(id) + ' button'); if (r) r.focus({ preventScroll: true }); return; }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (S.tab === 'cases') saveChanges(); return; }
     if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && S.tab === 'cases') { e.preventDefault(); step(e.key === 'ArrowDown' ? 1 : -1); return; }
     if (e.target.closest && e.target.closest('#ws-menu') && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
@@ -1289,7 +1118,7 @@
   // Импорт выполняет сервер (токен QASE_API_TOKEN только там); окно лишь показывает состояние из /api/data.
   const QI_ROOT = 'Feature Testing — In Progress';
   function defaultFeatureTitle() {
-    const meta = L.deriveMeta(S.data && S.data.draft, S.data && S.data.coverage);
+    const meta = L.deriveMeta(S.data && S.data.draft, S.data && S.data.requirements);
     const job = ((S.data && S.data.jobs) || []).find(j => j.id === (S.data && S.data.active_job));
     if (job && !job.legacy && /^\d+ \| /.test(job.title || '')) return job.title;
     const id = String(meta.ba[0] || meta.stories[0] || (job && !job.legacy ? job.id : '') || '').replace(/\D/g, '');
@@ -1577,7 +1406,7 @@
     const mi = $('mi-overview'); if (mi) { mi.setAttribute('aria-checked', String(!on)); mi.classList.toggle('on', !on); }
   }
   document.addEventListener('scroll', e => {
-    const el = e.target; if (!el || !el.id || !['case-view', 'case-list', 'side', 'view-coverage', 'cov-scroll'].includes(el.id)) return;
+    const el = e.target; if (!el || !el.id || !['case-view', 'case-list', 'side'].includes(el.id)) return;
     if (el.id === 'case-view') updateActiveSection();
     return; // V4: project summary не сворачивается автоматически (компактный, всегда виден); скрыть — меню Workspace
     const prev = lastTop.get(el) ?? 0, top = el.scrollTop; lastTop.set(el, top);
@@ -1596,7 +1425,7 @@
     catch (e) { S.loadError = e.message; render(); return; }
     const s = S.data.session && S.data.session.session;
     const k = s && s.status === 'paused' && s.last_case_key ? s.last_case_key : u.selectedKey;
-    if (['#coverage', '#cases', '#questions'].includes(location.hash)) S.tab = location.hash.slice(1); // прямая ссылка на вкладку
+    if (['#cases', '#questions'].includes(location.hash)) S.tab = location.hash.slice(1); // прямая ссылка на вкладку
     const idx = k ? indexOfKey(k) : -1, tab = S.tab;
     openCase(idx >= 0 ? idx : 0);
     S.tab = tab; persistUi(); // openCase() записал tab='cases' — восстанавливаем сохранённую вкладку

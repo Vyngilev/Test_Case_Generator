@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Шаг 2 (без LLM): компактные кейсы → Qase-конверт + вход Dashboard + трассировка.
+"""Шаг 2 (без LLM): компактные кейсы → Qase-конверт + вход Dashboard.
 
   python3 scripts/build_qase.py
 
@@ -7,7 +7,6 @@
   output/review_pending/qase_candidates.json — формат реального экспорта Qase (suites→cases),
       служебные поля из qa_config.json; без выдуманных Qase id;
   output/draft/cases.json — плоский формат для review/server.py (с case_key и source_ref);
-  work/trace.json — case_key → AC, строки источника, open questions (в Qase не попадает).
 """
 from _common import CONFIG, PATHS, load, save, rel, with_required_custom_fields, with_platform, case_suite, order_by_suite
 from pathlib import Path
@@ -107,6 +106,4 @@ if __name__ == '__main__':
     old = load(PATHS['dashboard_draft'], default={'cases': []})
     # Existing review decisions remain on disk, but are invalidated by content fingerprints in server.py.
     save(PATHS['dashboard_draft'], {'project': compact.get('project', ''), 'suite_path': compact['suite_path'], 'cases': flat})
-    save(PATHS['trace'], {c['key']: {'title': c['title'], 'ac': c.get('ac', []), 'source_ref': source_ref(c, ac_items),
-                                     'open_questions': c.get('open_questions', [])} for c in cases})
-    print(f'OK: {len(cases)} кейсов → {rel(PATHS["qase_candidates"])}, {rel(PATHS["dashboard_draft"])}, {rel(PATHS["trace"])}')
+    print(f'OK: {len(cases)} кейсов → {rel(PATHS["qase_candidates"])}, {rel(PATHS["dashboard_draft"])}')

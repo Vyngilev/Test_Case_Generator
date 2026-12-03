@@ -43,9 +43,8 @@ source_links.py (ссылки User Story → чтение → gate) → prepare.
 - Back up your existing Mac project before replacing it; this archive does not update your Mac automatically.
 
 ## v2.3: Valetax QA Workspace (редизайн Dashboard)
-- Новый интерфейс: View/Edit, 3 колонки, поиск и фильтры, закреплённые действия (Previous · Save changes · Needs Fix · Approve & Next · Next), явные статусы сохранения, отдельные карточки AI recommendation и QA decision, обновлённая страница Requirements Coverage.
-- Исправлен расчёт покрытия: ID вида `US46000-AC-01` раньше обрезались до `AC-01`, поэтому было 0/N. Теперь показываются Generated и Approved coverage.
-- Код: `review/index.html` + `review/static/{app.css,logic.js,app.js}`. API и форматы данных не изменены, только добавлены поля в ответе coverage.
+- Новый интерфейс: View/Edit, 3 колонки, поиск и фильтры, закреплённые действия (Previous · Save changes · Needs Fix · Approve & Next · Next), явные статусы сохранения, отдельные карточки AI recommendation и QA decision. Вкладки: Test Cases и Requirements Review (Requirements Coverage удалена 2026-12-04).
+- Код: `review/index.html` + `review/static/{app.css,logic.js,app.js}`. `/api/data.requirements` — AC из `work/ac.json` (без расчёта покрытия) для Requirements Review, Evidence кейса и BA/US ID в шапке.
 - Тесты: `python3 -m unittest discover -s review/tests` и `node --test review/tests/`. Подробности, rollback и ограничения: `docs/QA_WORKSPACE.md`.
 - После обновления перезапустите сервер.
 

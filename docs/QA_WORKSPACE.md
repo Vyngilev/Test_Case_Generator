@@ -2,6 +2,8 @@
 
 *Less routine. More quality. AI recommends. QA decides.*
 
+**2026-12-04: Requirements Coverage удалена.** Вкладки — Test Cases и Requirements Review. `/api/data.requirements` = AC из `work/ac.json` (`id, story, lines, kind, quote, reason, conflict`) для Requirements Review, карточки Evidence · Linked requirements и BA/US ID в шапке; покрытие не считается. Полноту по AC проверяет `lint_cases.py` (AC без кейса и без `uncovered` → ERROR), сценарии — AI Reviewer. Разделы ниже про Coverage — история.
+
 Аудит и обоснование решений: [REDESIGN_STAGE0.md](REDESIGN_STAGE0.md). Скриншоты: [qa_workspace_screenshots/](qa_workspace_screenshots/).
 
 ## Запуск
@@ -62,7 +64,6 @@ git checkout -- review/index.html review/server.py && rm -rf review/static revie
 ## Ограничения и риски
 - Если в данных нет BA/US ID, они не показываются: ID выводятся из `ac.json` (`source`, префиксы AC). Поля проекта в `cases.json` пустые.
 - «Рекомендации AI» отдельным полем агент не выдаёт. Показываются только `status`, `comment` и `evidence` из `ai_reviews.json`.
-- Approved coverage считается так: AC связан хотя бы с одним кейсом в статусе Approved. Полноту проверки AC внутри кейса формула не оценивает.
 - `scripts/build_qase.py` по-прежнему перезаписывает `output/draft/cases.json` (существующее поведение). Правки из Dashboard, не перенесённые в compact, при пересборке теряются.
 - Конфликты определяются по маркерам `CONFLICT`/`NEEDS_CLARIFICATION`/«противореч» в `ac.json.uncovered.reason`. Конфликты из `open_questions` кейсов к AC автоматически не привязываются.
 - E2E-тестов браузера в CI нет: playwright не установлен по решению QA. UI проверяется `ui_smoke.js` в браузере и вручную на 1920/1440/1280/1024/768.
@@ -92,42 +93,6 @@ API и JSON-контракты не менялись: V2 затрагивает 
 - `/api/stop`, `/api/start` и поле `standby` в `/api/status` добавлены, существующие контракты не менялись: `/api/shutdown` по-прежнему завершает процесс.
 - «Save & stop server» (меню Workspace) делает то же, что Stop, и дополнительно фиксирует паузу ревью.
 
-## V3: Requirements Coverage (2026-11-28)
-Скриншоты: [qa_workspace_screenshots/coverage_v3/](qa_workspace_screenshots/coverage_v3/) (`00_baseline_1440.jpg` — состояние до изменений). API и JSON-контракты не менялись, `server.py` не трогали. Изменены `review/static/{app.js,app.css,logic.js}` и тесты.
-
-| Было (V2) | Стало (V3) |
-|---|---|
-| 6 карточек + отдельный блок Coverage progress + описания | Одна строка сводки: Total (одно число), Generated % и N of T, Approved % и N of T, одна диаграмма из 4 сегментов, которые не пересекаются: фиолетовый Generated, not approved; зелёный Approved; оранжевый Conflict; серый Not covered. Сумма сегментов всегда равна Total. Requires attention в диаграмме нет |
-| Пути к файлам, «AC in work/ac.json», «reason given in ac.json», «AI NEEDS_*», «links from source_ref» в рабочей области | Перенесены в панель **Source details** (источник, способ построения связей, формулы, сырые AI-вердикты, причины, неизвестные ссылки). Пояснение «coverage ≠ результат выполнения тестов» — во всплывающей подсказке (i) |
-| Requires attention — карточка | Фильтр **AI review required**: хотя бы у одного связанного кейса AI-вердикт NEEDS_*. Решение QA сюда не входит |
-| Большой текстовый блок конфликта | Компактное уведомление: количество, ID, кнопка View details. В панели: полный текст и обе стороны противоречия (вторая сторона ищется по ссылкам «US-46000 AC-11» в описании). Требования не изменяются |
-| List (раскрывающиеся строки) + Matrix (AC × TC) | **Table** (Traceability Matrix, по умолчанию) + **AC × TC** (сетка). List удалён: его содержимое (полный текст, источник, причина, кейсы) есть в таблице и боковой панели. Сетка оставлена: только в ней видно, какие AC покрывает каждый кейс |
-| Таблица ниже первого экрана (590 px из 900), общая прокрутка | Таблица с 303 px при 1440×900 (764 из 1080 px при 1920). Собственная прокрутка, закреплённые заголовок и строки групп |
-
-**Traceability Matrix.** Колонки: AC ID · Requirement · Coverage · Linked Test Cases · AI Review · QA Decision. Для каждого связанного кейса отдельная строка с его AI Review и QA Decision. Единый QA Decision для требования не выводится. Колонка Coverage показывает сегмент диаграммы: Approved по правилу «≥1 связанный кейс в статусе Approved». У непокрытых требований выводится «No linked test cases» и причина из ac.json. Есть поиск по AC ID, тексту требования и причине, фильтры-чипы с количеством, фильтр BA / User Story, переключатель группировки. Клик по строке открывает боковую панель, Esc её закрывает, ссылка «TC n» открывает кейс во вкладке Test Cases. На экранах ≤1366 px панель накладывается поверх таблицы справа.
-
-**Фильтры:** All, Generated, Approved, Not covered, Conflict, AI review required. Категории пересекаются: Approved входит в Generated, AI review required пересекается с любыми. Счётчики считаются по всем требованиям, глобальная статистика при фильтрации не меняется.
-
-**Печать:** при открытой вкладке Coverage печатаются сводка, уведомление о конфликте и вся таблица на A4 landscape (заголовок колонок повторяется на каждой странице, строки не разрываются). Проверено через headless Chrome: 6 страниц, все 38 AC, пустых страниц нет (`coverage_v3/08_print.pdf`). Причина пустого PDF в V2: `body{height:100vh;overflow:hidden}` обрезал содержимое прокручиваемой области.
-
-**Попутно исправлено:** вкладка сбрасывалась на Test Cases при каждой второй перезагрузке, потому что `init()` сохранял `tab:'cases'` до восстановления. Добавлена прямая ссылка `/#coverage` (и `/#cases`).
-
-**Проверка расчёта на реальных данных** (BA-45957, 9 кейсов): Total 38; Generated 28; Approved 0 (на момент проверки ни один кейс не одобрен); Not covered 9; Conflict 1; AI review required 5. Сервер и `L.coverageSummary()` дают одинаковые значения. ID уникальны. У 7 AC несколько кейсов, каждый такой AC учтён один раз. Approved ⊂ Generated. Conflict и Not covered — только для AC без кейсов. AI PASS не считается Approved.
-
-**Тесты:** `unittest` 24/24 (+1: AC с несколькими кейсами учитывается один раз, сегменты не пересекаются, AI и QA независимы); `node --test` 15/15 (+3: сводка и пересечения фильтров, стороны конфликта, 500 AC); `ui_smoke.js` 77/77 на копии данных (37 проверок V3, в том числе рост Approved coverage 0 → 5 после Approve). Нагрузка в браузере: 100 и 500 AC — рендер 26–33 мс, поиск 1–2 мс, фильтр ≤5 мс. Решения QA и файлы `output/` после работы во вкладке Coverage не изменились (сверка shasum). Ширины 1024/1280/1440/1920: горизонтальной прокрутки страницы нет.
-
-**Ограничения:**
-- Конфликт определяется только для AC без кейсов (логика `server.py`). Противоречие у покрытого AC, а также конфликты из `open_questions` кейсов (C2–C11 по BA-45957) в счётчик не попадают.
-- Вторая сторона конфликта находится только тогда, когда в описании есть ссылка вида «US-46000 AC-11». Иначе панель показывает только текст описания.
-- Правило Approved coverage «≥1 одобренный кейс» существовало и раньше. AC считается Approved, даже если другой его кейс в статусе Needs Fix. Это правило нужно подтвердить у QA Lead.
-- При ширине <1025 px страница прокручивается целиком, у таблицы собственная прокрутка с max-height 80vh (так было и в V2).
-- Печать вкладки Test Cases не дорабатывалась.
-
-**Save & stop server вверху и внизу (2026-11-30).** Кнопка в шапке переименована: «■ Stop server» → «■ Save &amp; stop server». Внизу страницы на обеих вкладках добавлена строка состояния. Слева в ней статус сервера и адрес, затем состояние правок: «All changes saved» или «N test case(s) with unsaved edits · saved on stop». Справа — та же кнопка **■ Save &amp; stop server**. Обе кнопки выполняют одно действие (`stopServer()`): сохраняют все правки и комментарии (при ошибке сервер не останавливается), затем вызывают `POST /api/stop`. Обе синхронно меняются на ▶ Start server или ⧉ Copy start command. Решения QA не меняются. Проверено: правка комментария → нижняя кнопка → комментарий записан в `review_state.json`, сервер в standby, статус кейса не изменился → ▶ Start. `ui_smoke.js` 80/80.
-Известное поведение V2.3, не менялось: если кейс одобрили, а потом его содержимое изменилось, API показывает вместо комментария «Содержание изменилось: требуется повторное утверждение», хотя сохранённый комментарий остаётся в файле.
-
-Откат V3: `git checkout cccd612 -- review/static review/tests` в ветке worktree `claude/requirements-coverage-v3-redesign-983425`.
-
 ## Session 1: QA Workspace v2.1 redesign (2026-12-01)
 Ветка `claude/infallible-shamir-919e12`. Baseline — копия рабочего дерева основного checkout (коммит 21dc4bf). Изменения Session 1 не закоммичены.
 Скриншоты 1440×900: [qa_workspace_screenshots/session1/](qa_workspace_screenshots/session1/).
@@ -136,7 +101,7 @@ API и JSON-контракты не менялись: V2 затрагивает 
 - **Header** (48 px, закреплён). Feature / Phase, Online/Offline, **Save & stop server** (только здесь, из footer и меню убрана), меню Workspace.
 - **Save & stop** проходит по шагам: блокировка повторного нажатия → `flushAll` (правки и комментарии) → `/api/pause` (сессия с текущими QA Decisions) → `/api/stop`. Если сохранение не удалось, сервер не останавливается, правки остаются, показывается «Save failed».
 - **Summary.** Total / Approved / Needs Fix / Pending. Review progress = (Approved+Needs Fix)/Total, Approval progress = Approved/Total. Кнопка **Import to Qase (N/T)** активна только когда все T кейсов Approved; нажатие открывает окно импорта (см. «Импорт в Qase»). После импорта кнопка зелёная «✓ In Qase (N)» и показывает уже загруженные кейсы.
-- **Вкладки:** Test Cases · Requirements Coverage · **Open Questions** (новая, только чтение).
+- **Вкладки:** Test Cases · **Open Questions** (позже — Requirements Review).
 - **Список кейсов.** Ширина регулируется (по умолчанию 300, min 240, max 480, двойной клик — сброс), в свёрнутом виде 44 px. Выбранный кейс подсвечен фиолетовым акцентом.
 - **Центр.** Вкладки Overview / Steps / Review прокручивают к секции. View/Edit. Description, Preconditions и Postconditions — сворачиваемые блоки, состояние запоминается. Пустой Postconditions в View скрыт. QA comment вынесен в секцию Review в центре.
 - **Steps.** «Show Test Data» по умолчанию выключен. Колонки без Test Data: 5/47/48, с Test Data: 5/37/18/40. Настройка хранится в localStorage `vqa-ui-v2`. Данные и экспорт от неё не зависят.
@@ -158,7 +123,7 @@ API и JSON-контракты не менялись: V2 затрагивает 
   - ≤640 px — кнопки компактнее.
   Основные кнопки не скрываются, горизонтальной прокрутки нет.
 - Статус сервера: индикатор Online/Stopped/Offline в header, в подсказке — адрес. Адрес и таймер — в меню Workspace. Баннер при остановке сервера сохранён.
-- Project Summary: на вкладке Test Cases счётчики и прогресс показываются только в footer. На вкладках Coverage и Open Questions (там footer нет) они остаются в summary.
+- Project Summary: на вкладке Test Cases счётчики и прогресс показываются только в footer. На вкладке Requirements Review (там footer нет) они остаются в summary.
 - Высота области редактора (`#case-view`), список раскрыт, Review Insights свёрнута:
 
 | Экран | До, px | После, px | Прирост |
@@ -170,9 +135,9 @@ API и JSON-контракты не менялись: V2 затрагивает 
 - Скриншоты: `session1/10_footer_before_1440.jpg`, `11_footer_after_1440.jpg`, `12_footer_compact_stats_1280.jpg`.
 
 ### Header Optimization, Variant 2 (2026-12-01)
-- Project Header и строка вкладок объединены в одну панель `#top-zone.navbar` высотой 52 px. Слева вкладки Test Cases / Requirements Coverage / Open Questions со счётчиками из данных. Затем нейтральный разделитель, название проекта и BA/US ID второй строкой. Справа Import to Qase (N/T), а также JSON ready / Download, если JSON уже собран; после запуска перевода вместо них — статус EN (Translating… / EN ready + Download EN / EN outdated / Translation failed + Details).
+- Project Header и строка вкладок объединены в одну панель `#top-zone.navbar` высотой 52 px. Слева вкладки Test Cases / Requirements Review со счётчиками из данных. Затем нейтральный разделитель, название проекта и BA/US ID второй строкой. Справа Import to Qase (N/T), а также JSON ready / Download, если JSON уже собран; после запуска перевода вместо них — статус EN (Translating… / EN ready + Download EN / EN outdated / Translation failed + Details).
 - В Global Header остались логотип, Valetax QA Workspace, Phase, Online, Save & stop server и меню Workspace. Название проекта из него убрано, чтобы не дублировалось.
-- Счётчики и Review progress показываются только в нижней панели. На вкладках Coverage и Open Questions нижней панели нет, но у каждой есть своя сводка.
+- Счётчики и Review progress показываются только в нижней панели. На вкладке Requirements Review нижней панели нет, у неё своя сводка.
 - Адаптивность:
   - при ≤1180 px вкладки становятся плотнее;
   - если названию проекта остаётся меньше 170 px (например, 1024 px вместе с «JSON ready · Download»), блок экспорта переносится на вторую строку той же панели;

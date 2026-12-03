@@ -82,26 +82,9 @@ test('Project overview: метаданные только из реальных 
   assert.deepEqual(L.deriveMeta(null, null), { title: '', subtitle: '', project: '', ba: [], stories: [], source: '' });
 });
 
-test('Requirements Coverage: поиск, фильтры, группировка BA/US', () => {
-  const items = [
-    { id: 'BA45957-AC-3', story: 'BA-45957', quote: 'Email contains no links', status: 'conflict', approved: false, attention: [], reason: 'CONFLICT C1' },
-    { id: 'US46000-AC-01', story: 'US-46000', quote: 'Mark as compromised button', status: 'covered', approved: true, attention: [] },
-    { id: 'US46000-AC-09', story: 'US-46000', quote: 'Revoke sessions', status: 'covered', approved: false, attention: ['K — AI NEEDS_CLARIFICATION'] },
-    { id: 'US46075-AC-02', story: 'US-46075', quote: 'Password reset — Mobile', status: 'not_covered', approved: false, attention: [] }];
-  assert.deepEqual(L.filterCoverage(items, { q: 'ac-09' }).map(e => e.id), ['US46000-AC-09']);
-  assert.deepEqual(L.filterCoverage(items, { q: 'mobile' }).map(e => e.id), ['US46075-AC-02']);
-  assert.deepEqual(L.filterCoverage(items, { q: 'c1' }).map(e => e.id), ['BA45957-AC-3']); // поиск по причине
-  assert.deepEqual(L.filterCoverage(items, { status: 'covered' }).length, 2);
-  assert.deepEqual(L.filterCoverage(items, { status: 'approved' }).map(e => e.id), ['US46000-AC-01']);
-  assert.deepEqual(L.filterCoverage(items, { status: 'attention' }).map(e => e.id), ['US46000-AC-09']);
-  assert.deepEqual(L.filterCoverage(items, { story: 'US-46000', status: 'covered' }).length, 2);
-  const g = L.groupByStory(items);
-  assert.deepEqual(g.map(x => [x.story, x.items.length, x.covered, x.approved]), [['BA-45957', 1, 0, 0], ['US-46000', 2, 2, 1], ['US-46075', 1, 0, 0]]);
+test('Утилиты: storyOf, acKey, fmtTime, caseHash стабилен', () => {
   assert.equal(L.storyOf('US46000-AC-01'), 'US-46000'); assert.equal(L.storyOf('AC-1'), '');
-});
-
-test('Утилиты: pct, fmtTime, caseHash стабилен', () => {
-  assert.equal(L.pct(28, 38), 74); assert.equal(L.pct(1, 0), 0);
+  assert.equal(L.acKey('US46000-AC-08'), L.acKey('US46000-AC-8'));
   assert.equal(L.fmtTime(1747), '29:07'); assert.equal(L.fmtTime(5), '0:05');
   assert.equal(L.caseHash(mk('K', 't')), L.caseHash(JSON.parse(JSON.stringify(mk('K', 't')))));
   assert.notEqual(L.caseHash(mk('K', 't')), L.caseHash(mk('K', 'u')));
@@ -111,53 +94,6 @@ test('Большой объём: 1000 кейсов фильтруются быс
   const many = Array.from({ length: 1000 }, (_, i) => mk('K-' + i, (i % 2 ? 'English title ' : 'Русское название ') + i, ['high', 'medium', 'low'][i % 3]));
   const t = Date.now(); const r = L.filterCases(many, {}, { q: 'русское', priority: 'low' }); const dt = Date.now() - t;
   assert.ok(r.length > 100 && r.every(i => i % 2 === 0 && i % 3 === 2)); assert.ok(dt < 200, 'took ' + dt + 'ms');
-});
-
-test('Coverage V3: сводка, взаимоисключающие сегменты, пересекающиеся фильтры', () => {
-  const c = (key, ai, qa) => ({ index: 0, key, title: key, ai_status: ai, review_status: qa });
-  const items = [
-    { id: 'US1-AC-01', status: 'covered', approved: true, cases: [c('A', 'PASS', 'approved'), c('B', 'NEEDS_FIX', 'pending')], attention: ['B — AI NEEDS_FIX'] },
-    { id: 'US1-AC-02', status: 'covered', approved: false, cases: [c('A', 'PASS', 'pending')], attention: [] },
-    { id: 'US1-AC-03', status: 'covered', approved: false, cases: [c('C', 'PASS', 'needs_fix')], attention: [] }, // AI Pass ≠ Approved
-    { id: 'US1-AC-04', status: 'conflict', approved: false, cases: [], attention: [], reason: 'CONFLICT: US-1 AC-4 противоречит US-1 AC-2' },
-    { id: 'US1-AC-05', status: 'not_covered', approved: false, cases: [], attention: [], reason: 'Вне scope' }];
-  const sm = L.coverageSummary(items);
-  assert.deepEqual([sm.total, sm.covered, sm.approved, sm.conflict, sm.not_covered, sm.attention], [5, 3, 1, 1, 1, 1]);
-  assert.deepEqual(sm.buckets, { approved: 1, generated: 2, conflict: 1, not_covered: 1 });
-  assert.equal(Object.values(sm.buckets).reduce((a, b) => a + b, 0), sm.total); // один AC — один сегмент, несколько кейсов не удваивают
-  assert.deepEqual([sm.generatedPct, sm.approvedPct, sm.duplicateIds], [60, 20, 0]);
-  assert.deepEqual(L.coverageFilterCounts(items), { all: 5, covered: 3, approved: 1, not_covered: 1, conflict: 1, attention: 1 });
-  // фильтры пересекаются: AC-01 одновременно Generated, Approved и AI review required
-  ['covered', 'approved', 'attention'].forEach(k => assert.ok(L.filterCoverage(items, { status: k }).some(e => e.id === 'US1-AC-01'), k));
-  assert.equal(L.coverageBucket(items[0]), 'approved'); assert.equal(L.coverageBucket(items[2]), 'generated');
-  assert.equal(L.COVERAGE_FILTER_LABEL.attention, 'AI review required');
-  // AI review required — и по ai_status кейса, без строк attention
-  assert.ok(L.aiReviewRequired({ cases: [c('X', 'NEEDS_CLARIFICATION', 'approved')] }));
-  assert.ok(!L.aiReviewRequired({ cases: [c('X', 'PASS', 'pending')] }));
-  assert.equal(L.coverageSummary([items[0], items[0]]).duplicateIds, 1);
-});
-
-test('Coverage V3: стороны конфликта из описания (без изменения требований)', () => {
-  const items = [{ id: 'BA45957-AC-3', quote: 'no links', reason: 'CONFLICT C1: BA-45957 AC-3 («contains no links») противоречит US-46000 AC-11 и US-99 AC-1' },
-    { id: 'US46000-AC-11', quote: 'Reset password button' }];
-  const before = JSON.stringify(items);
-  const s = L.conflictSides(items[0], items);
-  assert.deepEqual(s.others.map(e => e.id), ['US46000-AC-11']); // AC-11 найден, сам AC-3 исключён
-  assert.deepEqual(s.missing, ['US-99 AC-1']);
-  assert.equal(JSON.stringify(items), before);
-  assert.equal(L.acKey('US46000-AC-08'), L.acKey('US46000-AC-8'));
-  assert.deepEqual(L.conflictSides({ id: 'X1-AC-1', reason: '' }, items), { others: [], missing: [] });
-});
-
-test('Coverage V3: 500 требований × несколько кейсов — быстро и без дублей', () => {
-  const items = Array.from({ length: 500 }, (_, i) => ({ id: 'US' + (i % 5) + '-AC-' + i, story: 'US-' + (i % 5), quote: 'Requirement ' + i,
-    status: i % 4 === 3 ? 'not_covered' : 'covered', approved: i % 8 === 0, attention: [],
-    cases: i % 4 === 3 ? [] : [{ key: 'K' + i, ai_status: i % 6 ? 'PASS' : 'NEEDS_FIX', review_status: i % 8 === 0 ? 'approved' : 'pending' }, { key: 'K' + (i + 1), ai_status: 'PASS', review_status: 'pending' }] }));
-  const t = Date.now();
-  const sm = L.coverageSummary(items), cnt = L.coverageFilterCounts(items), g = L.groupByStory(L.filterCoverage(items, { q: 'requirement 4' }));
-  assert.ok(Date.now() - t < 200);
-  assert.equal(sm.total, 500); assert.equal(sm.covered, 375); assert.equal(Object.values(sm.buckets).reduce((a, b) => a + b, 0), 500);
-  assert.equal(cnt.approved, 63); assert.equal(g.reduce((a, x) => a + x.items.length, 0), L.filterCoverage(items, { q: 'requirement 4' }).length);
 });
 
 // ---------------- Session 1 ----------------
@@ -212,7 +148,7 @@ test('Session 1: нормализация не трогает Test Data (скр�
 });
 
 test('Session 1: Open Questions из данных (ID, кейсы, требования, Evidence, конфликты ac.json)', () => {
-  const items = [{ id: 'US46000-AC-11', status: 'covered' }, { id: 'BA45957-AC-3', status: 'conflict', reason: 'CONFLICT C1: BA-45957 AC-3 противоречит US-46000 AC-11', lines: 'L1-L1' }];
+  const items = [{ id: 'US46000-AC-11', conflict: false }, { id: 'BA45957-AC-3', conflict: true, reason: 'CONFLICT C1: BA-45957 AC-3 противоречит US-46000 AC-11', lines: 'L1-L1' }];
   const cs = [
     mk('K1', 't1', 'high', { source_ref: 'US46000-AC-11: L1', open_questions: ['C1: BA-45957 AC-3 противоречит US-46000 AC-11', 'Без ID: см. AC-11 и W1-7'] }),
     mk('K2', 't2', 'high', { open_questions: ['C1: другая формулировка'] }),
@@ -233,7 +169,7 @@ test('Session 1: Open Questions из данных (ID, кейсы, требов�
 });
 
 test('Discrepancy Registry: legacy и structured записи, пары источников и фильтры', () => {
-  const items = [{ id: 'US46000-AC-11', status: 'covered' }];
+  const items = [{ id: 'US46000-AC-11', conflict: false }];
   const cs = [mk('K1', 't1', 'high', { source_ref: 'US46000-AC-11', open_questions: ['C3: Description US-46000 говорит о toggle, Wiki W1-2 и макет M1-2 — о кнопке'] })];
   const explicit = { items: [{ id: 'C9', kind: 'conflict', type: 'Wiki ↔ Wiki', summary: 'Две страницы задают разные лимиты', severity: 'blocking', status: 'confirmed', requirements: ['US46000-AC-11'],
     sources: [{ kind: 'wiki', label: 'Page A', ref: '/A', quote: '10' }, { kind: 'wiki', label: 'Page B', ref: '/B', quote: '20' }] }] };

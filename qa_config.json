@@ -173,7 +173,6 @@
     "skeleton": "work/qase_skeleton.json",
     "lint": "work/lint.md",
     "review": "work/review.md",
-    "trace": "work/trace.json",
     "discrepancies": "work/discrepancies.json",
     "qase_candidates": "output/review_pending/qase_candidates.json",
     "dashboard_draft": "output/draft/cases.json",

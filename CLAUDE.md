@@ -32,7 +32,7 @@ Full procedure: `QA_AGENT_RULES.md` → «Linked sources». In short:
 - Positive, negative, boundary, role/permission, state-transition, retry, integration/webhook/background-job opportunities **only when supported by sources**.
 - Conflicts, ambiguities, missing data, assumptions explicitly labeled as unconfirmed, and questions for BA/PO/DEV.
 - A normalized Requirements Review registry `work/discrepancies.json` (schema v2, `examples/discrepancies.example.json`): every Story/Wiki/Figma/uploaded-document/Wiki-to-Wiki mismatch with both exact source sides, references and versions, affected AC, severity and current resolution state, plus missing/ambiguous requirements. Compare only task-relevant sources describing the same behavior. Write it only through `scripts/requirements_review.py --input <run.json>` (never by hand) so human decisions survive re-runs; `lint_cases.py` validates it.
-- A proposed **Coverage Matrix**: `Requirement/AC → proposed test case(s) → source → coverage status` (covered/planned/blocked/out-of-scope). Plan cases as complete business scenarios that may cover several AC (see `QA_AGENT_RULES.md` → «Case granularity»); for a small story aim for 5–8 cases and justify more than 8.
+- Plan cases as complete business scenarios that may cover several AC (see `QA_AGENT_RULES.md` → «Case granularity»); for a small story aim for 5–8 cases and justify more than 8.
 
 **Stop here and ask for human confirmation of the analysis/scope before generating cases**, unless the user explicitly instructed you to proceed through the entire pipeline in the same request. If a blocking conflict prevents reliable expected results, do not fabricate them: hold affected cases for clarification. The analysis is a human-facing planning step; it does not replace the generator's `work/ac.json` and traceability outputs.
 
@@ -49,9 +49,9 @@ Once scope is confirmed (or the user explicitly requested end-to-end generation)
    - Separate only genuinely independent scenarios (positive/negative/boundary/role/integration, different platforms/areas). Do not merge incompatible initial states or checks that cannot run one after another.
    - When orchestrating, do not pre-split the scope into one case per AC in the generator prompt; pass scenarios, not checklists.
    - **Suites inside the feature folder** (Feature First, QA_AGENT_RULES.md → «Suite structure»): the plan has a `Suite` column and `## Suite Structure Rationale`; ≤ 8 cases → no sub-suites; Areas in order Manager Area → Backend & Integration → Member Area → Mobile → Support Area → End-to-End; English names, ≤ 3 levels. The agent shapes only the tree under `<WI-ID> | <Feature>`; where the feature lives in Qase is the Lead QA's call. QA approves the suite structure together with the plan.
-4. Produce compact Russian cases, `work/ac.json`, `work/discrepancies.json`, and AC-to-case traceability; cover each applicable AC or document why it is uncovered. Compaction must never reduce AC coverage.
+4. Produce compact Russian cases, `work/ac.json` and `work/discrepancies.json`; each case lists its AC, and every AC is in a case or in `ac.json.uncovered` with a reason (lint ERROR). Compaction must never drop an AC.
 5. Run deterministic checks with `scripts/lint_cases.py` and `scripts/build_qase.py`. Fix only listed failures; never weaken validations to force a pass.
-6. Delegate **independent** review to `.claude/agents/test-case-reviewer.md`. Reviewer checks sources and cases without relying on Generator reasoning: completeness, scope, traceability, reproducibility, observability, duplicates, contradictions, unsupported expectations, Qase fields, and **granularity** (excessive splitting, single-step/single-action cases, cases that only check one UI element of a larger flow, merges of incompatible states, and that coverage is preserved).
+6. Delegate **independent** review to `.claude/agents/test-case-reviewer.md`. Reviewer checks sources and cases without relying on Generator reasoning: completeness, scope, traceability, reproducibility, observability, duplicates, contradictions, unsupported expectations, Qase fields, and **granularity** (excessive splitting, single-step/single-action cases, cases that only check one UI element of a larger flow, merges of incompatible states, and that no AC is lost).
 7. Keep **maximum one automated correction round**, followed by targeted re-review. Remaining issues become `NEEDS_CLARIFICATION` or human review items; do not loop indefinitely.
 8. Expose reviewer findings via existing `work/ai_review.json` and `scripts/reviewer_to_dashboard.py` where supported. Human review decisions and AI findings must remain separate.
 
@@ -106,7 +106,6 @@ Add one line under it: «Перед остановкой несохранённ�
 **Dashboard code (Valetax QA Workspace, v2.3).** UI = `review/index.html` + `review/static/{app.css,logic.js,app.js}`; `server.py` serves `/static/` only for a whitelist (add new static files to `STATIC`). Details, rollback and limitations: `docs/QA_WORKSPACE.md`.
 - After changing `review/server.py`, the running server must be restarted (header «⟳ Restart» or Ctrl+C → `python3 review/server.py`); an old process cannot serve `/static/` and the page shows a boot error.
 - Keep `review/static/logic.js` free of DOM (tested in Node); `validCase()` there mirrors `server.py valid_case()` — change both together.
-- Coverage: AC IDs are matched in full (`US46000-AC-01`, regex `AC_ID_RE`); never shorten to `AC-\d+` (that caused 0/38). Coverage counts only links; AI verdict is shown as `attention`, not subtracted.
 - Tests before finishing any Dashboard change: `python3 -m unittest discover -s review/tests` and `node --test review/tests/`. `review/tests/ui_smoke.js` changes decisions — run it only against a copy of the project, never against real `output/`.
 - Test UI changes on a scratch copy of the project on another port (e.g. 8766/8768), not on the user's 8765 server with real review data.
 
@@ -122,9 +121,9 @@ Never call Qase API or upload/import cases without the user's **separate, explic
 - Never claim tests passed, bugs are confirmed, a file was imported, or a user approved anything without actual evidence.
 
 ## 9. Expected reports
-**Before generation:** short Russian Requirements Analysis, linked-source status (incl. every `SOURCE_UNAVAILABLE` document with a request for its file/text), conflicts/open questions, Coverage Matrix, and request for scope confirmation when required.
+**Before generation:** short Russian Requirements Analysis, linked-source status (incl. every `SOURCE_UNAVAILABLE` document with a request for its file/text), conflicts/open questions, and request for scope confirmation when required.
 
-**After generation:** concise Russian report (prefer ≤15 lines): Story ID, team/sprint, suggested Qase test run name `FT-<WI-ID> <short title>` (Test Run Naming Convention; `#2` for a retest), sources (read / unavailable / AC blocked by unavailable sources), AC covered/total, case count by suite (with the reason if above the 5–8 target), Test Case Plan location, lint errors/warnings, reviewer PASS/NEEDS_FIX/NEEDS_CLARIFICATION, unresolved questions, Dashboard location and next human action. Put full matrices/review details in project files, not long chat dumps.
+**After generation:** concise Russian report (prefer ≤15 lines): Story ID, team/sprint, suggested Qase test run name `FT-<WI-ID> <short title>` (Test Run Naming Convention; `#2` for a retest), sources (read / unavailable / AC blocked by unavailable sources), AC in `uncovered` with reasons, case count by suite (with the reason if above the 5–8 target), Test Case Plan location, lint errors/warnings, reviewer PASS/NEEDS_FIX/NEEDS_CLARIFICATION, unresolved questions, Dashboard location and next human action. Put full review details in project files, not long chat dumps.
 
 **When updating configuration:** show the list of changed files, checks performed, unresolved compatibility issues, and the resulting workflow. Do not claim an unrun end-to-end test was successful.
 

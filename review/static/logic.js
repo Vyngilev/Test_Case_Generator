@@ -104,13 +104,13 @@
   const STORY_RE = /^([A-Z]+)(\d+)-AC-/;
   function storyOf(id) { const m = STORY_RE.exec(String(id || '')); return m ? m[1] + '-' + m[2] : ''; }
 
-  /** Метаданные проекта только из реальных данных: suite_path/project, ID историй из AC и пути источника. */
-  function deriveMeta(draft, coverage) {
-    draft = draft || {}; coverage = coverage || {};
+  /** Метаданные проекта только из реальных данных: suite_path/project, ID историй из AC (requirements) и пути источника. */
+  function deriveMeta(draft, requirements) {
+    draft = draft || {}; const req = requirements || {};
     const suite = Array.isArray(draft.suite_path) ? draft.suite_path.filter(Boolean) : [];
     const ids = new Set();
-    (coverage.items || []).forEach(e => { const s = e.story || storyOf(e.id); if (s) ids.add(s); });
-    const folder = /(?:^|\/)([A-Z]+-\d+)(?:\/|_)/.exec(String(coverage.source || ''));
+    (req.items || []).forEach(e => { const s = e.story || storyOf(e.id); if (s) ids.add(s); });
+    const folder = /(?:^|\/)([A-Z]+-\d+)(?:\/|_)/.exec(String(req.source || ''));
     if (folder) ids.add(folder[1]);
     const sorted = [...ids].sort();
     return {
@@ -119,78 +119,13 @@
       project: draft.project || '',
       ba: sorted.filter(s => s.startsWith('BA-')),
       stories: sorted.filter(s => !s.startsWith('BA-')),
-      source: coverage.source || '',
+      source: req.source || '',
     };
   }
 
-  // Фильтры Coverage. Ключи совместимы с V2 (covered = Generated, attention = AI review required). Категории пересекаются.
-  const COVERAGE_FILTERS = ['all', 'covered', 'approved', 'not_covered', 'conflict', 'attention'];
-  const COVERAGE_FILTER_LABEL = { all: 'All', covered: 'Generated', approved: 'Approved', not_covered: 'Not covered', conflict: 'Conflict', attention: 'AI review required' };
-  const AI_NEEDS = ['NEEDS_FIX', 'NEEDS_CLARIFICATION'];
-  /** AI review required: хотя бы у одного связанного кейса вердикт AI NEEDS_*. Решение QA сюда не входит. */
-  const aiReviewRequired = e => (e.cases || []).some(x => AI_NEEDS.includes(x.ai_status)) || (e.attention || []).length > 0;
-  function matchCoverage(e, status) {
-    switch (status) {
-      case 'all': return true;
-      case 'approved': return !!e.approved;
-      case 'attention': return aiReviewRequired(e);
-      default: return e.status === status;
-    }
-  }
-  function filterCoverage(items, f) {
-    f = f || {};
-    const q = norm(f.q), status = f.status || 'all', story = f.story || 'all';
-    return (items || []).filter(e =>
-      (!q || norm(e.id).includes(q) || norm(e.quote).includes(q) || norm(e.reason).includes(q)) &&
-      (story === 'all' || (e.story || storyOf(e.id) || '—') === story) &&
-      matchCoverage(e, status));
-  }
-  /** Количество требований в каждой категории фильтра — по всем требованиям, независимо от текущего поиска/фильтра. */
-  function coverageFilterCounts(items) {
-    const r = {};
-    COVERAGE_FILTERS.forEach(k => { r[k] = (items || []).filter(e => matchCoverage(e, k)).length; });
-    return r;
-  }
-  /** Взаимоисключающий сегмент диаграммы: approved ⊂ covered; conflict и not_covered — только без связанных кейсов (server.py). */
-  function coverageBucket(e) {
-    if (e.status === 'covered') return e.approved ? 'approved' : 'generated';
-    if (e.status === 'conflict') return 'conflict';
-    return 'not_covered';
-  }
-  const BUCKET_LABEL = { approved: 'Approved', generated: 'Generated', conflict: 'Conflict', not_covered: 'Not covered' };
-  /** Сводка из items (реальные данные). Сумма сегментов всегда равна total; один AC учитывается один раз. */
-  function coverageSummary(items) {
-    items = items || [];
-    const ids = new Set(items.map(e => e.id));
-    const b = { approved: 0, generated: 0, conflict: 0, not_covered: 0 };
-    items.forEach(e => { b[coverageBucket(e)]++; });
-    const total = items.length, covered = b.approved + b.generated;
-    return { total, covered, approved: b.approved, not_covered: b.not_covered, conflict: b.conflict,
-      attention: items.filter(aiReviewRequired).length, buckets: b,
-      generatedPct: pct(covered, total), approvedPct: pct(b.approved, total), duplicateIds: total - ids.size };
-  }
-  /** Ссылки на AC в тексте конфликта: «US-46000 AC-11», «BA-45957 AC-3», «US46000-AC-11». Сопоставление по номерам (AC-3 = AC-03). */
-  const REF_RE = /\b([A-Z]{2,})-?(\d+)[\s-]*AC-?(\d+)\b/g;
+  /** Ключ AC для сопоставления ссылок вида «US-46000 AC-11» и «US46000-AC-11» (AC-3 = AC-03). */
   const refKey = (p, n, a) => p + Number(n) + '#' + Number(a);
   function acKey(id) { const m = /^([A-Z]{2,})-?(\d+)-AC-?(\d+)$/.exec(String(id || '')); return m ? refKey(m[1], m[2], m[3]) : null; }
-  /** Стороны противоречия: текущее требование и требования, на которые ссылается описание конфликта. Ничего не изменяет. */
-  function conflictSides(entry, items) {
-    const byKey = new Map(); (items || []).forEach(e => { const k = acKey(e.id); if (k) byKey.set(k, e); });
-    const self = acKey(entry && entry.id), seen = new Set(), others = [], missing = [];
-    let m; REF_RE.lastIndex = 0;
-    const text = String((entry && entry.reason) || '');
-    while ((m = REF_RE.exec(text))) {
-      const k = refKey(m[1], m[2], m[3]); if (k === self || seen.has(k)) continue; seen.add(k);
-      if (byKey.has(k)) others.push(byKey.get(k)); else missing.push(m[0]);
-    }
-    return { others, missing };
-  }
-  function groupByStory(items) {
-    const map = new Map();
-    (items || []).forEach(e => { const s = e.story || storyOf(e.id) || '—'; if (!map.has(s)) map.set(s, []); map.get(s).push(e); });
-    return [...map.entries()].sort((a, b) => (a[0].startsWith('BA-') ? 0 : 1) - (b[0].startsWith('BA-') ? 0 : 1) || a[0].localeCompare(b[0]))
-      .map(([story, list]) => ({ story, items: list, covered: list.filter(e => e.status === 'covered').length, approved: list.filter(e => e.approved).length }));
-  }
 
   // ---------------- Session 1 (QA Workspace v2.1 redesign) ----------------
   /** Колонки таблицы шагов (ТЗ п.7): без Test Data # 5 / Action 47 / Expected 48; с Test Data # 5 / Action 37 / Test Data 18 / Expected 40. */
@@ -208,7 +143,7 @@
   const LEVEL_TAGS = ['Smoke', 'Critical Path', 'Extended'];
   const levelOf = c => ((c && c.tags) || []).find(t => LEVEL_TAGS.includes(t)) || '';
 
-  // Open Questions — только из существующих данных: open_questions кейсов и конфликты требований (ac.json → coverage.items).
+  // Open Questions — только из существующих данных: open_questions кейсов и конфликты требований (ac.json → requirements.items).
   // Идентификатор берётся из текста («C1: …»); у вопросов без ID — «TC n · Q m». Связанные требования и Evidence — ссылки, найденные в тексте.
   const OQ_ID_RE = /^\s*([A-Z]{1,3}\d+(?:\.\d+)?)\s*[:—–-]\s+/;
   const OQ_EVIDENCE_RE = /\b(?:[WM]\d+-\d+|L\d{2,4}(?:-L\d{2,4})?)\b/g;
@@ -242,7 +177,7 @@
         addU(g.kinds, 'case');
       });
     });
-    (items || []).filter(e => e.status === 'conflict').forEach(e => {
+    (items || []).filter(e => e.conflict).forEach(e => {
       const m = /CONFLICT\s+([A-Z]{1,3}\d+)/.exec(String(e.reason || '')), id = m ? m[1] : e.id;
       const g = get(id, false);
       addU(g.texts, String(e.reason || '').replace(/^\s*CONFLICT\s+[A-Z]{1,3}\d+\s*[:—–-]?\s*/, ''));
@@ -452,13 +387,11 @@
    *  не прислал fields (например, процесс запущен до обновления server.py): редактор полей работает и без перезапуска. */
   const DEFAULT_FIELDS = {"options": {"status": [{"value": "actual", "label": "Actual", "verified": true}, {"value": "draft", "label": "Draft", "verified": true}, {"value": "deprecated", "label": "Deprecated", "verified": false}, {"value": "ai-reviewed", "label": "AI reviewed", "verified": false}], "priority": [{"value": "undefined", "label": "Not set", "verified": true}, {"value": "high", "label": "High", "verified": true}, {"value": "medium", "label": "Medium", "verified": true}, {"value": "low", "label": "Low", "verified": true}], "type": [{"value": "other", "label": "Other", "verified": true}, {"value": "smoke", "label": "Smoke", "verified": true}, {"value": "regression", "label": "Regression", "verified": true}], "layer": [{"value": "", "label": "Not set", "verified": true}, {"value": "e2e", "label": "E2E", "verified": true}, {"value": "functional", "label": "Functional", "verified": true}, {"value": "api-integration", "label": "API Integration", "verified": false}, {"value": "api", "label": "API", "verified": false}, {"value": "contract", "label": "Contract", "verified": false}, {"value": "unit", "label": "Unit", "verified": false}], "automation": [{"value": "is-not-automated", "label": "Manual", "verified": true}], "case_kind": [{"value": "Test case", "label": "Test case", "verified": false}, {"value": "Checklist", "label": "Checklist", "verified": true}], "platform": [{"value": "All (Web + Mobile)", "label": "All (Web + Mobile)", "slug": "all-web-mobile", "verified": true}, {"value": "Web", "label": "Web", "slug": "web", "verified": true}, {"value": "Mobile", "label": "Mobile", "slug": "mobile", "verified": true}]}, "level_tags": {"smoke": "Smoke", "critical_path": "Critical Path", "extended": "Extended"}, "layer_tags": {"functional": "Functional", "e2e": "E2E", "api": "API", "api-integration": "API Integration", "contract": "Contract", "unit": "Unit"}, "case_kind": {"id": 3, "internal_id": 3, "title": "Case Kind", "type": 3, "value": ["Checklist"]}, "area_tags": ["Manager Area", "Member Area", "Support Area", "Mobile"], "platform": {"id": 4, "internal_id": 4, "title": "Platform", "type": 3}};
   const fieldsOr = f => (f && f.options && Object.keys(f.options).length ? f : DEFAULT_FIELDS);
-  const pct = (n, d) => (d ? Math.round((n / d) * 100) : 0);
   const fmtTime = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 
   return { esc, ckey, clone, norm, STATUSES, STATUS_LABEL, PRIORITIES, INVALIDATED_MSG, AI_STATUSES, statusOf, counts, matchesQuery,
     filterCases, neighbor, normalizeCase, stable, sameCase, hash, caseHash, validCase, moveItem, emptyStep, storyOf, deriveMeta,
-    COVERAGE_FILTERS, COVERAGE_FILTER_LABEL, filterCoverage, coverageFilterCounts, aiReviewRequired, coverageBucket, BUCKET_LABEL,
-    coverageSummary, acKey, conflictSides, groupByStory, pct, fmtTime,
+    acKey, fmtTime,
     stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, requirementsSummary, refinementMarkdown, SOURCE_LABEL, REQ_TYPES, REQ_STATUS, CLOSED_REQ_STATUS, ISSUE_TYPE_LABEL, exportView, translationView, qaseImportView, commentExpanded,
     fieldOptions, optionLabel, reservedTags, freeTags, setLevel, setLayer, addTags, removeTag, caseKindOf, setCaseKind, customOf, setCustom, tagWarnings, DEFAULT_FIELDS, fieldsOr, suiteOf, withSuiteHeaders };
 });

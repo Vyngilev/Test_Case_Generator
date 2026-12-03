@@ -275,47 +275,23 @@ def valid_case(c):
     return errors
 
 DISPUTED_MARKERS=('NEEDS_CLARIFICATION','CONFLICT','противореч')
-# ID требования с префиксом истории (US46000-AC-01, BA45957-AC-3) или без него (AC-1).
-# Раньше использовалось r'AC-\d+', из-за чего 'US46000-AC-01' превращался в 'AC-01' и не совпадал с ac.json (0/N покрытия).
-AC_ID_RE=re.compile(r'(?<![A-Za-z0-9-])(?:[A-Z]+\d+-)?AC-\d+')
 STORY_RE=re.compile(r'^([A-Z]+)(\d+)-AC-')
-
-def ac_refs(source_ref):
-    return list(dict.fromkeys(AC_ID_RE.findall(str(source_ref or ''))))
 
 def story_of(aid):
     m=STORY_RE.match(str(aid or ''))
     return f'{m.group(1)}-{m.group(2)}' if m else ''
 
-def coverage(draft,ai_reviews,reviews=None):
-    """Requirements Coverage (read-only): AC из work/ac.json × source_ref кейсов.
-    Покрытие считается только по связям AC → кейс (Generated) и AC → effective-approved кейс (Approved).
-    Вердикт AI Reviewer и конфликты — отдельные признаки (attention / conflict), из покрытия не вычитаются.
-    Трассировка в данных кейсов не меняется. Ключи covered/disputed/uncovered сохранены для совместимости."""
-    reviews=reviews or {}
+def requirements():
+    """AC из work/ac.json (только чтение) для Requirements Review, Evidence кейса и BA/US ID в шапке.
+    conflict — причина в ac.json.uncovered помечает противоречие/уточнение. Покрытие не считается."""
     ac_doc=load(AC_DOC,{'items':[],'uncovered':[]})
     reasons={u.get('id'):str(u.get('reason','')) for u in ac_doc.get('uncovered',[]) if isinstance(u,dict)}
-    linked={}
-    for i,c in enumerate(draft.get('cases',[])):
-        for aid in ac_refs(c.get('source_ref')):
-            linked.setdefault(aid,[]).append({'index':i,'key':ckey(c,i),'title':c.get('title',''),
-                'ai_status':(ai_reviews.get(ckey(c,i)) or {}).get('status'),
-                'review_status':(reviews.get(str(i)) or {}).get('status','pending')})
-    items=[];groups={'covered':[],'disputed':[],'uncovered':[]}
+    items=[]
     for item in ac_doc.get('items',[]):
-        aid=item.get('id');cases=linked.get(aid,[]);reason=reasons.get(aid,'')
-        conflict=not cases and any(m.lower() in reason.lower() for m in DISPUTED_MARKERS)
-        status='covered' if cases else 'conflict' if conflict else 'not_covered'
-        attention=[f"{x['key']} — AI {x['ai_status']}" for x in cases if x['ai_status'] in ('NEEDS_FIX','NEEDS_CLARIFICATION')]
-        entry={'id':aid,'story':story_of(aid),'lines':item.get('lines',''),'kind':item.get('kind',''),'quote':item.get('quote',''),
-               'cases':cases,'reason':reason,'status':status,'approved':any(x['review_status']=='approved' for x in cases),'attention':attention}
-        items.append(entry)
-        groups[{'covered':'covered','conflict':'disputed','not_covered':'uncovered'}[status]].append(entry)
-    known={e['id'] for e in items}
-    unknown=sorted(a for a in linked if a not in known)
-    summary={'total':len(items),'covered':len(groups['covered']),'not_covered':len(groups['uncovered']),'conflict':len(groups['disputed']),
-             'approved':sum(1 for e in items if e['approved']),'attention':sum(1 for e in items if e['attention'])}
-    return {'source':ac_doc.get('source',''),'total':len(items),'items':items,'summary':summary,'unknown_refs':unknown,**groups}
+        aid=item.get('id');reason=reasons.get(aid,'')
+        items.append({'id':aid,'story':story_of(aid),'lines':item.get('lines',''),'kind':item.get('kind',''),'quote':item.get('quote',''),
+                      'reason':reason,'conflict':any(m.lower() in reason.lower() for m in DISPUTED_MARKERS)})
+    return {'source':ac_doc.get('source',''),'items':items}
 
 def export_fingerprint(draft,state):
     """Отпечаток всех кейсов и решений QA: любое изменение содержания или решения делает экспорт устаревшим."""
@@ -599,7 +575,7 @@ class Handler(BaseHTTPRequestHandler):
             draft=load(DRAFT,{'project':'','cases':[]}); state=load(STATE,{'reviews':{}}); ai=load(AI_REVIEWS,{})
             rv=reviews_by_index(draft,state)
             discrepancies=load(DISCREPANCIES,{'items':[]})
-            self.reply({'draft':draft,'state':{'reviews':rv},'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'coverage':coverage(draft,ai,rv),'discrepancies':discrepancies,'session':load_session(),'export':export_status(draft,state),'translation':translation_status(draft,state),'qase_import':qimport_status(draft,state),'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
+            self.reply({'draft':draft,'state':{'reviews':rv},'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'requirements':requirements(),'discrepancies':discrepancies,'session':load_session(),'export':export_status(draft,state),'translation':translation_status(draft,state),'qase_import':qimport_status(draft,state),'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
         elif self.path=='/api/export/download':
             # Выдаётся только актуальный и валидный Qase JSON; устаревший — 409 (нужно сформировать заново).
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
