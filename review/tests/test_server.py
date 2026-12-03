@@ -416,6 +416,28 @@ class TestEmpty(ServerCase):
         self.assertEqual(d['draft']['cases'], []); self.assertEqual(d['coverage']['total'], 0); self.assertEqual(d['coverage']['items'], [])
 
 
+class TestFeatureWorkspaces(ServerCase):
+    def test_create_switch_and_keep_legacy_data_isolated(self):
+        legacy = self.get('/api/data')
+        self.assertEqual(legacy['active_job'], 'legacy')
+        self.assertEqual(len(legacy['draft']['cases']), 3)
+        legacy_row = next(j for j in legacy['jobs'] if j['id'] == 'legacy')
+        self.assertEqual((legacy_row['approved'], legacy_row['needs_fix'], legacy_row['pending']), (0, 0, 3))
+
+        _, created = self.post('/api/job_create', {'id': 'PAYMENTS-482', 'title': 'Payments retry'})
+        self.assertEqual(created['active_job'], 'PAYMENTS-482')
+        feature = self.get('/api/data')
+        self.assertEqual(feature['draft']['project'], 'Payments retry')
+        self.assertEqual(feature['draft']['cases'], [])
+        self.assertTrue((self.tmp / 'jobs/PAYMENTS-482/work/discrepancies.json').exists())
+
+        self.post('/api/job_select', {'id': 'legacy'})
+        restored = self.get('/api/data')
+        self.assertEqual(restored['active_job'], 'legacy')
+        self.assertEqual(len(restored['draft']['cases']), 3)
+        self.assertIn('PAYMENTS-482', {j['id'] for j in restored['jobs']})
+
+
 class TestRealDataRegression(unittest.TestCase):
     """Регрессия расследования 0/38: на реальных данных проекта (если есть) покрытие считается по полным ID."""
     def test_real_project_coverage(self):

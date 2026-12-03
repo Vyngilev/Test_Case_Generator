@@ -10,6 +10,9 @@
   ERROR  источники: реестр BLOCKED; недоступный документ (SOURCE_UNAVAILABLE с blocks) без записи
          uncovered с причиной SOURCE_UNAVAILABLE:<ID>; такой AC всё же покрыт кейсом;
   ERROR  язык до approval — русский (английские строки в preconditions/шагах);
+  ERROR  реестр расхождений work/discrepancies.json: id/summary/kind/severity, conflict — ≥2 источника с quote,
+         kind источника, ref/label, цитата User Story дословно есть в требовании (WARN: нет файла, status,
+         неизвестные AC/кейсы);
   ERROR  layer из layer_forbidden (unit — слой DEV); нет work_item; у кейса нет тега фичи/области;
   WARN   описание 2–5 предложений и маркер «Ожидаемый результат»; размытые формулировки;
          неконкретные preconditions; возможные дубли; неподтверждённый layer;
@@ -52,6 +55,67 @@ def lint_sources(registry, ac_doc, coverage):
         if 'SOURCE_UNAVAILABLE' in str(u.get('reason', '')) and coverage.get(u.get('id')):
             errs.append(f'{u.get("id")}: зависит от недоступного источника, но покрыт кейсами {", ".join(coverage[u["id"]])}')
     return errs
+
+
+def lint_discrepancies(doc, ac_doc, req_text, case_keys):
+    """Реестр расхождений work/discrepancies.json: структура, обе стороны конфликта, дословность цитат User Story."""
+    errs, warns = [], []
+    if doc is None:
+        return [], ['Расхождения: нет work/discrepancies.json — Generator создаёт его всегда (пустой items, если расхождений нет)']
+    items = doc.get('items') if isinstance(doc, dict) else None
+    if not isinstance(items, list):
+        return ['Расхождения: discrepancies.json должен быть объектом с массивом items'], []
+    R = CONFIG['discrepancy_rules']
+    ac_ids = {a.get('id') for a in (ac_doc or {}).get('items', [])} | {u.get('id') for u in (ac_doc or {}).get('uncovered', [])}
+    req_norm, seen = norm(req_text), set()
+    for n, d in enumerate(items, 1):
+        if not isinstance(d, dict):
+            errs.append(f'Расхождение #{n}: запись должна быть объектом')
+            continue
+        did = str(d.get('id') or '').strip() or f'#{n}'
+        if did.startswith('#'):
+            errs.append(f'Расхождение {did}: нет id')
+        elif did in seen:
+            errs.append(f'Расхождение {did}: дублирующийся id')
+        seen.add(did)
+        if not str(d.get('summary') or '').strip():
+            errs.append(f'Расхождение {did}: нет summary')
+        kind = d.get('kind')
+        if kind not in R['kind']:
+            errs.append(f'Расхождение {did}: kind={kind!r} ∉ {R["kind"]}')
+        if d.get('severity') not in R['severity']:
+            errs.append(f'Расхождение {did}: severity={d.get("severity")!r} ∉ {R["severity"]}')
+        if d.get('status') not in R['status']:
+            warns.append(f'Расхождение {did}: status={d.get("status")!r} ∉ {R["status"]}')
+        sources = d.get('sources') or []
+        if not isinstance(sources, list):
+            errs.append(f'Расхождение {did}: sources должен быть списком')
+            sources = []
+        quoted = [s for s in sources if isinstance(s, dict) and str(s.get('quote') or '').strip()]
+        if kind == 'conflict' and len(quoted) < 2:
+            errs.append(f'Расхождение {did}: conflict требует ≥2 источников с точной цитатой (quote) — сейчас {len(quoted)}')
+        if kind in ('missing', 'clarification') and not sources:
+            warns.append(f'Расхождение {did}: нет sources — укажи, где поведение не описано')
+        for j, s in enumerate(sources, 1):
+            if not isinstance(s, dict):
+                errs.append(f'Расхождение {did}: источник {j} должен быть объектом')
+                continue
+            if s.get('kind') not in R['source_kind']:
+                errs.append(f'Расхождение {did}: источник {j} kind={s.get("kind")!r} ∉ {R["source_kind"]}')
+            if not (s.get('ref') or s.get('label')):
+                errs.append(f'Расхождение {did}: источник {j} без ref/label — нельзя проверить')
+            q = norm(s.get('quote'))
+            if s.get('kind') == 'story' and q and req_norm.strip() and q not in req_norm:
+                errs.append(f'Расхождение {did}: цитата User Story не найдена дословно в требовании: "{str(s.get("quote"))[:80]}"')
+        for r in d.get('requirements') or []:
+            rid = r.get('id') if isinstance(r, dict) else r
+            if ac_ids and rid not in ac_ids:
+                warns.append(f'Расхождение {did}: требование {rid} нет в ac.json')
+        for k in d.get('cases') or []:
+            kk = k.get('key') if isinstance(k, dict) else k
+            if kk not in case_keys:
+                warns.append(f'Расхождение {did}: кейс {kk} не найден')
+    return errs, warns
 
 
 def lint(compact, ac_doc, req_text, only=None):
@@ -206,6 +270,11 @@ if __name__ == '__main__':
     only = set(x for x in a.only.split(',') if x) or None
     errs, warns, cov = lint(compact, ac_doc, req or ' '.join(x.get('quote', '') for x in ac_doc.get('items', [])), only)
     errs += lint_sources(load(PATHS['sources'], default={}), ac_doc, cov)
+    case_keys = {c.get('key') for c in compact.get('cases') or [] if isinstance(c, dict)}
+    disc = load(PATHS['discrepancies']) if PATHS['discrepancies'].exists() else None
+    d_errs, d_warns = lint_discrepancies(disc, ac_doc, req, case_keys)
+    errs += d_errs
+    warns += d_warns
     PATHS['lint'].parent.mkdir(parents=True, exist_ok=True)
     PATHS['lint'].write_text(report(errs, warns, cov, ac_doc, len(compact.get('cases') or [])), encoding='utf-8')
     print(f'{rel(PATHS["lint"])}: ERROR {len(errs)}, WARN {len(warns)}')

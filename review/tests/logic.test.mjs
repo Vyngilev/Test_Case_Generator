@@ -214,6 +214,20 @@ test('Session 1: Open Questions из данных (ID, кейсы, требов�
   assert.deepEqual(L.openQuestions([], []), []);
 });
 
+test('Discrepancy Registry: legacy и structured записи, пары источников и фильтры', () => {
+  const items = [{ id: 'US46000-AC-11', status: 'covered' }];
+  const cs = [mk('K1', 't1', 'high', { source_ref: 'US46000-AC-11', open_questions: ['C3: Description US-46000 говорит о toggle, Wiki W1-2 и макет M1-2 — о кнопке'] })];
+  const explicit = { items: [{ id: 'C9', kind: 'conflict', type: 'Wiki ↔ Wiki', summary: 'Две страницы задают разные лимиты', severity: 'blocking', status: 'confirmed', requirements: ['US46000-AC-11'],
+    sources: [{ kind: 'wiki', label: 'Page A', ref: '/A', quote: '10' }, { kind: 'wiki', label: 'Page B', ref: '/B', quote: '20' }] }] };
+  const ds = L.discrepancies(cs, items, explicit);
+  assert.equal(ds.length, 2);
+  assert.equal(ds.find(x => x.id === 'C9').sources.length, 2);
+  assert.equal(ds.find(x => x.id === 'C3').type, 'User Story ↔ Wiki ↔ Figma');
+  assert.equal(L.filterDiscrepancies(ds, { kind: 'figma' }).length, 1);
+  assert.equal(L.filterDiscrepancies(ds, { kind: 'wiki' }).length, 2);
+  assert.equal(L.filterDiscrepancies(ds, { q: '/b' })[0].id, 'C9');
+});
+
 test('Session 1: уровень (Level) берётся из тегов без изменений', () => {
   assert.equal(L.levelOf({ tags: ['E2E', 'Critical Path'] }), 'Critical Path');
   assert.equal(L.levelOf({ tags: ['46000'] }), '');

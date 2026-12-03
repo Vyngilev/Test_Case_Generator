@@ -120,6 +120,13 @@
     "params",
     "is_muted"
   ],
+  "discrepancy_rules": {
+    "_comment": "work/discrepancies.json (examples/discrepancies.example.json). lint_cases.py: kind/severity/source kind вне списка — ERROR, status вне списка — WARN.",
+    "kind": ["conflict", "missing", "clarification"],
+    "severity": ["blocking", "major", "minor"],
+    "status": ["new", "confirmed", "in_progress", "resolved", "rejected"],
+    "source_kind": ["story", "wiki", "figma", "document", "implementation"]
+  },
   "limits": {
     "max_cases_per_generator_call": 15,
     "max_fix_rounds": 1,
@@ -161,6 +168,7 @@
     "lint": "work/lint.md",
     "review": "work/review.md",
     "trace": "work/trace.json",
+    "discrepancies": "work/discrepancies.json",
     "qase_candidates": "output/review_pending/qase_candidates.json",
     "dashboard_draft": "output/draft/cases.json",
     "dashboard_approved": "output/approved/approved_cases.json",

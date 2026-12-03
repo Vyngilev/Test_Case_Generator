@@ -26,7 +26,7 @@ source_links.py (ссылки User Story → чтение → gate) → prepare.
 - `qa_config.json` — enum'ы, служебные поля Qase, лимиты; читают только скрипты.
 - Правка существующих кейсов: `dashboard_adapter.py from-qase <export.json>` → ревью в Dashboard → `approved` вернёт прежний Qase `id` (ключ `QASE-<id>`); новые кейсы — без `id`. Импорт с «Replace matching test cases» обновит их, но перезапишет шаги и удалит вложения шагов.
 - `samples/qase_export_sample.json` — реальный экспорт, только образец формата: `prepare.py` берёт из него структуру, не текст и не значения полей.
-- `work/` — промежуточные файлы пакета (очищаются prepare.py), `work/trace.json` — трассировка кейс → AC.
+- `work/` — legacy-пакет. Для нескольких фич Dashboard создаёт независимые `jobs/<FEATURE-ID>/work/` и `jobs/<FEATURE-ID>/output/`; данные, решения и экспорт между ними не смешиваются.
 - Статусы Dashboard хранятся по `case_key`, перегенерация не сбивает approvals.
 
 ## Важно
@@ -37,7 +37,8 @@ source_links.py (ссылки User Story → чтение → gate) → prepare.
 ## v2.1 additions
 - Approvals are invalidated when case content changes. Existing v2 approvals require renewed human confirmation.
 - AI Reviewer output: `work/ai_review.json` → `python3 scripts/reviewer_to_dashboard.py` → displayed separately in Dashboard.
-- Work backup before each `prepare.py`: `work_archive/<timestamp>/`. For concurrent projects, run separate copies.
+- Multiple features: choose or create a feature in Dashboard, then run any deterministic script with `--job FEATURE-ID` (or `QA_JOB=FEATURE-ID`). Example: `python3 scripts/prepare.py requirements/FEATURE/story.md --job FEATURE-ID`; all mutable files go to `jobs/FEATURE-ID/`.
+- Work backup before each `prepare.py`: `work_archive/<timestamp>/` for legacy or `jobs/<FEATURE-ID>/work_archive/<timestamp>/` for a feature.
 - Translation merge runs `translation_quality.py` first. Human/AI semantic review remains mandatory.
 - Back up your existing Mac project before replacing it; this archive does not update your Mac automatically.
 

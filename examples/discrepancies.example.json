@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "id": "C1",
+      "kind": "conflict",
+      "type": "User Story ↔ Wiki",
+      "summary": "Краткое описание несовместимых правил без попытки разрешить конфликт.",
+      "severity": "blocking",
+      "status": "new",
+      "owner": "BA",
+      "decision": "",
+      "requirements": ["US46000-AC-11"],
+      "cases": [],
+      "sources": [
+        {"kind": "story", "label": "US-46000 AC-11", "ref": "requirements/TASK/story.md#AC-11", "version": "2026-12-03", "quote": "Точная цитата из User Story"},
+        {"kind": "wiki", "label": "Reset Password", "ref": "/Wiki/Reset-Password", "version": "2026-12-01", "quote": "Точная цитата из Wiki"}
+      ],
+      "evidence": ["US-46000 AC-11", "Wiki /Reset-Password"]
+    }
+  ]
+}

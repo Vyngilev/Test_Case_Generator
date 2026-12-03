@@ -4,3 +4,4 @@ output/
 output/review_state.json
 output/review_session.json
 output/approved/
+jobs/

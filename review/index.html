@@ -9,7 +9,7 @@
 <body>
 <a class="skip" href="#main">Skip to test case</a>
 <header class="topbar">
-  <div class="brand" title="Less routine. More quality."><svg class="logo" viewBox="0 0 110 72" aria-hidden="true" focusable="false"><defs><mask id="vx-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="110" height="72"><rect width="110" height="72" fill="#fff"/><polygon points="26.9,-5 61.9,-5 131.4,80 96.4,80" fill="#000"/></mask></defs><polygon points="0,3 16,3 51.5,50.4 92,4 109,4 54.2,70.8" fill="#FFFFFF" mask="url(#vx-cut)"/><polygon points="31,0 48,0 106,71 89,71" fill="#5DC08E"/></svg><span class="brand-name">Valetax QA Workspace</span></div>
+  <button class="brand brand-home" data-act="projects-home" title="All features"><svg class="logo" viewBox="0 0 110 72" aria-hidden="true" focusable="false"><defs><mask id="vx-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="110" height="72"><rect width="110" height="72" fill="#fff"/><polygon points="26.9,-5 61.9,-5 131.4,80 96.4,80" fill="#000"/></mask></defs><polygon points="0,3 16,3 51.5,50.4 92,4 109,4 54.2,70.8" fill="#FFFFFF" mask="url(#vx-cut)"/><polygon points="31,0 48,0 106,71 89,71" fill="#5DC08E"/></svg><span class="brand-name">Valetax QA Workspace</span></button>
   <div class="top-project" id="top-project"></div><span class="grow"></span>
   <div class="top-right">
     <button class="srv-chip" id="srv" data-act="menu" aria-haspopup="true" aria-controls="ws-menu" title="Server status — open workspace menu"><span class="dot"></span><span>Connecting…</span></button>
@@ -46,11 +46,24 @@
 <nav class="tabs" role="tablist" aria-label="Workspace">
   <button class="tab" role="tab" id="tab-cases" aria-controls="view-cases" data-act="tab" data-tab="cases">Test Cases <span class="count" id="tab-cases-count"></span></button>
   <button class="tab" role="tab" id="tab-coverage" aria-controls="view-coverage" data-act="tab" data-tab="coverage">Requirements Coverage <span class="count" id="tab-coverage-count"></span></button>
-  <button class="tab" role="tab" id="tab-questions" aria-controls="view-questions" data-act="tab" data-tab="questions">Open Questions <span class="count" id="tab-questions-count"></span></button>
+  <button class="tab" role="tab" id="tab-questions" aria-controls="view-questions" data-act="tab" data-tab="questions">Discrepancies <span class="count" id="tab-questions-count"></span></button>
 </nav>
 <span class="nb-sep" aria-hidden="true"></span>
 <section class="overview" id="overview" aria-label="Project overview"></section>
 </div>
+<main class="projects-home" id="view-projects" aria-label="Features" hidden>
+  <h1>Features</h1>
+  <div class="project-list" id="project-list"></div>
+  <form class="job-new" id="job-new" autocomplete="off" aria-labelledby="job-new-h">
+    <h2 id="job-new-h">New feature</h2>
+    <p class="muted small">A separate workspace <code>jobs/&lt;ID&gt;/</code>: its own cases, QA decisions and Qase export. Run the pipeline scripts with <code>--job &lt;ID&gt;</code>.</p>
+    <div class="job-new-row">
+      <label><span>Feature ID</span><input class="input" id="job-id" name="job_id" required maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,79}" placeholder="FEATURE-30700" title="Letters, numbers, dot, underscore or dash"></label>
+      <label class="grow"><span>Title</span><input class="input" id="job-title" name="job_title" maxlength="120" placeholder="Agent Code"></label>
+      <button class="btn primary" type="submit" id="job-create">Create feature</button>
+    </div>
+  </form>
+</main>
 <section class="workspace" id="view-cases" role="tabpanel" aria-labelledby="tab-cases">
   <aside class="panel left" id="left" aria-label="Test case list">
     <button class="collapsed-rail rail-btn" data-act="toggle-left" aria-label="Expand test case list" title="Expand list"><span class="rail-ico" aria-hidden="true">»</span><span class="rail-label">Test cases</span></button>

@@ -1,11 +1,60 @@
 """Общие утилиты для скриптов QA-агента. Без внешних зависимостей."""
 import json
+import os
 import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = json.loads((ROOT / 'qa_config.json').read_text(encoding='utf-8'))
-PATHS = {k: ROOT / v for k, v in CONFIG['paths'].items()}
+
+
+def _job_from_args():
+    """Global --job option for every deterministic script, without duplicating argparse wiring.
+
+    The option is removed before the script's own argparse runs. QA_JOB provides the same selection
+    for subprocesses and agent sessions. Missing job keeps the legacy work/ + output/ layout.
+    """
+    job = os.environ.get('QA_JOB', '').strip()
+    if '--job' in sys.argv:
+        i = sys.argv.index('--job')
+        if i + 1 >= len(sys.argv):
+            raise SystemExit('--job requires an ID')
+        job = sys.argv[i + 1].strip()
+        del sys.argv[i:i + 2]
+    if job and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}', job):
+        raise SystemExit('Invalid --job ID: use letters, numbers, dot, underscore or dash')
+    return job
+
+
+JOB = _job_from_args()
+JOB_ROOT = ROOT / 'jobs' / JOB if JOB else ROOT
+
+
+def _warn_dashboard_job():
+    """CLI без --job работает с legacy work/ + output/. Если в Dashboard выбрана другая фича — предупредить:
+    молча переключать каталог нельзя (скрипт, запущенный «как раньше», не должен писать в чужую фичу)."""
+    if JOB:
+        return
+    try:
+        active = json.loads((ROOT / 'jobs' / 'active.json').read_text(encoding='utf-8')).get('job', 'legacy')
+    except (OSError, ValueError, AttributeError):
+        return
+    if active and active != 'legacy' and (ROOT / 'jobs' / str(active)).is_dir():
+        print(f'WARNING: в Dashboard выбрана фича {active}, а скрипт работает с legacy work/ + output/. '
+              f'Для этой фичи запусти с --job {active} (или QA_JOB={active}).', file=sys.stderr)
+
+
+_warn_dashboard_job()
+
+
+def _job_path(value):
+    p = Path(value)
+    # Only mutable package data is isolated. Shared config/examples/requirements remain at repository root.
+    return JOB_ROOT / p if p.parts and p.parts[0] in ('work', 'output') else ROOT / p
+
+
+PATHS = {k: _job_path(v) for k, v in CONFIG['paths'].items()}
 
 _CYR = re.compile(r'[А-Яа-яЁё]')
 _LAT = re.compile(r'[A-Za-z]')

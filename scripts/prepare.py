@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Шаг 0 (без LLM): подготовить компактный вход для Generator и Reviewer.
 
-  python3 scripts/prepare.py requirements/<file>.txt [--sample samples/qase_export_sample.json] [--keep] [--sources <registry>]
+  python3 scripts/prepare.py requirements/<file>.txt [--job FEATURE-ID] [--sample samples/qase_export_sample.json] [--keep] [--sources <registry>]
 
 Gate: перед подготовкой проверяет реестр связанных источников (scripts/source_links.py check).
 Нет реестра или вердикт BLOCKED (не изученные / недоступные документы без решения QA) → exit 2, work/ не трогается.
@@ -66,7 +66,7 @@ if __name__ == '__main__':
         raise SystemExit(2)
     work = PATHS['work']
     if work.exists() and not a.keep and any(work.iterdir()):
-        archive = ROOT / "work_archive" / __import__("datetime").datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        archive = work.parent / "work_archive" / __import__("datetime").datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         archive.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(work, archive)
         print(f"INFO: previous work archived to {rel(archive)}")

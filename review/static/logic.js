@@ -266,6 +266,62 @@
       (!q || norm(g.id).includes(q) || g.texts.some(t => norm(t).includes(q)) || g.reqs.some(r => norm(r.id || r.raw).includes(q))));
   }
 
+  // Discrepancy Registry. Explicit work/discrepancies.json items take precedence; legacy open_questions
+  // are converted without losing data. A discrepancy is evidence, not an instruction and not a resolution.
+  const SOURCE_LABEL = { story: 'User Story', wiki: 'Wiki', figma: 'Figma', document: 'Document', implementation: 'Implementation', unknown: 'Unspecified' };
+  function sourceKinds(text) {
+    const s = String(text || ''), out = [];
+    if (/\b(?:BA|US|EPIC|FEATURE)-?\d+\b|\bAC-?\d+\b/i.test(s)) out.push('story');
+    if (/\bwiki\b|\bW\d+-\d+\b/i.test(s)) out.push('wiki');
+    if (/\bfigma\b|\b(?:макет|design)\b|\bM\d+-\d+\b/i.test(s)) out.push('figma');
+    if (/\b(?:реализац|implementation|фактическ)\b/i.test(s)) out.push('implementation');
+    return [...new Set(out)];
+  }
+  function discrepancyType(kinds, explicit, kind) {
+    if (explicit) return explicit;
+    const a = [...new Set(kinds)];
+    if (kind === 'conflict' && a.length === 1) return (SOURCE_LABEL[a[0]] || a[0]) + ' ↔ ' + (SOURCE_LABEL[a[0]] || a[0]);
+    return a.length > 1 ? a.map(k => SOURCE_LABEL[k] || k).join(' ↔ ') : a.length ? (SOURCE_LABEL[a[0]] || a[0]) + ' gap' : 'Missing information';
+  }
+  function discrepancyKind(text, kinds, explicit) {
+    if (explicit) return explicit;
+    const s = norm(text);
+    if (/(противореч|не сход|расхожд|\bvs\b|conflict|different)/.test(s) && kinds.length > 1) return 'conflict';
+    if (/(не определ|отсутств|unknown|missing|уточн|согласоват)/.test(s)) return 'missing';
+    return kinds.length > 1 ? 'conflict' : 'clarification';
+  }
+  function normalizeSource(src) {
+    if (!src) return null;
+    if (typeof src === 'string') return { kind: sourceKinds(src)[0] || 'unknown', label: src, ref: '', quote: '' };
+    return { kind: src.kind || 'unknown', label: src.label || src.title || SOURCE_LABEL[src.kind] || 'Source', ref: src.ref || src.url || '', quote: src.quote || src.text || '', version: src.version || src.date || '' };
+  }
+  function discrepancies(cases, items, explicitDoc) {
+    const legacy = openQuestions(cases, items), explicit = Array.isArray(explicitDoc) ? explicitDoc : ((explicitDoc && explicitDoc.items) || []);
+    const out = [], byId = new Map();
+    const push = d => { const id = String(d.id || 'D' + (out.length + 1)); if (byId.has(id)) return; const x = Object.assign({}, d, { id }); byId.set(id, x); out.push(x); };
+    explicit.forEach((d, i) => {
+      if (!d || typeof d !== 'object') return;
+      const text = String(d.summary || d.description || d.issue || ''), sources = (d.sources || [d.source_a, d.source_b]).map(normalizeSource).filter(Boolean);
+      const kinds = [...new Set(sources.map(s => s.kind).concat(sourceKinds(text)))];
+      const kind = discrepancyKind(text, kinds, d.kind);
+      push({ id: d.id || 'D' + (i + 1), texts: [text].filter(Boolean), kind, type: discrepancyType(kinds, d.type, kind), severity: d.severity || (d.blocks ? 'blocking' : 'major'), status: d.status || 'new',
+        owner: d.owner || '', decision: d.decision || '', sources, cases: d.cases || [], reqs: (d.requirements || d.reqs || []).map(r => typeof r === 'string' ? { id: r, raw: r } : r), evidence: d.evidence || [], explicit: true });
+    });
+    legacy.forEach(g => {
+      if (byId.has(g.id)) return;
+      const text = g.texts.join(' '), kinds = sourceKinds(text + ' ' + g.evidence.join(' '));
+      const kind = discrepancyKind(text, kinds, g.kinds.includes('requirement') ? 'conflict' : null);
+      const sources = kinds.map(k => ({ kind: k, label: SOURCE_LABEL[k], ref: g.evidence.filter(e => sourceKinds(e).includes(k)).join(', '), quote: '' }));
+      push(Object.assign({}, g, { kind, type: discrepancyType(kinds, null, kind), severity: kind === 'conflict' ? 'major' : 'minor', status: 'new', owner: '', decision: '', sources, explicit: false }));
+    });
+    return out;
+  }
+  function filterDiscrepancies(list, f) {
+    f = f || {}; const q = norm(f.q), kind = f.kind || 'all';
+    return (list || []).filter(d => (kind === 'all' || d.kind === kind || (d.sources || []).some(s => s.kind === kind)) &&
+      (!q || [d.id, d.type, d.status, d.severity, d.owner, d.decision].concat(d.texts || [], (d.sources || []).flatMap(s => [s.label, s.ref, s.quote]), (d.reqs || []).map(r => r.id || r.raw)).some(v => norm(v).includes(q))));
+  }
+
   /** Adaptive Review Block: поле QA Comment раскрыто всегда при Needs Fix; при Pending / Approved — только по действию QA. */
   const commentExpanded = (status, userOpen) => status === 'needs_fix' || !!userOpen;
   /** Состояние кнопок экспорта. QA Decisions не учитываются иначе, чем через счётчики — решение не меняется. */
@@ -356,6 +412,6 @@
     filterCases, neighbor, normalizeCase, stable, sameCase, hash, caseHash, validCase, moveItem, emptyStep, storyOf, deriveMeta,
     COVERAGE_FILTERS, COVERAGE_FILTER_LABEL, filterCoverage, coverageFilterCounts, aiReviewRequired, coverageBucket, BUCKET_LABEL,
     coverageSummary, acKey, conflictSides, groupByStory, pct, fmtTime,
-    stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, exportView, commentExpanded,
+    stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, SOURCE_LABEL, exportView, commentExpanded,
     fieldOptions, optionLabel, reservedTags, freeTags, setLevel, setLayer, addTags, removeTag, caseKindOf, setCaseKind, tagWarnings, DEFAULT_FIELDS, fieldsOr };
 });

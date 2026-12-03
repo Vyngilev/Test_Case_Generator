@@ -8,19 +8,74 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 import json, copy, os, re, sys, threading, webbrowser, hashlib, time
 ROOT=Path(__file__).resolve().parents[1]
-DRAFT=ROOT/'output/draft/cases.json'
-STATE=ROOT/'output/review_state.json'
-APPROVED=ROOT/'output/approved/approved_cases.json'
+JOBS_ROOT=ROOT/'jobs'
+JOBS_INDEX=JOBS_ROOT/'index.json'
+ACTIVE_JOB_FILE=JOBS_ROOT/'active.json'
+JOB_ID_RE=re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}')
+ACTIVE_JOB='legacy'
+DRAFT=STATE=APPROVED=QASE_JSON=EXPORT_META=SESSION=DISCREPANCIES=AI_REVIEWS=AC_DOC=None
 # Qase JSON (готов к ручному импорту) и метаданные экспорта: отпечаток данных, по которому определяется устаревание.
-QASE_JSON=ROOT/'output/approved/qase_approved_ru.json'
-EXPORT_META=ROOT/'output/approved/export_meta.json'
 # Сессия ревью: несохранённые черновики (автосохранение из Dashboard) и состояние «перерыв».
 # Не влияет на решения QA (review_state.json) и на cases.json, пока QA не сохранит правку.
-SESSION=ROOT/'output/review_session.json'
+# Нормализованный реестр расхождений, который формируется на этапе Requirements Analysis.
+# Файл необязателен: старые пакеты продолжают работать через open_questions кейсов и ac.json.
 HTML=Path(__file__).with_name('index.html')
 # Статика Dashboard: только файлы из whitelist (без обхода каталогов).
 STATIC_DIR=Path(__file__).with_name('static')
 STATIC={'app.css':'text/css; charset=utf-8','app.js':'application/javascript; charset=utf-8','logic.js':'application/javascript; charset=utf-8'}
+
+def job_base(job):
+    return ROOT if job=='legacy' else JOBS_ROOT/job
+
+def set_active_job(job, persist=True):
+    """Point all mutable review files at one feature workspace."""
+    global ACTIVE_JOB,DRAFT,STATE,APPROVED,QASE_JSON,EXPORT_META,SESSION,DISCREPANCIES,AI_REVIEWS,AC_DOC
+    if job!='legacy' and not JOB_ID_RE.fullmatch(str(job or '')): raise ValueError('Invalid feature ID')
+    base=job_base(job)
+    if job!='legacy' and not base.is_dir(): raise ValueError('Feature workspace not found')
+    ACTIVE_JOB=job
+    DRAFT=base/'output/draft/cases.json';STATE=base/'output/review_state.json'
+    APPROVED=base/'output/approved/approved_cases.json';QASE_JSON=base/'output/approved/qase_approved_ru.json'
+    EXPORT_META=base/'output/approved/export_meta.json';SESSION=base/'output/review_session.json'
+    DISCREPANCIES=base/'work/discrepancies.json';AI_REVIEWS=base/'output/ai_reviews.json';AC_DOC=base/'work/ac.json'
+    if persist: write(ACTIVE_JOB_FILE,{'job':job})
+
+def job_summary(base,draft):
+    state=load(base/'output/review_state.json',{'reviews':{}});rv=state.get('reviews',{})
+    counts={'approved':0,'needs_fix':0,'pending':0}
+    in_qase=0
+    for i,c in enumerate(draft.get('cases',[])):
+        st=effective_review(c,rv.get(ckey(c,i),{})).get('status','pending')
+        counts[st if st in counts else 'pending']+=1
+        if c.get('id') is not None or c.get('qase_id') is not None or str(c.get('case_key','')).startswith('QASE-'): in_qase+=1
+    em=load(base/'output/approved/export_meta.json',{})
+    qase=base/'output/approved/qase_approved_ru.json'
+    export='ready' if em.get('valid') and qase.exists() and em.get('fingerprint')==export_fingerprint(draft,state) else ('stale' if em else 'none')
+    return {**counts,'in_qase':in_qase,'export':export}
+
+def jobs_data():
+    meta=load(JOBS_INDEX,{'jobs':{}}).get('jobs',{})
+    legacy=load(ROOT/'output/draft/cases.json',{'project':'','cases':[]})
+    legacy_title=legacy.get('project') or next(iter(legacy.get('suite_path') or []),'') or 'Legacy workspace'
+    rows=[{'id':'legacy','title':legacy_title,'legacy':True,'cases':len(legacy.get('cases',[])),**job_summary(ROOT,legacy)}]
+    if JOBS_ROOT.exists():
+        for p in sorted(JOBS_ROOT.iterdir()):
+            if p.is_dir() and JOB_ID_RE.fullmatch(p.name):
+                d=load(p/'output/draft/cases.json',{'cases':[]})
+                title=(meta.get(p.name) or {}).get('title') or d.get('project') or next(iter(d.get('suite_path') or []),'') or p.name
+                rows.append({'id':p.name,'title':title,'cases':len(d.get('cases',[])),**job_summary(p,d)})
+    return rows
+
+def create_job(job,title):
+    if not JOB_ID_RE.fullmatch(str(job or '')) or job=='legacy': raise ValueError('Feature ID: letters, numbers, dot, underscore or dash')
+    base=JOBS_ROOT/job
+    if base.exists(): raise ValueError('Feature workspace already exists')
+    (base/'work').mkdir(parents=True);(base/'output/draft').mkdir(parents=True);(base/'output/approved').mkdir(parents=True)
+    title=str(title or job).strip()[:120] or job
+    write(base/'output/draft/cases.json',{'project':title,'suite_path':[title],'cases':[]})
+    write(base/'output/review_state.json',{'reviews':{}});write(base/'work/discrepancies.json',{'items':[]})
+    idx=load(JOBS_INDEX,{'jobs':{}});idx.setdefault('jobs',{})[job]={'title':title,'created_at':now_iso()};write(JOBS_INDEX,idx)
+    set_active_job(job);return {'id':job,'title':title}
 
 # --- Состояние сервера и авто-остановка по бездействию ---
 # QA_REVIEW_IDLE_MIN — минут бездействия до остановки (0 = никогда); за WARN_BEFORE_S до остановки
@@ -88,6 +143,11 @@ def drop_draft(key):
 
 def now_iso(): return time.strftime('%Y-%m-%dT%H:%M:%S')
 
+# Restore the last selected feature. A missing/deleted workspace safely falls back to legacy data.
+_initial_job=os.environ.get('QA_JOB') or load(ACTIVE_JOB_FILE,{}).get('job','legacy')
+try: set_active_job(_initial_job,persist=False)
+except ValueError: set_active_job('legacy',persist=False)
+
 def ckey(c,i):
     return str(c.get('case_key') or i)
 
@@ -152,7 +212,7 @@ def coverage(draft,ai_reviews,reviews=None):
     Вердикт AI Reviewer и конфликты — отдельные признаки (attention / conflict), из покрытия не вычитаются.
     Трассировка в данных кейсов не меняется. Ключи covered/disputed/uncovered сохранены для совместимости."""
     reviews=reviews or {}
-    ac_doc=load(ROOT/'work/ac.json',{'items':[],'uncovered':[]})
+    ac_doc=load(AC_DOC,{'items':[],'uncovered':[]})
     reasons={u.get('id'):str(u.get('reason','')) for u in ac_doc.get('uncovered',[]) if isinstance(u,dict)}
     linked={}
     for i,c in enumerate(draft.get('cases',[])):
@@ -192,7 +252,10 @@ def export_status(draft,state):
 
 def run_script(*args):
     import subprocess
-    r=subprocess.run([sys.executable,*args],cwd=ROOT,capture_output=True,text=True,timeout=120)
+    env=os.environ.copy()
+    if ACTIVE_JOB=='legacy': env.pop('QA_JOB',None)
+    else: env['QA_JOB']=ACTIVE_JOB
+    r=subprocess.run([sys.executable,*args],cwd=ROOT,env=env,capture_output=True,text=True,timeout=120)
     return r.returncode,(r.stdout+r.stderr).strip()
 
 def build_qase_export():
@@ -238,9 +301,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(b)
         elif self.path=='/api/data':
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
-            draft=load(DRAFT,{'project':'','cases':[]}); state=load(STATE,{'reviews':{}}); ai=load(ROOT/'output/ai_reviews.json',{})
+            draft=load(DRAFT,{'project':'','cases':[]}); state=load(STATE,{'reviews':{}}); ai=load(AI_REVIEWS,{})
             rv=reviews_by_index(draft,state)
-            self.reply({'draft':draft,'state':{'reviews':rv},'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'coverage':coverage(draft,ai,rv),'session':load_session(),'export':export_status(draft,state),'fields':review_fields()})
+            discrepancies=load(DISCREPANCIES,{'items':[]})
+            self.reply({'draft':draft,'state':{'reviews':rv},'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'coverage':coverage(draft,ai,rv),'discrepancies':discrepancies,'session':load_session(),'export':export_status(draft,state),'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
         elif self.path=='/api/export/download':
             # Выдаётся только актуальный и валидный Qase JSON; устаревший — 409 (нужно сформировать заново).
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
@@ -269,6 +333,13 @@ class Handler(BaseHTTPRequestHandler):
                 print('▶ Сервер снова работает (Start server в Dashboard).',flush=True)
                 return self.reply({'ok':True,**server_status(self.server.server_address[1])})
             if not payload.get('auto'): touch()
+            if self.path=='/api/job_create':
+                job=create_job(str(payload.get('id','')).strip(),payload.get('title'))
+                return self.reply({'ok':True,'job':job,'active_job':ACTIVE_JOB,'jobs':jobs_data()})
+            if self.path=='/api/job_select':
+                job=str(payload.get('id','')).strip()
+                set_active_job(job)
+                return self.reply({'ok':True,'active_job':ACTIVE_JOB,'jobs':jobs_data()})
             if self.path=='/api/autosave':
                 # Черновик текущего кейса: без изменения cases.json и решений QA.
                 draft=load(DRAFT,{'cases':[]});i=payload.get('index')

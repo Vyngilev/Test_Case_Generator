@@ -14,7 +14,7 @@
   };
 
   const S = {
-    data: null, selected: 0, tab: 'cases', mode: 'view',
+    data: null, selected: 0, tab: 'cases', mode: 'view', home: true,
     filters: { q: '', status: 'all', priority: 'all' },
     cov: { q: '', status: 'all', story: 'all', view: 'table', group: true, panel: null },
     ws: {},          // рабочие копии по case_key: {case, comment, restored}
@@ -28,6 +28,68 @@
     busy: false, save: { state: 'idle' },
     pausedView: false, stopped: false, restarting: false, loaded: false, loadError: '',
   };
+
+  // ---------------- Pretty selects ----------------
+  // Native macOS menus cannot be styled consistently. Keep the real <select> as the data/form contract,
+  // and mirror it with an accessible Dashboard-styled listbox.
+  const selectTone = (id, value) => {
+    const v = String(value || '').toLowerCase();
+    if (id.includes('status') || ['approved', 'pending', 'needs_fix', 'actual', 'draft', 'deprecated', 'ai-reviewed'].includes(v))
+      return ({ approved: 'green', actual: 'green', pending: 'grey', draft: 'violet', needs_fix: 'red', deprecated: 'grey', 'ai-reviewed': 'violet' })[v] || 'grey';
+    if (id.includes('priority') || ['high', 'medium', 'low', 'undefined'].includes(v))
+      return ({ high: 'red', medium: 'amber', low: 'blue', undefined: 'grey', all: 'grey' })[v] || 'grey';
+    if (id.includes('story')) return v === 'all' ? 'violet' : 'blue';
+    if (id.includes('layer')) return 'blue';
+    if (id.includes('level')) return 'violet';
+    return 'neutral';
+  };
+  function closePrettySelects(except) {
+    document.querySelectorAll('.pretty-select.open').forEach(w => {
+      if (w === except) return;
+      w.classList.remove('open');
+      const b = w.querySelector('.ps-trigger'), m = w.querySelector('.ps-menu');
+      if (b) b.setAttribute('aria-expanded', 'false');
+      if (m) m.hidden = true;
+    });
+  }
+  function enhanceSelect(sel) {
+    if (!sel || sel.dataset.pretty === '1') return;
+    sel.dataset.pretty = '1';
+    const wrap = document.createElement('div'); wrap.className = 'pretty-select';
+    sel.parentNode.insertBefore(wrap, sel); wrap.appendChild(sel);
+    sel.classList.add('ps-native'); sel.tabIndex = -1; sel.setAttribute('aria-hidden', 'true');
+    const trigger = document.createElement('button'); trigger.type = 'button'; trigger.className = 'ps-trigger'; trigger.setAttribute('aria-haspopup', 'listbox'); trigger.setAttribute('aria-expanded', 'false');
+    const menu = document.createElement('div'); menu.className = 'ps-menu'; menu.setAttribute('role', 'listbox'); menu.hidden = true;
+    wrap.append(trigger, menu);
+    const sync = () => {
+      const opts = [...sel.options], current = opts.find(o => o.value === sel.value) || opts[0];
+      trigger.innerHTML = '<span class="ps-dot ' + selectTone(sel.id, current && current.value) + '"></span><span class="ps-label">' + esc(current ? current.textContent : '—') + '</span><span class="ps-chevron" aria-hidden="true"></span>';
+      menu.innerHTML = '';
+      opts.forEach((o, index) => {
+        const item = document.createElement('button'); item.type = 'button'; item.className = 'ps-option'; item.setAttribute('role', 'option'); item.setAttribute('aria-selected', String(o.value === sel.value)); item.disabled = o.disabled;
+        item.innerHTML = '<span class="ps-dot ' + selectTone(sel.id, o.value) + '"></span><span class="ps-label">' + esc(o.textContent) + '</span><span class="ps-check" aria-hidden="true">✓</span>';
+        item.addEventListener('click', e => { e.stopPropagation(); if (o.disabled) return; sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); closePrettySelects(); menu.hidden = true; sync(); trigger.focus(); });
+        item.addEventListener('mousemove', () => { menu.querySelectorAll('.kbd').forEach(x => x.classList.remove('kbd')); item.classList.add('kbd'); });
+        item.dataset.index = index; menu.appendChild(item);
+      });
+    };
+    const setOpen = on => { closePrettySelects(on ? wrap : null); wrap.classList.toggle('open', on); trigger.setAttribute('aria-expanded', String(on)); menu.hidden = !on; if (on) { const cur = menu.querySelector('[aria-selected=true]'); if (cur) { cur.classList.add('kbd'); cur.scrollIntoView({ block: 'nearest' }); } } };
+    trigger.addEventListener('click', e => { e.stopPropagation(); setOpen(!wrap.classList.contains('open')); });
+    trigger.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { setOpen(false); return; }
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' '].includes(e.key)) return;
+      e.preventDefault(); if (!wrap.classList.contains('open')) { setOpen(true); return; }
+      const items = [...menu.querySelectorAll('.ps-option:not(:disabled)')], cur = menu.querySelector('.ps-option.kbd') || menu.querySelector('[aria-selected=true]'); let i = Math.max(0, items.indexOf(cur));
+      if (e.key === 'Enter' || e.key === ' ') { (cur || items[0]).click(); return; }
+      i = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : Math.max(0, Math.min(items.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
+      items.forEach(x => x.classList.remove('kbd')); if (items[i]) { items[i].classList.add('kbd'); items[i].scrollIntoView({ block: 'nearest' }); }
+    });
+    sel.addEventListener('change', sync); sync();
+  }
+  const enhanceSelects = root => (root || document).querySelectorAll('select.select').forEach(enhanceSelect);
+  document.addEventListener('click', () => closePrettySelects());
+  new MutationObserver(records => records.forEach(r => r.addedNodes.forEach(n => { if (n.nodeType === 1) { if (n.matches && n.matches('select.select')) enhanceSelect(n); enhanceSelects(n); } }))).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('DOMContentLoaded', () => enhanceSelects(document));
 
   // ---------------- API ----------------
   async function api(path, body) {
@@ -303,7 +365,7 @@
     $('tab-coverage-count').textContent = cv.summary ? cv.summary.covered + '/' + cv.summary.total : (cv.total || '');
     $('tab-questions-count').textContent = questions().length;
   }
-  const questions = () => L.openQuestions(cases(), covItems());
+  const questions = () => L.discrepancies(cases(), covItems(), S.data && S.data.discrepancies);
   function exportHtml(c, ex) {
     const e = S.data.export || {}, n = c.approved;
     const btn = '<button class="btn primary" data-act="export"' + (n && !S.exporting ? '' : ' disabled') + ' title="' + esc(n ? 'Build Qase JSON from approved test cases only (' + n + ' of ' + c.total + '). Runs the existing exporter and validation. Nothing is sent to Qase.' : 'No approved test cases yet') + '">' +
@@ -804,35 +866,35 @@
       '</tbody></table><p class="cov-note">● — link from the test case. Colour = QA decision: green — Approved, red — Needs Fix, grey — Pending.</p></div>';
   }
 
-  // ---------------- Render: Open Questions ----------------
-  // Только чтение существующих данных: open_questions кейсов + конфликты требований из ac.json. Статус в данных не хранится — не выводится.
+  // ---------------- Render: Discrepancy Registry ----------------
   function renderQuestions() {
     const root = $('view-questions'); if (!root) return;
     if (S.loadError) { root.innerHTML = '<div class="notice err">Data not loaded: ' + esc(S.loadError) + '</div>'; return; }
-    const all = questions(), cnt = k => all.filter(g => k === 'all' || g.kinds.includes(k)).length;
-    const conf = all.filter(g => g.kinds.includes('requirement')).length;
+    const all = questions(), cnt = k => all.filter(g => k === 'all' || g.kind === k || (g.sources || []).some(s => s.kind === k)).length;
+    const conf = all.filter(g => g.kind === 'conflict').length, blocking = all.filter(g => g.severity === 'blocking').length;
     root.innerHTML =
-      '<section class="oq-summary"><div class="cv-title"><h2>Open Questions</h2><span class="pill outline" title="Questions are read from the data and are not resolved here">Read-only</span></div>' +
-        '<div class="oq-metrics"><span><b>' + all.length + '</b> total</span><span><b>' + all.filter(g => !g.auto).length + '</b> with ID</span>' + (conf ? '<span class="warn-t"><b>' + conf + '</b> linked to a requirement conflict</span>' : '') + '</div>' +
-        '<div class="cv-tools2"><div class="chips" role="group" aria-label="Question source">' + [['all', 'All'], ['case', 'From test cases'], ['requirement', 'Requirement conflicts']].map(([k, l]) =>
+      '<section class="oq-summary"><div class="cv-title"><h2>Discrepancy Registry</h2><span class="pill outline" title="Evidence is read-only; decisions are recorded in the source registry">Read-only</span></div>' +
+        '<div class="oq-metrics"><span><b>' + all.length + '</b> total</span><span class="warn-t"><b>' + conf + '</b> conflicts</span>' + (blocking ? '<span class="err-t"><b>' + blocking + '</b> blocking</span>' : '') + '</div>' +
+        '<div class="cv-tools2"><div class="chips" role="group" aria-label="Discrepancy type">' + [['all', 'All'], ['conflict', 'Conflicts'], ['missing', 'Missing info'], ['story', 'User Story'], ['wiki', 'Wiki'], ['figma', 'Figma']].map(([k, l]) =>
           '<button class="chip" data-act="oq-kind" data-v="' + k + '" aria-pressed="' + (S.oq.kind === k) + '">' + l + ' <b>' + cnt(k) + '</b></button>').join('') + '</div>' +
-          '<label class="sr-only" for="oq-q">Search questions</label><input class="input" id="oq-q" type="search" placeholder="Search ID, text or requirement" value="' + esc(S.oq.q) + '" autocomplete="off"><span class="list-meta" id="oq-count"></span></div></section>' +
+          '<label class="sr-only" for="oq-q">Search discrepancies</label><input class="input" id="oq-q" type="search" placeholder="Search ID, source, requirement or text" value="' + esc(S.oq.q) + '" autocomplete="off"><span class="list-meta" id="oq-count"></span></div></section>' +
       '<div class="oq-scroll" id="oq-scroll"></div>';
     renderQuestionTable();
   }
   function renderQuestionTable() {
     const sc = $('oq-scroll'); if (!sc) return;
-    const all = questions(), list = L.filterQuestions(all, S.oq), cs = cases();
+    const all = questions(), list = L.filterDiscrepancies(all, S.oq), cs = cases();
     $('oq-count').textContent = list.length + ' of ' + all.length;
-    if (!all.length) { sc.innerHTML = '<div class="empty">No open questions in the current data.</div>'; return; }
-    if (!list.length) { sc.innerHTML = '<div class="empty">No questions match the search or filter.</div>'; return; }
-    sc.innerHTML = '<table class="tm oq-tbl"><thead><tr><th scope="col" class="c-oid">ID</th><th scope="col">Description</th><th scope="col" class="c-oreq">Requirement</th><th scope="col" class="c-otc">Test case</th><th scope="col" class="c-oev">Evidence</th></tr></thead><tbody>' +
-      list.map(g => '<tr class="' + (g.kinds.includes('requirement') ? 'oq-conflict' : '') + '"><td class="c-oid"><b class="mono">' + esc(g.id) + '</b>' + (g.kinds.includes('requirement') ? '<span class="cov-pill b-conflict">Conflict</span>' : '') + '</td>' +
-        '<td>' + g.texts.map(t => '<div class="oq-text">' + esc(t) + '</div>').join('') + '</td>' +
+    if (!all.length) { sc.innerHTML = '<div class="empty">No discrepancies or missing-information records in the current data.</div>'; return; }
+    if (!list.length) { sc.innerHTML = '<div class="empty">No discrepancies match the search or filter.</div>'; return; }
+    const source = s => '<div class="oq-source"><b>' + esc((L.SOURCE_LABEL || {})[s.kind] || s.label || 'Source') + '</b>' + (s.label && s.label !== (L.SOURCE_LABEL || {})[s.kind] ? '<span>' + esc(s.label) + '</span>' : '') + (s.ref ? '<span class="mono">' + esc(s.ref) + '</span>' : '') + (s.version ? '<span>' + esc(s.version) + '</span>' : '') + (s.quote ? '<q>' + esc(s.quote) + '</q>' : '') + '</div>';
+    sc.innerHTML = '<table class="tm oq-tbl"><thead><tr><th scope="col" class="c-oid">ID / status</th><th scope="col">Discrepancy</th><th scope="col" class="c-osrc">Sources</th><th scope="col" class="c-oreq">Impact</th><th scope="col" class="c-oev">Evidence</th></tr></thead><tbody>' +
+      list.map(g => '<tr class="' + (g.kind === 'conflict' ? 'oq-conflict' : '') + '"><td class="c-oid"><b class="mono">' + esc(g.id) + '</b><span class="cov-pill dq-' + esc(g.kind) + '">' + esc(g.kind) + '</span><span class="dq-meta">' + esc(g.severity) + ' · ' + esc(g.status) + '</span></td>' +
+        '<td><b class="dq-type">' + esc(g.type) + '</b>' + g.texts.map(t => '<div class="oq-text">' + esc(t) + '</div>').join('') + (g.decision ? '<div class="dq-decision"><b>Decision:</b> ' + esc(g.decision) + '</div>' : '') + (g.owner ? '<div class="dq-owner">Owner: ' + esc(g.owner) + '</div>' : '') + '</td>' +
+        '<td class="c-osrc">' + (g.sources && g.sources.length ? g.sources.map(source).join('<span class="oq-vs">↕</span>') : '<span class="dash">Source pair not structured</span>') + '</td>' +
         '<td class="c-oreq">' + (g.reqs.length ? g.reqs.map(r => r.id ? '<button class="link mono" data-act="goto-req" data-id="' + esc(r.id) + '" title="Open in Requirements Coverage">' + esc(r.id) + '</button>' : '<span class="mono muted" title="Not resolved to a requirement ID">' + esc(r.raw) + '</span>').join('<br>') : '<span class="dash">—</span>') + '</td>' +
-        '<td class="c-otc">' + (g.cases.length ? g.cases.map(x => '<button class="tc-link" data-act="open-case" data-i="' + x.index + '" title="' + esc((cs[x.index] || {}).title || '') + '"><b>TC ' + (x.index + 1) + '</b> <span class="mono">' + esc(x.key) + '</span></button>').join('') : '<span class="dash">—</span>') + '</td>' +
-        '<td class="c-oev">' + (g.evidence.length ? g.evidence.map(e => '<span class="mono ev-chip">' + esc(e) + '</span>').join('') : '<span class="dash">—</span>') + '</td></tr>').join('') +
-      '</tbody></table><p class="cov-note">IDs and references are taken from the question text (e.g. “C1:”, “US-46000 AC-11”, “W1-7”). Questions without an ID are numbered per test case. Conflicts are not resolved automatically — a BA / PO / QA decision is needed.</p>';
+        '<td class="c-oev">' + (g.cases.length ? g.cases.map(x => '<button class="tc-link" data-act="open-case" data-i="' + x.index + '" title="' + esc((cs[x.index] || {}).title || '') + '"><b>TC ' + (x.index + 1) + '</b> <span class="mono">' + esc(x.key || '') + '</span></button>').join('') : '') + (g.evidence.length ? g.evidence.map(e => '<span class="mono ev-chip">' + esc(e) + '</span>').join('') : (!g.cases.length ? '<span class="dash">—</span>' : '')) + '</td></tr>').join('') +
+      '</tbody></table><p class="cov-note">The registry combines structured work/discrepancies.json records with legacy open_questions and ac.json conflicts. Conflicts are never resolved automatically: the authoritative source, decision and owner must be recorded by BA / PO / Design / DEV.</p>';
   }
 
   // ---------------- Display settings ----------------
@@ -848,6 +910,23 @@
   }
   function render() {
     if (!S.data && !S.loadError) return;
+    $('view-projects').hidden = !S.home;
+    $('top-zone').hidden = S.home;
+    if (S.home) {
+      TABS.forEach(t => $('view-' + t).hidden = true);
+      $('project-list').innerHTML = ((S.data && S.data.jobs) || []).map(j => {
+        const stat = '<span class="project-stats">' +
+          '<span class="project-stat approved">Approved <b>' + (j.approved || 0) + '</b></span>' +
+          '<span class="project-stat needs_fix">Needs Fix <b>' + (j.needs_fix || 0) + '</b></span>' +
+          '<span class="project-stat pending">Pending <b>' + (j.pending || 0) + '</b></span>' +
+          (j.in_qase ? '<span class="project-stat qase">In Qase <b>' + j.in_qase + '</b></span>' : '') +
+          (j.export === 'ready' ? '<span class="project-stat json">✓ JSON ready</span>' : j.export === 'stale' ? '<span class="project-stat stale">JSON outdated</span>' : '') + '</span>';
+        return '<button class="project-link" data-act="project-open" data-job="' + esc(j.id) + '"><span class="project-name">' + esc(j.title || j.id) + '</span>' + stat + '</button>';
+      }).join('') ||
+        '<div class="empty">No features yet.</div>';
+      $('top-project').hidden = true;
+      return;
+    }
     applyPanels(); renderTabs();
     if (S.data) { renderOverview(); renderList(); }
     $('f-q').value = S.filters.q; $('f-status').value = S.filters.status; $('f-priority').value = S.filters.priority;
@@ -873,6 +952,8 @@
     if (t.closest('#ws-menu') && !['density'].includes(a)) toggleMenu(false);
     switch (a) {
       case 'menu': toggleMenu(); break;
+      case 'projects-home': S.home = true; render(); break;
+      case 'project-open': await switchJob(t.dataset.job, true); break;
       case 'select': selectCase(+t.dataset.i); break;
       case 'open-case': await selectCase(+t.dataset.i); break;
       case 'tab': setTab(t.dataset.tab); break;
@@ -1048,6 +1129,32 @@
   async function reloadData() {
     try { if (dirty()) await autosave(); await reload(); S.loadError = ''; render(); toast('Data reloaded.'); }
     catch (e) { toast('Reload failed: ' + e.message, 'error'); }
+  }
+  // Новая фича: сервер создаёт jobs/<ID>/ и делает её активной — сначала сохраняем черновики текущей.
+  async function createJob(form) {
+    const id = form.elements.job_id.value.trim(), title = form.elements.job_title.value.trim();
+    if (!id || S.busy) return;
+    S.busy = true;
+    try {
+      clearTimeout(autoTimer); await flushAll();
+      await api('job_create', { id, title: title || id });
+      S.ws = {}; S.drafts = {}; S.autosaved = {}; S.selected = 0; S.save = { state: 'idle' };
+      form.reset(); await reload(); S.home = true; render();
+      toast('Feature ' + id + ' created and selected. Run the scripts with --job ' + id + '.');
+    } catch (e) { toast('Could not create feature: ' + e.message, 'error', 8000); }
+    finally { S.busy = false; }
+  }
+  document.addEventListener('submit', e => { if (e.target.id === 'job-new') { e.preventDefault(); createJob(e.target); } });
+  async function switchJob(id, openProject) {
+    if (!id) return;
+    if (id === (S.data && S.data.active_job)) { if (openProject) { S.home = false; render(); } return; }
+    S.busy = true;
+    try {
+      clearTimeout(autoTimer); await flushAll(); await api('job_select', { id });
+      S.ws = {}; S.drafts = {}; S.autosaved = {}; S.selected = 0; S.save = { state: 'idle' };
+      await reload(); S.home = !openProject; render();
+    } catch (e) { toast('Could not switch feature: ' + e.message, 'error', 8000); await reload(); render(); }
+    finally { S.busy = false; }
   }
   // Экспорт Qase JSON: актуальные данные → существующая структурная валидация + dashboard_adapter.py + validate_qase_cases.py (сервер).
   // Только Approved. Ничего не отправляется в Qase. Решения QA не меняются.
