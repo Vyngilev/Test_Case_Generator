@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Шаг 0 (без LLM): подготовить компактный вход для Generator и Reviewer.
 
-  python3 scripts/prepare.py requirements/<file>.txt [--job FEATURE-ID] [--sample samples/qase_export_sample.json] [--keep] [--sources <registry>]
+  python3 scripts/prepare.py requirements/<file>.txt [--job FEATURE-ID] [--sample samples/qase_export_sample.json] [--keep] [--keep-registry] [--sources <registry>]
 
 Gate: перед подготовкой проверяет реестр связанных источников (scripts/source_links.py check).
 Нет реестра или вердикт BLOCKED (не изученные / недоступные документы без решения QA) → exit 2, work/ не трогается.
@@ -19,7 +19,7 @@ import shutil
 import os
 import re
 from pathlib import Path
-from _common import ROOT, PATHS, CONFIG, load, save, rel, iter_qase_cases
+from _common import ROOT, PATHS, CONFIG, JOB, load, save, rel, iter_qase_cases
 import source_links
 
 
@@ -53,6 +53,8 @@ if __name__ == '__main__':
     ap.add_argument('requirement')
     ap.add_argument('--sample', default=str(ROOT / 'samples/qase_export_sample.json'))
     ap.add_argument('--keep', action='store_true')
+    ap.add_argument('--keep-registry', action='store_true',
+                    help='перенести work/discrepancies.json (решения QA) в новый пакет; с --job переносится всегда')
     ap.add_argument('--sources', help='реестр источников (по умолчанию ищется рядом с требованием)')
     a = ap.parse_args()
     reg_file = Path(a.sources).resolve() if a.sources else source_links.find_registry(a.requirement)
@@ -70,9 +72,20 @@ if __name__ == '__main__':
         archive.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(work, archive)
         print(f"INFO: previous work archived to {rel(archive)}")
+    # Реестр Requirements Review хранит решения людей — не терять его при пересоздании пакета.
+    registry, registry_doc = PATHS['discrepancies'], None
+    if registry.exists() and not a.keep:
+        doc = load(registry)
+        if JOB or a.keep_registry:
+            registry_doc = doc
+        elif any(isinstance(x, dict) and (x.get('decision') or x.get('status') not in (None, 'new')) for x in doc.get('items', [])):
+            print(f'WARNING: {rel(registry)} с решениями QA не перенесён (он в архиве). Для той же фичи запусти с --keep-registry или --job <ID>.')
     if work.exists() and not a.keep:
         shutil.rmtree(work)
     work.mkdir(parents=True, exist_ok=True)
+    if registry_doc is not None:
+        save(registry, registry_doc)
+        print(f'INFO: {rel(registry)} перенесён — решения QA сохранены')
     PATHS['req_numbered'].write_text(number_requirement(a.requirement), encoding='utf-8')
     save(PATHS['sources'], reg)
     if partial:

@@ -218,6 +218,38 @@ class TestExport(ServerCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
+class TestRequirementsReview(ServerCase):
+    def issue(self, **over):
+        x = {'id': 'REQ-001', 'type': 'discrepancy', 'question': 'Какой переход использовать?', 'context': '', 'severity': 'major',
+             'blocks_development': False, 'status': 'new', 'owner_roles': ['BA'], 'impact': [], 'sources': [], 'decision': None}
+        x.update(over); return x
+
+    def test_issue_decision_validation_and_history(self):
+        s, j = self.post('/api/requirements_issue', {'issue': self.issue(status='resolved')}, ok=False)
+        self.assertEqual(s, 400); self.assertIn('Resolved requires a decision', j['errors'])
+        self.post('/api/requirements_issue', {'issue': self.issue()})
+        self.post('/api/requirements_issue', {'issue': self.issue(status='resolved', decision='Redirect to Sign In', severity='blocking')})
+        saved = self.read('work/discrepancies.json')['items'][0]
+        self.assertEqual((saved['status'], saved['decision'], saved['severity']), ('resolved', 'Redirect to Sign In', 'blocking'))
+        self.assertEqual(len(saved['history']), 2)
+
+    def test_requirements_review_works_without_test_cases(self):
+        self.write('output/draft/cases.json', {'project': 'Empty', 'cases': []})
+        self.post('/api/requirements_issue', {'issue': self.issue(type='missing_requirement', question='Что происходит при таймауте?')})
+        data = self.get('/api/data')
+        self.assertEqual(data['draft']['cases'], []); self.assertEqual(data['discrepancies']['items'][0]['id'], 'REQ-001')
+
+    def test_legacy_v1_record_can_be_saved(self):
+        v1 = {'id': 'C1', 'kind': 'conflict', 'type': 'User Story ↔ Wiki', 'summary': 'Разные лимиты', 'severity': 'major', 'status': 'new',
+              'owner': 'BA', 'requirements': ['US46000-AC-11'], 'sources': []}
+        self.write('work/discrepancies.json', {'schema_version': 1, 'items': [v1]})
+        self.post('/api/requirements_issue', {'issue': dict(v1, status='resolved', decision='Лимит 10')})
+        saved = self.read('work/discrepancies.json')['items'][0]
+        self.assertEqual((saved['type'], saved['legacy_type'], saved['question'], saved['owner_roles'], saved['status'], saved['decision']),
+                         ('discrepancy', 'User Story ↔ Wiki', 'Разные лимиты', ['BA'], 'resolved', 'Лимит 10'))
+        self.assertEqual(saved['affected_requirements'], ['US46000-AC-11'])
+
+
 class TestQaseJsonExport(ServerCase):
     """Session 1: Export approved (N) → Qase JSON (существующие dashboard_adapter.py + validate_qase_cases.py), JSON ready / outdated."""
     cases = [make_case('K-001', 'BA1-AC-1: L1'),

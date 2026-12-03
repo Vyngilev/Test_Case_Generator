@@ -23,7 +23,7 @@
     panels: { left: false, right: true },    // false = развернута; Review Insights при первом открытии свёрнута (ТЗ п.8)
     leftW: LEFT_W.def, showData: false,      // ширина списка и «Show Test Data» (по умолчанию выключено) — UI preferences
     sections: { description: true, preconditions: false, postconditions: false },
-    oq: { q: '', kind: 'all' }, cmtOpen: {}, stopping: false, exporting: false, autoExport: 0,
+    oq: { q: '', kind: 'open' }, cmtOpen: {}, stopping: false, exporting: false, autoExport: 0,
     density: 'comfortable', overviewHidden: false,
     busy: false, save: { state: 'idle' },
     pausedView: false, stopped: false, restarting: false, loaded: false, loadError: '',
@@ -96,7 +96,7 @@
     const r = await fetch('/api/' + path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
     let j = {};
     try { j = await r.json(); } catch (e) { /* не JSON */ }
-    if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+    if (!r.ok) { const err = new Error(j.error || ('HTTP ' + r.status)); err.data = j; err.status = r.status; throw err; } // data.errors — подробности для toast
     return j;
   }
   let queue = Promise.resolve();
@@ -870,14 +870,13 @@
   function renderQuestions() {
     const root = $('view-questions'); if (!root) return;
     if (S.loadError) { root.innerHTML = '<div class="notice err">Data not loaded: ' + esc(S.loadError) + '</div>'; return; }
-    const all = questions(), cnt = k => all.filter(g => k === 'all' || g.kind === k || (g.sources || []).some(s => s.kind === k)).length;
-    const conf = all.filter(g => g.kind === 'conflict').length, blocking = all.filter(g => g.severity === 'blocking').length;
+    const all = questions(), cnt = k => L.filterDiscrepancies(all, { kind: k }).length, sm = L.requirementsSummary(all);
     root.innerHTML =
-      '<section class="oq-summary"><div class="cv-title"><h2>Discrepancy Registry</h2><span class="pill outline" title="Evidence is read-only; decisions are recorded in the source registry">Read-only</span></div>' +
-        '<div class="oq-metrics"><span><b>' + all.length + '</b> total</span><span class="warn-t"><b>' + conf + '</b> conflicts</span>' + (blocking ? '<span class="err-t"><b>' + blocking + '</b> blocking</span>' : '') + '</div>' +
-        '<div class="cv-tools2"><div class="chips" role="group" aria-label="Discrepancy type">' + [['all', 'All'], ['conflict', 'Conflicts'], ['missing', 'Missing info'], ['story', 'User Story'], ['wiki', 'Wiki'], ['figma', 'Figma']].map(([k, l]) =>
+      '<section class="oq-summary"><div class="cv-title"><div><h2>Requirements Review</h2><p class="muted small">Questions to resolve before development. Test execution questions remain in Test Cases.</p></div><div class="row"><button class="btn sm" data-act="req-copy">Copy questions</button><button class="btn sm primary" data-act="req-export">Export Questions</button></div></div>' +
+        '<div class="oq-metrics"><span><b>' + sm.total + '</b> Total Issues</span><span><b>' + sm.open + '</b> Open</span><span class="err-t"><b>' + sm.blocking + '</b> Blocking</span><span class="ok-t"><b>' + sm.resolved + '</b> Resolved</span></div>' +
+        '<div class="cv-tools2"><div class="chips" role="group" aria-label="Requirements issue filter">' + [['all', 'All'], ['open', 'Open'], ['blocking', 'Blocking'], ['resolved', 'Resolved'], ['accepted_risk', 'Accepted Risk'], ['rejected', 'Rejected'], ['discrepancy', 'Discrepancy'], ['missing_requirement', 'Missing Requirement'], ['ambiguity', 'Ambiguity'], ['untestable_requirement', 'Untestable']].map(([k, l]) =>
           '<button class="chip" data-act="oq-kind" data-v="' + k + '" aria-pressed="' + (S.oq.kind === k) + '">' + l + ' <b>' + cnt(k) + '</b></button>').join('') + '</div>' +
-          '<label class="sr-only" for="oq-q">Search discrepancies</label><input class="input" id="oq-q" type="search" placeholder="Search ID, source, requirement or text" value="' + esc(S.oq.q) + '" autocomplete="off"><span class="list-meta" id="oq-count"></span></div></section>' +
+          '<label class="sr-only" for="oq-q">Search requirements issues</label><input class="input" id="oq-q" type="search" placeholder="Search ID, question, source, AC or story" value="' + esc(S.oq.q) + '" autocomplete="off"><span class="list-meta" id="oq-count"></span></div></section>' +
       '<div class="oq-scroll" id="oq-scroll"></div>';
     renderQuestionTable();
   }
@@ -885,16 +884,40 @@
     const sc = $('oq-scroll'); if (!sc) return;
     const all = questions(), list = L.filterDiscrepancies(all, S.oq), cs = cases();
     $('oq-count').textContent = list.length + ' of ' + all.length;
-    if (!all.length) { sc.innerHTML = '<div class="empty">No discrepancies or missing-information records in the current data.</div>'; return; }
-    if (!list.length) { sc.innerHTML = '<div class="empty">No discrepancies match the search or filter.</div>'; return; }
-    const source = s => '<div class="oq-source"><b>' + esc((L.SOURCE_LABEL || {})[s.kind] || s.label || 'Source') + '</b>' + (s.label && s.label !== (L.SOURCE_LABEL || {})[s.kind] ? '<span>' + esc(s.label) + '</span>' : '') + (s.ref ? '<span class="mono">' + esc(s.ref) + '</span>' : '') + (s.version ? '<span>' + esc(s.version) + '</span>' : '') + (s.quote ? '<q>' + esc(s.quote) + '</q>' : '') + '</div>';
-    sc.innerHTML = '<table class="tm oq-tbl"><thead><tr><th scope="col" class="c-oid">ID / status</th><th scope="col">Discrepancy</th><th scope="col" class="c-osrc">Sources</th><th scope="col" class="c-oreq">Impact</th><th scope="col" class="c-oev">Evidence</th></tr></thead><tbody>' +
-      list.map(g => '<tr class="' + (g.kind === 'conflict' ? 'oq-conflict' : '') + '"><td class="c-oid"><b class="mono">' + esc(g.id) + '</b><span class="cov-pill dq-' + esc(g.kind) + '">' + esc(g.kind) + '</span><span class="dq-meta">' + esc(g.severity) + ' · ' + esc(g.status) + '</span></td>' +
-        '<td><b class="dq-type">' + esc(g.type) + '</b>' + g.texts.map(t => '<div class="oq-text">' + esc(t) + '</div>').join('') + (g.decision ? '<div class="dq-decision"><b>Decision:</b> ' + esc(g.decision) + '</div>' : '') + (g.owner ? '<div class="dq-owner">Owner: ' + esc(g.owner) + '</div>' : '') + '</td>' +
-        '<td class="c-osrc">' + (g.sources && g.sources.length ? g.sources.map(source).join('<span class="oq-vs">↕</span>') : '<span class="dash">Source pair not structured</span>') + '</td>' +
-        '<td class="c-oreq">' + (g.reqs.length ? g.reqs.map(r => r.id ? '<button class="link mono" data-act="goto-req" data-id="' + esc(r.id) + '" title="Open in Requirements Coverage">' + esc(r.id) + '</button>' : '<span class="mono muted" title="Not resolved to a requirement ID">' + esc(r.raw) + '</span>').join('<br>') : '<span class="dash">—</span>') + '</td>' +
-        '<td class="c-oev">' + (g.cases.length ? g.cases.map(x => '<button class="tc-link" data-act="open-case" data-i="' + x.index + '" title="' + esc((cs[x.index] || {}).title || '') + '"><b>TC ' + (x.index + 1) + '</b> <span class="mono">' + esc(x.key || '') + '</span></button>').join('') : '') + (g.evidence.length ? g.evidence.map(e => '<span class="mono ev-chip">' + esc(e) + '</span>').join('') : (!g.cases.length ? '<span class="dash">—</span>' : '')) + '</td></tr>').join('') +
-      '</tbody></table><p class="cov-note">The registry combines structured work/discrepancies.json records with legacy open_questions and ac.json conflicts. Conflicts are never resolved automatically: the authoritative source, decision and owner must be recorded by BA / PO / Design / DEV.</p>';
+    if (!all.length) { sc.innerHTML = '<div class="empty"><b>No requirements issues yet.</b><br>Run Requirements Review Only or Full Analysis; test cases are not required.</div>'; return; }
+    if (!list.length) { sc.innerHTML = '<div class="empty">No requirements issues match the search or filters.</div>'; return; }
+    const source = s => '<div class="oq-source"><b>' + esc((L.SOURCE_LABEL || {})[s.kind] || s.label || 'Source') + '</b>' + (s.label && s.label !== (L.SOURCE_LABEL || {})[s.kind] ? '<span>' + esc(s.label) + '</span>' : '') + (s.ref ? '<span class="mono">' + esc(s.ref) + '</span>' : '') + (s.version ? '<span>' + esc(s.version) + '</span>' : '') + (s.quote ? '<q>' + esc(s.quote) + '</q>' : s.visual_description ? '<span>' + esc(s.visual_description) + '</span>' : '') + '</div>';
+    const opts = (vals, cur) => vals.map(v => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc((L.ISSUE_TYPE_LABEL || {})[v] || v.replaceAll('_', ' ')) + '</option>').join('');
+    sc.innerHTML = '<table class="tm oq-tbl"><thead><tr><th scope="col" class="c-oid">ID</th><th scope="col">Question</th><th scope="col">Type</th><th scope="col">Severity</th><th scope="col">Owner</th><th scope="col">Status</th><th scope="col">Sources</th></tr></thead><tbody>' +
+      list.map(g => '<tr class="' + (g.blocks_development ? 'oq-conflict' : '') + '"><td class="c-oid"><b class="mono">' + esc(g.id) + '</b></td><td><details class="req-detail"><summary><b>' + esc(g.question || g.texts[0] || '—') + '</b></summary><div class="req-card">' +
+        (g.context ? '<section><small>Context</small><p>' + esc(g.context) + '</p></section>' : '') + '<section><small>Evidence</small>' + ((g.sources || []).map(source).join('') || '<span class="dash">No structured evidence</span>') + '</section>' +
+        ((g.impact || []).length ? '<section><small>Impact</small><p>' + g.impact.map(esc).join(' · ') + '</p></section>' : '') + ((g.possible_options || []).length ? '<section><small>Possible Options</small><ul>' + g.possible_options.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></section>' : '') +
+        '<section class="req-edit"><small>QA decision</small><div class="row"><label>Severity<select class="select req-severity">' + opts(['blocking','major','minor'], g.severity) + '</select></label><label>Status<select class="select req-status">' + opts(L.REQ_STATUS || [], g.status) + '</select></label></div><label>Decision / rationale<textarea class="input req-decision" rows="3">' + esc(g.decision || '') + '</textarea></label><button class="btn sm primary" data-act="req-save" data-id="' + esc(g.id) + '"' + (!g.explicit ? ' disabled title="Legacy question must be migrated to work/discrepancies.json before editing"' : '') + '>Save decision</button></section>' +
+        (g.reqs.length ? '<section><small>Affected Requirements</small>' + g.reqs.map(r => r.id ? '<button class="link mono" data-act="goto-req" data-id="' + esc(r.id) + '">' + esc(r.id) + '</button>' : esc(r.raw)).join(' · ') + '</section>' : '') +
+        (g.cases.length ? '<section><small>Affected Test Cases</small>' + g.cases.map(x => '<button class="tc-link" data-act="open-case" data-i="' + x.index + '">TC ' + (x.index + 1) + '</button>').join('') + '</section>' : '') + '</div></details></td>' +
+        '<td>' + esc(g.typeLabel || (L.ISSUE_TYPE_LABEL || {})[g.type] || g.type) + '</td><td><span class="cov-pill dq-' + esc(g.severity) + '">' + esc(g.severity) + '</span>' + (g.blocks_development ? '<small class="err-t"> blocks development</small>' : '') + '</td><td>' + esc((g.owner_roles || []).join(', ') || '—') + '</td><td>' + esc(g.status.replaceAll('_', ' ')) + '</td><td>' + (g.sources || []).map(s => '<span class="ev-chip">' + esc((L.SOURCE_LABEL || {})[s.kind] || s.kind) + '</span>').join('') + '</td></tr>').join('') +
+      '</tbody></table><p class="cov-note">Structured issues are stored in work/discrepancies.json. Legacy open_questions remain visible, but test-execution questions should stay in Test Cases and do not affect readiness.</p>';
+  }
+  function refinementText() {
+    const meta = L.deriveMeta((S.data || {}).draft, (S.data || {}).coverage);
+    meta.date = new Date().toISOString().slice(0, 10);
+    return L.refinementMarkdown(meta, L.filterDiscrepancies(questions(), { kind: 'open' }));
+  }
+  async function copyRequirementsQuestions() {
+    try { await navigator.clipboard.writeText(refinementText()); toast('Open refinement questions copied'); }
+    catch (_) { toast('Clipboard is unavailable in this browser', 'error'); }
+  }
+  function exportRequirementsQuestions() {
+    const blob = new Blob([refinementText()], { type: 'text/markdown;charset=utf-8' }), a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'requirements-review.md'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  async function saveRequirementIssue(btn) {
+    const g = questions().find(x => x.id === btn.dataset.id), box = btn.closest('.req-edit'); if (!g || !g.explicit || !box) return;
+    const raw = (((S.data || {}).discrepancies || {}).items || []).find(x => String(x.id) === String(g.id)); if (!raw) return;
+    const issue = Object.assign({}, raw, { severity: box.querySelector('.req-severity').value, status: box.querySelector('.req-status').value, decision: box.querySelector('.req-decision').value.trim() });
+    btn.disabled = true;
+    try { await api('requirements_issue', { issue }); await reload(); renderQuestions(); toast('Requirements issue saved'); }
+    catch (err) { btn.disabled = false; toast((err.data && err.data.errors || [err.message]).join('\n'), 'error'); }
   }
 
   // ---------------- Display settings ----------------
@@ -966,6 +989,9 @@
       case 'cmt-collapse': setCommentOpen(false); { const b = document.querySelector('[data-act=cmt-open]'); if (b) b.focus({ preventScroll: true }); } break;
       case 'goto-oq': S.oq = { q: '', kind: 'all' }; setTab('questions'); { const k = cases()[S.selected] && cases()[S.selected].case_key; const r = k && [...document.querySelectorAll('#oq-scroll .tc-link')].find(b => b.textContent.includes(k)); if (r) { r.closest('tr').classList.add('flash'); r.scrollIntoView({ block: 'center' }); } } break;
       case 'oq-kind': S.oq.kind = t.dataset.v; persistUi(); document.querySelectorAll('#view-questions .chip').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.v === S.oq.kind))); renderQuestionTable(); break;
+      case 'req-copy': copyRequirementsQuestions(); break;
+      case 'req-export': exportRequirementsQuestions(); break;
+      case 'req-save': saveRequirementIssue(t); break;
       case 'toggle-data': setShowData(!S.showData); break;
       case 'stat-filter': { S.filters.status = t.dataset.v; persistUi(); const d = t.closest('details'); if (d) d.open = false; $('f-status').value = S.filters.status; renderList(); renderActions(); break; }
       case 'export-download': downloadExport(); break;

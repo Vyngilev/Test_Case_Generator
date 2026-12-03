@@ -143,6 +143,60 @@ def drop_draft(key):
 
 def now_iso(): return time.strftime('%Y-%m-%dT%H:%M:%S')
 
+REQ_TYPES={'discrepancy','missing_requirement','ambiguity','untestable_requirement','missing_scenario','scope_clarification','dependency','risk'}
+REQ_SEVERITIES={'blocking','major','minor'}
+REQ_STATUSES={'new','confirmed','in_discussion','resolved','accepted_risk','rejected','reopened'}
+REQ_OWNERS={'BA','PO','Designer','DEV','QA'}
+
+def upgrade_requirement_issue(issue):
+    """Schema v1 record (kind/summary/owner) → v2 fields, so QA can save a decision on it from Dashboard.
+    The original v1 type label is kept in legacy_type; nothing else is dropped."""
+    if not isinstance(issue,dict) or (issue.get('type') in REQ_TYPES and str(issue.get('question','')).strip()): return issue
+    x=copy.deepcopy(issue)
+    if not str(x.get('question','')).strip(): x['question']=str(x.get('summary') or x.get('description') or x.get('issue') or '').strip()
+    if x.get('type') not in REQ_TYPES:
+        if x.get('type'): x['legacy_type']=x['type']
+        x['type']={'conflict':'discrepancy','missing':'missing_requirement'}.get(x.get('kind'),'ambiguity')
+    if 'owner_roles' not in x: x['owner_roles']=[x['owner']] if x.get('owner') in REQ_OWNERS else []
+    if 'affected_requirements' not in x and isinstance(x.get('requirements'),list): x['affected_requirements']=x['requirements']
+    return x
+
+def validate_requirement_issue(issue):
+    """Validate human-editable fields without rejecting legacy agent records."""
+    if not isinstance(issue,dict): return ['Issue must be an object']
+    errors=[]
+    if not str(issue.get('id','')).strip(): errors.append('ID is required')
+    if issue.get('type') not in REQ_TYPES: errors.append('Invalid issue type')
+    if not str(issue.get('question','')).strip(): errors.append('Question is required')
+    if issue.get('severity') not in REQ_SEVERITIES: errors.append('Invalid severity')
+    if issue.get('status') not in REQ_STATUSES: errors.append('Invalid status')
+    owners=issue.get('owner_roles',[])
+    if not isinstance(owners,list) or any(x not in REQ_OWNERS for x in owners): errors.append('Invalid owner role')
+    if not isinstance(issue.get('sources',[]),list): errors.append('Sources must be a list')
+    decision=issue.get('decision')
+    has_decision=isinstance(decision,str) and bool(decision.strip())
+    if issue.get('status')=='resolved' and not has_decision: errors.append('Resolved requires a decision')
+    if issue.get('status')=='accepted_risk' and not has_decision: errors.append('Accepted Risk requires rationale and confirmation')
+    if issue.get('status')=='rejected' and not has_decision: errors.append('Rejected requires a reason')
+    return errors
+
+def save_requirement_issue(issue):
+    doc=load(DISCREPANCIES,{'schema_version':2,'items':[]})
+    if not isinstance(doc,dict): doc={'schema_version':2,'items':[]}
+    items=doc.setdefault('items',[]); issue=copy.deepcopy(issue); issue['id']=str(issue['id']).strip()
+    now=now_iso(); pos=next((i for i,x in enumerate(items) if isinstance(x,dict) and str(x.get('id'))==issue['id']),None)
+    old=items[pos] if pos is not None else {}
+    issue['first_seen_at']=old.get('first_seen_at') or issue.get('first_seen_at') or now
+    issue['last_seen_at']=issue.get('last_seen_at') or now
+    history=list(old.get('history') or issue.get('history') or [])
+    changed={k:{'from':old.get(k),'to':issue.get(k)} for k in ('severity','blocks_development','status','owner_roles','decision') if old.get(k)!=issue.get(k)}
+    if changed: history.append({'at':now,'source':'qa','changes':changed})
+    issue['history']=history[-100:]
+    if pos is None: items.append(issue)
+    else: items[pos]={**old,**issue}
+    doc['schema_version']=max(2,int(doc.get('schema_version') or 1));write(DISCREPANCIES,doc)
+    return issue
+
 # Restore the last selected feature. A missing/deleted workspace safely falls back to legacy data.
 _initial_job=os.environ.get('QA_JOB') or load(ACTIVE_JOB_FILE,{}).get('job','legacy')
 try: set_active_job(_initial_job,persist=False)
@@ -407,6 +461,10 @@ class Handler(BaseHTTPRequestHandler):
                 s=load_session()
                 if s['session'].get('status')=='paused': s['session']['status']='active';s['session']['resumed_at']=now_iso();write(SESSION,s)
                 return self.reply({'ok':True})
+            if self.path=='/api/requirements_issue':
+                issue=upgrade_requirement_issue(payload.get('issue'));errors=validate_requirement_issue(issue)
+                if errors:return self.reply({'error':'Invalid requirements issue','errors':errors},400)
+                return self.reply({'ok':True,'issue':save_requirement_issue(issue)})
             if self.path=='/api/export':
                 draft=load(DRAFT,{'project':'','cases':[]});state=load(STATE,{'reviews':{}})
                 cases=[c for i,c in enumerate(draft['cases']) if effective_review(c,state.get('reviews',{}).get(ckey(c,i),{})).get('status')=='approved' and not valid_case(c)]

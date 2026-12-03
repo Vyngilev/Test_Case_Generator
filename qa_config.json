@@ -121,11 +121,14 @@
     "is_muted"
   ],
   "discrepancy_rules": {
-    "_comment": "work/discrepancies.json (examples/discrepancies.example.json). lint_cases.py: kind/severity/source kind вне списка — ERROR, status вне списка — WARN.",
-    "kind": ["conflict", "missing", "clarification"],
+    "_comment": "work/discrepancies.json, схема v2 (examples/discrepancies.example.json). Те же списки в review/server.py (REQ_*) и scripts/requirements_review.py — менять вместе. lint_cases.py: значение вне списка — ERROR (source_type — WARN).",
+    "type": ["discrepancy", "missing_requirement", "ambiguity", "untestable_requirement", "missing_scenario", "scope_clarification", "dependency", "risk"],
     "severity": ["blocking", "major", "minor"],
-    "status": ["new", "confirmed", "in_progress", "resolved", "rejected"],
-    "source_kind": ["story", "wiki", "figma", "document", "implementation"]
+    "status": ["new", "confirmed", "in_discussion", "resolved", "accepted_risk", "rejected", "reopened"],
+    "closed_status_requires_decision": ["resolved", "accepted_risk", "rejected"],
+    "owner_roles": ["BA", "PO", "Designer", "DEV", "QA"],
+    "source_type": ["story", "acceptance_criteria", "feature", "business_analysis", "wiki", "figma", "api", "document", "implementation"],
+    "story_source_types": ["story", "acceptance_criteria"]
   },
   "limits": {
     "max_cases_per_generator_call": 15,

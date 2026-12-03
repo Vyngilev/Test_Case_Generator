@@ -31,10 +31,13 @@ Full procedure: `QA_AGENT_RULES.md` → «Linked sources». In short:
 - Atomic, numbered **AC inventory** with exact source reference (file and section/page/line where available), preserving original meaning and conditions.
 - Positive, negative, boundary, role/permission, state-transition, retry, integration/webhook/background-job opportunities **only when supported by sources**.
 - Conflicts, ambiguities, missing data, assumptions explicitly labeled as unconfirmed, and questions for BA/PO/DEV.
-- A normalized discrepancy registry `work/discrepancies.json`: every Story/Wiki/Figma/uploaded-document/Wiki-to-Wiki mismatch with both exact source sides, references and versions, affected AC, severity and current resolution state. Compare only task-relevant sources describing the same behavior.
+- A normalized Requirements Review registry `work/discrepancies.json` (schema v2, `examples/discrepancies.example.json`): every Story/Wiki/Figma/uploaded-document/Wiki-to-Wiki mismatch with both exact source sides, references and versions, affected AC, severity and current resolution state, plus missing/ambiguous requirements. Compare only task-relevant sources describing the same behavior. Write it only through `scripts/requirements_review.py --input <run.json>` (never by hand) so human decisions survive re-runs; `lint_cases.py` validates it.
 - A proposed **Coverage Matrix**: `Requirement/AC → proposed test case(s) → source → coverage status` (covered/planned/blocked/out-of-scope). Plan cases as complete business scenarios that may cover several AC (see `QA_AGENT_RULES.md` → «Case granularity»); for a small story aim for 5–8 cases and justify more than 8.
 
 **Stop here and ask for human confirmation of the analysis/scope before generating cases**, unless the user explicitly instructed you to proceed through the entire pipeline in the same request. If a blocking conflict prevents reliable expected results, do not fabricate them: hold affected cases for clarification. The analysis is a human-facing planning step; it does not replace the generator's `work/ac.json` and traceability outputs.
+
+### Requirements Review Only mode
+When the user requests requirements review without test-case generation, perform the same source intake and Requirements Analysis above, but stop before Test Case Plan/case generation. Produce a schema-v2 review JSON (see `examples/discrepancies.example.json`) and merge it with `python3 scripts/requirements_review.py --input <run.json> [--job FEATURE-ID]`. The merge uses stable fingerprints, preserves human status/severity/decision/owner fields and closed history, and never auto-deletes issues not found in the latest run. Do not create or require test-case IDs in this mode. Technical questions about how to execute a test remain in test-case `open_questions`, not in Requirements Review.
 
 ## 4. Generation and independent review
 Once scope is confirmed (or the user explicitly requested end-to-end generation):

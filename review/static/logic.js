@@ -268,7 +268,11 @@
 
   // Discrepancy Registry. Explicit work/discrepancies.json items take precedence; legacy open_questions
   // are converted without losing data. A discrepancy is evidence, not an instruction and not a resolution.
-  const SOURCE_LABEL = { story: 'User Story', wiki: 'Wiki', figma: 'Figma', document: 'Document', implementation: 'Implementation', unknown: 'Unspecified' };
+  const SOURCE_LABEL = { story: 'User Story', acceptance_criteria: 'Acceptance Criteria', feature: 'Feature', business_analysis: 'Business Analysis', wiki: 'Wiki', figma: 'Figma', api: 'API', document: 'Document', implementation: 'Implementation', unknown: 'Unspecified' };
+  const REQ_TYPES = ['discrepancy', 'missing_requirement', 'ambiguity', 'untestable_requirement', 'missing_scenario', 'scope_clarification', 'dependency', 'risk'];
+  const REQ_STATUS = ['new', 'confirmed', 'in_discussion', 'resolved', 'accepted_risk', 'rejected', 'reopened'];
+  const CLOSED_REQ_STATUS = ['resolved', 'accepted_risk', 'rejected'];
+  const ISSUE_TYPE_LABEL = { discrepancy: 'Discrepancy', missing_requirement: 'Missing Requirement', ambiguity: 'Ambiguity', untestable_requirement: 'Untestable Requirement', missing_scenario: 'Missing Scenario', scope_clarification: 'Scope Clarification', dependency: 'Dependency', risk: 'Risk' };
   function sourceKinds(text) {
     const s = String(text || ''), out = [];
     if (/\b(?:BA|US|EPIC|FEATURE)-?\d+\b|\bAC-?\d+\b/i.test(s)) out.push('story');
@@ -293,7 +297,7 @@
   function normalizeSource(src) {
     if (!src) return null;
     if (typeof src === 'string') return { kind: sourceKinds(src)[0] || 'unknown', label: src, ref: '', quote: '' };
-    return { kind: src.kind || 'unknown', label: src.label || src.title || SOURCE_LABEL[src.kind] || 'Source', ref: src.ref || src.url || '', quote: src.quote || src.text || '', version: src.version || src.date || '' };
+    return { kind: src.kind || src.type || 'unknown', label: src.label || src.title || SOURCE_LABEL[src.kind || src.type] || 'Source', ref: src.ref || src.reference || src.url || '', url: src.url || '', quote: src.quote || src.text || '', visual_description: src.visual_description || '', version: src.version || src.date || '', content_hash: src.content_hash || '' };
   }
   function discrepancies(cases, items, explicitDoc) {
     const legacy = openQuestions(cases, items), explicit = Array.isArray(explicitDoc) ? explicitDoc : ((explicitDoc && explicitDoc.items) || []);
@@ -301,25 +305,39 @@
     const push = d => { const id = String(d.id || 'D' + (out.length + 1)); if (byId.has(id)) return; const x = Object.assign({}, d, { id }); byId.set(id, x); out.push(x); };
     explicit.forEach((d, i) => {
       if (!d || typeof d !== 'object') return;
-      const text = String(d.summary || d.description || d.issue || ''), sources = (d.sources || [d.source_a, d.source_b]).map(normalizeSource).filter(Boolean);
+      const text = String(d.question || d.summary || d.description || d.issue || ''), sources = (d.sources || [d.source_a, d.source_b]).map(normalizeSource).filter(Boolean);
       const kinds = [...new Set(sources.map(s => s.kind).concat(sourceKinds(text)))];
-      const kind = discrepancyKind(text, kinds, d.kind);
-      push({ id: d.id || 'D' + (i + 1), texts: [text].filter(Boolean), kind, type: discrepancyType(kinds, d.type, kind), severity: d.severity || (d.blocks ? 'blocking' : 'major'), status: d.status || 'new',
-        owner: d.owner || '', decision: d.decision || '', sources, cases: d.cases || [], reqs: (d.requirements || d.reqs || []).map(r => typeof r === 'string' ? { id: r, raw: r } : r), evidence: d.evidence || [], explicit: true });
+      const legacyKind = discrepancyKind(text, kinds, d.kind), type = REQ_TYPES.includes(d.type) ? d.type : (legacyKind === 'conflict' ? 'discrepancy' : legacyKind === 'missing' ? 'missing_requirement' : 'ambiguity');
+      push({ id: d.id || 'REQ-' + String(i + 1).padStart(3, '0'), fingerprint: d.fingerprint || '', texts: [text].filter(Boolean), question: text, title: d.title || '', context: d.context || d.description || '', kind: legacyKind, type, issue_type: type, typeLabel: ISSUE_TYPE_LABEL[type] || discrepancyType(kinds, d.type, legacyKind), category: d.category || '', severity: d.severity || (d.blocks || d.blocks_development ? 'blocking' : 'major'), blocks_development: !!(d.blocks || d.blocks_development), status: REQ_STATUS.includes(d.status) ? d.status : 'new',
+        owner_roles: d.owner_roles || (d.owner ? [d.owner] : []), owner: (d.owner_roles || []).join(', ') || d.owner || '', decision: d.decision || '', decided_by: d.decided_by || '', impact: Array.isArray(d.impact) ? d.impact : (d.impact ? [d.impact] : []), possible_options: d.possible_options || [], sources, cases: d.affected_test_cases || d.cases || [], reqs: (d.affected_requirements || d.requirements || d.reqs || []).map(r => typeof r === 'string' ? { id: r, raw: r } : r), evidence: d.evidence || [], first_seen_at: d.first_seen_at || '', last_seen_at: d.last_seen_at || '', analysis_run_id: d.analysis_run_id || '', history: d.history || [], explicit: true });
     });
     legacy.forEach(g => {
       if (byId.has(g.id)) return;
       const text = g.texts.join(' '), kinds = sourceKinds(text + ' ' + g.evidence.join(' '));
       const kind = discrepancyKind(text, kinds, g.kinds.includes('requirement') ? 'conflict' : null);
       const sources = kinds.map(k => ({ kind: k, label: SOURCE_LABEL[k], ref: g.evidence.filter(e => sourceKinds(e).includes(k)).join(', '), quote: '' }));
-      push(Object.assign({}, g, { kind, type: discrepancyType(kinds, null, kind), severity: kind === 'conflict' ? 'major' : 'minor', status: 'new', owner: '', decision: '', sources, explicit: false }));
+      const type = kind === 'conflict' ? 'discrepancy' : 'ambiguity';
+      push(Object.assign({}, g, { question: g.texts[0] || '', context: '', kind, type: discrepancyType(kinds, null, kind), issue_type: type, typeLabel: ISSUE_TYPE_LABEL[type], severity: kind === 'conflict' ? 'major' : 'minor', blocks_development: false, status: 'new', owner_roles: [], owner: '', decision: '', impact: [], possible_options: [], sources, explicit: false }));
     });
     return out;
   }
   function filterDiscrepancies(list, f) {
     f = f || {}; const q = norm(f.q), kind = f.kind || 'all';
-    return (list || []).filter(d => (kind === 'all' || d.kind === kind || (d.sources || []).some(s => s.kind === kind)) &&
+    return (list || []).filter(d => (kind === 'all' || (kind === 'open' && !CLOSED_REQ_STATUS.includes(d.status)) || (kind === 'blocking' && (d.blocks_development || d.severity === 'blocking')) || d.kind === kind || d.type === kind || d.issue_type === kind || d.status === kind || d.severity === kind || (d.owner_roles || []).includes(kind) || (d.sources || []).some(s => s.kind === kind)) &&
       (!q || [d.id, d.type, d.status, d.severity, d.owner, d.decision].concat(d.texts || [], (d.sources || []).flatMap(s => [s.label, s.ref, s.quote]), (d.reqs || []).map(r => r.id || r.raw)).some(v => norm(v).includes(q))));
+  }
+  function requirementsSummary(list) {
+    const unique = [...new Map((list || []).map(x => [x.id, x])).values()];
+    return { total: unique.length, open: unique.filter(x => !CLOSED_REQ_STATUS.includes(x.status)).length,
+      blocking: unique.filter(x => !CLOSED_REQ_STATUS.includes(x.status) && (x.blocks_development || x.severity === 'blocking')).length,
+      resolved: unique.filter(x => x.status === 'resolved').length };
+  }
+  function refinementMarkdown(meta, list) {
+    const open = (list || []).filter(x => !CLOSED_REQ_STATUS.includes(x.status));
+    const lines = ['# Requirements Review — Refinement Questions', '', '- Feature: ' + (meta.title || '—'), '- User Stories: ' + ((meta.stories || []).join(', ') || '—'), '- Analysis date: ' + (meta.date || '—'), '- Preliminary readiness: ' + (meta.readiness || (open.some(x => x.blocks_development || x.severity === 'blocking') ? 'Not Ready' : 'Analysis Incomplete')), ''];
+    const groups = [['Blocking Questions', x => x.blocks_development || x.severity === 'blocking'], ['Business Logic', x => /business/i.test(x.category + ' ' + x.impact.join(' '))], ['Security', x => /security|auth/i.test(x.category + ' ' + x.impact.join(' '))], ['Integrations', x => /integration|api/i.test(x.category + ' ' + x.impact.join(' '))], ['Validation', x => /validation|testability/i.test(x.category + ' ' + x.impact.join(' '))], ['UI/UX', x => /ui|ux|design/i.test(x.category + ' ' + x.impact.join(' '))], ['Scope & Dependencies', x => ['scope_clarification','dependency'].includes(x.issue_type || x.type)], ['Other Questions', () => true]];
+    const used = new Set(); groups.forEach(([name, match]) => { const rows = open.filter(x => !used.has(x.id) && match(x)); if (!rows.length) return; lines.push('## ' + name, ''); rows.forEach(x => { used.add(x.id); const typ=x.issue_type || x.type; lines.push('### ' + x.id + ' — ' + (x.question || x.title || 'Question'), '', '- Type: ' + (ISSUE_TYPE_LABEL[typ] || typ), '- Severity: ' + x.severity, '- Owner: ' + ((x.owner_roles || []).join(' / ') || '—'), '- Sources: ' + ((x.sources || []).map(s => s.label || SOURCE_LABEL[s.kind] || s.kind).join('; ') || '—')); if (x.context) lines.push('- Context: ' + x.context); if ((x.impact || []).length) lines.push('- Impact: ' + x.impact.join('; ')); (x.sources || []).filter(s => s.quote || s.visual_description).forEach(s => lines.push('  - Evidence (' + (s.label || s.kind) + '): ' + (s.quote || s.visual_description))); lines.push(''); }); });
+    return lines.join('\n');
   }
 
   /** Adaptive Review Block: поле QA Comment раскрыто всегда при Needs Fix; при Pending / Approved — только по действию QA. */
@@ -412,6 +430,6 @@
     filterCases, neighbor, normalizeCase, stable, sameCase, hash, caseHash, validCase, moveItem, emptyStep, storyOf, deriveMeta,
     COVERAGE_FILTERS, COVERAGE_FILTER_LABEL, filterCoverage, coverageFilterCounts, aiReviewRequired, coverageBucket, BUCKET_LABEL,
     coverageSummary, acKey, conflictSides, groupByStory, pct, fmtTime,
-    stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, SOURCE_LABEL, exportView, commentExpanded,
+    stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, requirementsSummary, refinementMarkdown, SOURCE_LABEL, REQ_TYPES, REQ_STATUS, CLOSED_REQ_STATUS, ISSUE_TYPE_LABEL, exportView, commentExpanded,
     fieldOptions, optionLabel, reservedTags, freeTags, setLevel, setLayer, addTags, removeTag, caseKindOf, setCaseKind, tagWarnings, DEFAULT_FIELDS, fieldsOr };
 });

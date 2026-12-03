@@ -1,9 +1,10 @@
 # Valetax QA Agent — rules (single source of truth, v2)
 
 ## Workflow (orchestrated by the main session)
+- **Requirements Review Only:** complete linked-source intake and Requirements Analysis, write schema-v2 issue candidates, then run `python3 scripts/requirements_review.py --input <run.json> [--job FEATURE-ID]`. Stop before Test Case Plan and case generation. This uses the same analysis as the full workflow; do not analyze the requirements twice.
 -1. Linked sources (see «Linked sources»): `scripts/source_links.py scan` → read every relevant link → `check`. `BLOCKED` stops the workflow here.
 0. `python3 scripts/prepare.py requirements/<file>` → `work/req_numbered.md`, `work/qase_skeleton.json`, `work/source_registry.json`. Refuses (exit 2) without a registry or with a `BLOCKED` registry.
-1. `test-case-generator` (generate mode) → `work/ac.json`, `work/discrepancies.json`, `work/test_plan.md` (Test Case Plan, see «Case granularity»), `work/cases_compact.json`. Max 15 cases per call; larger scopes go in batches by suite.
+1. `test-case-generator` (generate mode) → `work/ac.json`, `work/requirements_review_run.json` → merged into `work/discrepancies.json`, `work/test_plan.md` (Test Case Plan, see «Case granularity»), `work/cases_compact.json`. Max 15 cases per call; larger scopes go in batches by suite.
 2. `python3 scripts/lint_cases.py && python3 scripts/build_qase.py`. On lint ERROR: generator fixes only listed cases, lint again.
 3. `test-case-reviewer` → `work/review.md` (independent; sees requirement, AC, cases, lint report — never generator reasoning).
 4. If NEEDS_FIX: generator (fix mode) edits ONLY those cases → lint → build → reviewer re-checks ONLY changed keys (`--only`). **Max 1 fix round.** Anything still open becomes NEEDS_CLARIFICATION for the human. No further loops.
@@ -16,7 +17,7 @@
 
 ## Business rules (never relax)
 - Never invent product behavior, UI texts, statuses, error messages, limits or roles. Gaps → `open_questions` / NEEDS_CLARIFICATION.
-- Record every detected source mismatch in `work/discrepancies.json`, including Story↔Wiki, Story↔Figma, Wiki↔Figma, Wiki↔Wiki, Story↔Story and uploaded-document conflicts. Preserve both sides as exact quotes with source kind, path/URL, version/date where available, affected AC/cases, severity, status and owner/decision when supplied by a human. Missing behavior is `kind: missing`, not a fabricated conflict. Never compare unrelated Wiki pages merely because they share words.
+- Record every detected source mismatch in `work/discrepancies.json` (schema v2; write a run file and merge it with `scripts/requirements_review.py`, never edit the registry by hand), including Story↔Wiki, Story↔Figma, Wiki↔Figma, Wiki↔Wiki, Story↔Story and uploaded-document conflicts. Preserve both sides as exact quotes (`visual_description` for Figma) with source type, reference/URL, version/date where available, affected AC/cases and severity; status `new` — owner/decision/closing statuses are set only by a human. Missing behavior is `type: missing_requirement`, not a fabricated discrepancy. Never compare unrelated Wiki pages merely because they share words.
 - Every case traces to ≥1 AC; every AC quote is verbatim from the source (lint checks this).
 - Every AC is covered or listed in `ac.json.uncovered` with a reason.
 - **UI states from design** (Wiki «Design Check Guide»), only when Figma/requirements show them: button states (default/disabled/loading), empty state / no-data placeholder, last pagination page with fewer items, mobile vs desktop layout, conditional UI (which buttons show when), user not yet connected to a feature vs already connected. Figma is the source of truth for visuals; Wiki ≠ Figma → `CONFLICT` for analysts, never resolved by the agent; AC ≠ Figma → `CONFLICT` too.

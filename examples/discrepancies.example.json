@@ -1,22 +1,34 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "analysis": {"run_id": "review-2026-12-03T10:00:00", "analyzed_at": "2026-12-03T10:00:00", "status": "completed", "feature": "Example feature", "user_story_ids": ["US-46000"]},
   "items": [
     {
-      "id": "C1",
-      "kind": "conflict",
-      "type": "User Story ↔ Wiki",
-      "summary": "Краткое описание несовместимых правил без попытки разрешить конфликт.",
+      "id": "REQ-001",
+      "fingerprint": "stable-semantic-fingerprint",
+      "type": "discrepancy",
+      "category": "security",
+      "title": "Post-password-change authentication flow",
+      "question": "Куда необходимо перенаправлять клиента после успешного Set Password?",
+      "context": "Wiki и Figma описывают один успешный сценарий, но задают разные переходы.",
       "severity": "blocking",
+      "blocks_development": true,
       "status": "new",
-      "owner": "BA",
-      "decision": "",
-      "requirements": ["US46000-AC-11"],
-      "cases": [],
+      "owner_roles": ["BA", "DEV"],
+      "impact": ["Security", "Customer Experience"],
       "sources": [
-        {"kind": "story", "label": "US-46000 AC-11", "ref": "requirements/TASK/story.md#AC-11", "version": "2026-12-03", "quote": "Точная цитата из User Story"},
-        {"kind": "wiki", "label": "Reset Password", "ref": "/Wiki/Reset-Password", "version": "2026-12-01", "quote": "Точная цитата из Wiki"}
+        {"source_id": "wiki-reset-password", "type": "wiki", "title": "Reset Password", "reference": "W2-5", "quote": "Main Dashboard через 5 секунд", "url": null, "version": "2026-12-01", "content_hash": null},
+        {"source_id": "figma-set-password", "type": "figma", "title": "Set Password", "reference": "M1-14", "quote": null, "visual_description": "Password changed, затем Sign In (00:10)", "url": null, "version": null, "content_hash": null}
       ],
-      "evidence": ["US-46000 AC-11", "Wiki /Reset-Password"]
+      "affected_requirements": ["US46000-AC-11"],
+      "affected_test_cases": [],
+      "possible_options": ["Redirect to Main Dashboard", "Require Sign In"],
+      "decision": null,
+      "decided_by": null,
+      "decided_at": null,
+      "first_seen_at": null,
+      "last_seen_at": null,
+      "analysis_run_id": "review-2026-12-03T10:00:00",
+      "history": []
     }
   ]
 }

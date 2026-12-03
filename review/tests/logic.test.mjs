@@ -282,3 +282,19 @@ test('Поля Qase: запасной справочник совпадает с
   assert.equal(L.fieldsOr({}), L.DEFAULT_FIELDS);
   const srv = { options: { status: [] } }; assert.equal(L.fieldsOr(srv), srv);
 });
+
+test('Requirements Review: комбинированные фильтры, уникальные счётчики и refinement export', () => {
+  const doc = { items: [
+    { id: 'REQ-001', type: 'discrepancy', question: 'Какой переход использовать?', severity: 'blocking', blocks_development: true, status: 'new', owner_roles: ['BA'], impact: ['Security'], sources: [{ type: 'wiki', title: 'W1', quote: 'A' }] },
+    { id: 'REQ-002', type: 'ambiguity', question: 'Какой лимит актуален?', severity: 'minor', status: 'resolved', decision: '10', owner_roles: ['PO'], sources: [] },
+    { id: 'REQ-003', type: 'untestable_requirement', question: 'Как измерять быстро?', severity: 'major', status: 'accepted_risk', decision: 'Risk accepted', owner_roles: ['DEV'], category: 'validation', impact: ['Testability'], sources: [] }
+  ] };
+  const xs = L.discrepancies([], [], doc), sm = L.requirementsSummary(xs);
+  assert.deepEqual(sm, { total: 3, open: 1, blocking: 1, resolved: 1 });
+  assert.equal(L.filterDiscrepancies(xs, { kind: 'blocking' })[0].id, 'REQ-001');
+  assert.equal(L.filterDiscrepancies(xs, { kind: 'ambiguity' })[0].id, 'REQ-002');
+  assert.equal(L.filterDiscrepancies(xs, { kind: 'BA' })[0].id, 'REQ-001');
+  assert.equal(L.filterDiscrepancies(xs, { kind: 'wiki', q: 'переход' })[0].id, 'REQ-001');
+  const md = L.refinementMarkdown({ title: 'Auth', stories: ['US-1'], date: '2026-12-03' }, xs);
+  assert.match(md, /Blocking Questions/); assert.match(md, /REQ-001/); assert.doesNotMatch(md, /REQ-002|REQ-003/);
+});
