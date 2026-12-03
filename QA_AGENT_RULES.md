@@ -12,7 +12,7 @@
    - `output/review_session.json` holds unsaved drafts (autosave) and the «Сохранить правки и остановить сервер» pause state. A paused session is **not** approval: approved = only `review_state.json` decisions with a matching fingerprint. Never edit `review_session.json` to change decisions; do not delete it while drafts exist.
    - «⟳ Перезапустить сервер» saves the reviewer's edits first and restarts the same process (no new browser tab). To restart a server Claude started, prefer this button or the preview tool over killing the process.
 6. `python3 scripts/dashboard_adapter.py approved` → RU Qase JSON.
-7. Only after explicit human approval: `python3 scripts/translate.py extract` → translate text fields to English (`work/translate_out.json`, same structure, preserve UI labels/API names/meaning; titles keep `<Feature>: <scenario>` and use the verb list from «Case quality») → `translate.py merge` → `validate_qase_cases.py`.
+7. Only after explicit human approval: `python3 scripts/translate.py extract` → translate text fields to English (`work/translate_out.json`, same structure, preserve UI labels/API names/meaning; titles keep `<Feature>: <scenario>` and use the verb list from «Case quality») → `translate.py merge` → `validate_qase_cases.py`. The Dashboard «Import to Qase» button runs the same chain via the local Claude Code CLI with `scripts/translate_prompt.md` (keep that prompt in sync with these rules).
 8. Qase import/API only with explicit human confirmation. Never put API tokens in files or chat.
 
 ## Business rules (never relax)

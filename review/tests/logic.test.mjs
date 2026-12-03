@@ -186,6 +186,15 @@ test('Session 1: состояние экспорта (disabled при 0, JSON re
   assert.equal(L.exportView(c(3)).allApproved, true);
 });
 
+test('Import to Qase: состояние перевода (none / running / ready / stale / failed)', () => {
+  assert.equal(L.translationView().state, 'none');
+  assert.equal(L.translationView({ state: 'weird' }).state, 'none');
+  assert.deepEqual(L.translationView({ state: 'running', step: 'translating 8/9' }), { state: 'running', running: true, ready: false, stale: false, failed: false, step: 'translating 8/9' });
+  assert.equal(L.translationView({ state: 'ready' }).ready, true);
+  assert.equal(L.translationView({ state: 'stale' }).stale, true);
+  assert.equal(L.translationView({ state: 'failed' }).failed, true);
+});
+
 test('Session 1: нормализация не трогает Test Data (скрытие колонки не меняет данные)', () => {
   const c = mk('A', 'a', 'high', { steps: [{ position: 1, action: 'a', data: 'Логин test1', expected_result: 'r', steps: [] }, { position: 2, action: 'b', data: '', expected_result: '', steps: [] }] });
   const n = L.normalizeCase(c);

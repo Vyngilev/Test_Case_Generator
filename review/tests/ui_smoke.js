@@ -153,9 +153,11 @@
     click('#tab-cases'); await wait(200); ok('Tab state preserved', S.selected === 1 && !$('view-cases').hidden);
     // Export
     const nAppr = window.__qa.L.counts(S.data.draft.cases, S.data.state.reviews).approved;
-    ok('S1: Export approved (N) shows current N', document.querySelector('[data-act=export]').textContent.includes('(' + nAppr + ')'));
-    click('[data-act=export]'); await wait(4000);
-    ok('S1: partial export → JSON ready + Download', /JSON ready/.test($('export-box').textContent) && !!document.querySelector('[data-act=export-download]'), $('export-box').textContent);
+    const nTot = S.data.draft.cases.length, xb = document.querySelector('[data-act=export]');
+    ok('S1: Import to Qase (N/T) shows current N/T', xb.textContent.includes('Import to Qase (' + nAppr + '/' + nTot + ')'));
+    ok('S1: Import to Qase disabled until all approved', xb.disabled === (nAppr !== nTot));
+    await of('/api/export_qase', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); click('.panel-head [data-act=reload]'); await wait(1500);
+    ok('S1: partial export (API) → JSON ready + Download', /JSON ready/.test($('export-box').textContent) && !!document.querySelector('[data-act=export-download]'), $('export-box').textContent);
     const dl = await of('/api/export/download'); ok('S1: download serves current JSON', dl.status === 200);
     // V2: Workspace menu, density, quick navigation, Review Insights
     click('#btn-menu'); await wait(100);

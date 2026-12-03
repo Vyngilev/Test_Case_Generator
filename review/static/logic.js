@@ -349,6 +349,13 @@
       ready: exp.state === 'ready', stale: exp.state === 'stale', failed: exp.state === 'failed', partial: !!exp.partial };
   }
 
+  /** Состояние перевода на английский (кнопка Import to Qase): none / running / ready / stale / failed. */
+  function translationView(tr) {
+    tr = tr || { state: 'none' };
+    const st = ['running', 'ready', 'stale', 'failed'].includes(tr.state) ? tr.state : 'none';
+    return { state: st, running: st === 'running', ready: st === 'ready', stale: st === 'stale', failed: st === 'failed', step: tr.step || '' };
+  }
+
   // ---------------- Поля Qase и теги (редактор кейса при ревью) ----------------
   // Справочник приходит с сервера (/api/data → fields, из qa_config.json → review_fields). Функции меняют только переданную копию кейса.
   const lc = s => String(s ?? '').trim().toLowerCase();
@@ -430,6 +437,6 @@
     filterCases, neighbor, normalizeCase, stable, sameCase, hash, caseHash, validCase, moveItem, emptyStep, storyOf, deriveMeta,
     COVERAGE_FILTERS, COVERAGE_FILTER_LABEL, filterCoverage, coverageFilterCounts, aiReviewRequired, coverageBucket, BUCKET_LABEL,
     coverageSummary, acKey, conflictSides, groupByStory, pct, fmtTime,
-    stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, requirementsSummary, refinementMarkdown, SOURCE_LABEL, REQ_TYPES, REQ_STATUS, CLOSED_REQ_STATUS, ISSUE_TYPE_LABEL, exportView, commentExpanded,
+    stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, requirementsSummary, refinementMarkdown, SOURCE_LABEL, REQ_TYPES, REQ_STATUS, CLOSED_REQ_STATUS, ISSUE_TYPE_LABEL, exportView, translationView, commentExpanded,
     fieldOptions, optionLabel, reservedTags, freeTags, setLevel, setLayer, addTags, removeTag, caseKindOf, setCaseKind, tagWarnings, DEFAULT_FIELDS, fieldsOr };
 });

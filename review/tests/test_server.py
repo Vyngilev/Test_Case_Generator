@@ -6,7 +6,7 @@
 
   python3 -m unittest discover -s review/tests -v
 """
-import json, os, shutil, socket, subprocess, sys, tempfile, time, unittest, urllib.request, urllib.error
+import json, os, re, shutil, socket, subprocess, sys, tempfile, time, unittest, urllib.request, urllib.error
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -58,9 +58,11 @@ class ServerCase(unittest.TestCase):
 
     def start(self):
         self.port = free_port()
-        env = dict(os.environ, QA_REVIEW_PORT=str(self.port), QA_REVIEW_NO_BROWSER='1', QA_REVIEW_IDLE_MIN=self.idle_min)
+        env = dict(os.environ, QA_REVIEW_PORT=str(self.port), QA_REVIEW_NO_BROWSER='1', QA_REVIEW_IDLE_MIN=self.idle_min, **self.extra_env())
         self.proc = subprocess.Popen([sys.executable, str(self.tmp / 'review/server.py')], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         self.wait_up()
+
+    def extra_env(self): return {}
 
     def wait_up(self, timeout=10):
         end = time.time() + timeout
@@ -324,6 +326,91 @@ class TestQaseJsonExport(ServerCase):
         s, _ = self.post('/api/save', {'index': 99, 'case': {}}, ok=False); self.assertEqual(s, 400)
         self.assertEqual(self.read('output/draft/cases.json'), draft); self.assertEqual(self.read('output/review_state.json', {}), state)
         self.assertFalse(self.get('/api/status')['standby'])  # сервер не остановлен
+
+
+# Подставной Claude Code CLI: «переводит» заменой кириллицы на латиницу (числа сохраняются). FAKE_CLAUDE_MODE: ok / auth / drop_step.
+FAKE_CLAUDE = r"""#!/usr/bin/env python3
+import json, os, re, sys
+args = sys.argv[1:]
+assert '-p' in args and args[args.index('--tools') + 1] == '' and '--strict-mcp-config' in args, args
+mode = os.environ.get('FAKE_CLAUDE_MODE', 'ok')
+if mode == 'auth':
+    print(json.dumps({'type': 'result', 'is_error': True, 'result': 'Failed to authenticate: OAuth session expired'})); sys.exit(1)
+data = json.loads(sys.stdin.read())
+tr = lambda v: re.sub('[а-яёА-ЯЁ]', 'e', v) if isinstance(v, str) else [tr(x) for x in v]
+out = {k: {f: tr(v) for f, v in c.items()} for k, c in data.items()}
+if mode == 'drop_step': next(iter(out.values()))['steps'].pop()
+print(json.dumps({'type': 'result', 'is_error': False, 'result': '```json\n' + json.dumps(out, ensure_ascii=False) + '\n```'}))
+"""
+
+
+class TestTranslation(ServerCase):
+    """Import to Qase, шаг 1: перевод всех Approved кейсов на английский через локальный CLI (здесь — подставной)."""
+    mode = 'ok'
+    cases = [make_case('K-001', 'BA1-AC-1: L1'), make_case('K-002', 'US2-AC-01: L2', title='Фича: открыть страницу 15 раз'), make_case('K-003', 'US2-AC-01: L2')]
+
+    def extra_env(self):
+        fake = self.tmp / 'fake_claude.py'; fake.write_text(FAKE_CLAUDE, encoding='utf-8'); fake.chmod(0o755)
+        return {'QA_CLAUDE_BIN': str(fake), 'FAKE_CLAUDE_MODE': self.mode}
+
+    def approve_all(self):
+        for i in range(len(self.get('/api/data')['draft']['cases'])): self.post('/api/decision', {'index': i, 'status': 'approved', 'comment': ''})
+
+    def wait_done(self, timeout=60):
+        end = time.time() + timeout
+        while time.time() < end:
+            t = self.get('/api/data')['translation']
+            if t['state'] != 'running': return t
+            time.sleep(0.3)
+        raise AssertionError('translation did not finish')
+
+    def test_requires_all_approved(self):
+        self.assertEqual(self.get('/api/data')['translation'], {'state': 'none'})
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': ''})
+        s, j = self.post('/api/translate', {}, ok=False)
+        self.assertEqual(s, 409); self.assertIn('1 of 3', j['error'])
+        self.assertIsNone(self.read('output/approved/translate_meta.json'))
+
+    def test_translates_and_becomes_outdated(self):
+        self.approve_all()
+        before = self.read('output/review_state.json')
+        _, j = self.post('/api/translate', {})
+        self.assertTrue(j['ok'])
+        t = self.wait_done(); self.assertEqual(t['state'], 'ready', t); self.assertEqual(t['count'], 3)
+        self.assertEqual(self.get('/api/data')['export']['state'], 'ready')  # RU JSON собран автоматически
+        self.assertEqual(self.read('output/review_state.json'), before)  # решения QA не меняются
+        s, h, b = self.raw('/api/translate/download'); self.assertEqual(s, 200)
+        self.assertIn('qase_import_en.json', h['Content-Disposition'])
+        cs = TestQaseJsonExport.qase_cases(self, json.loads(b))
+        self.assertEqual(len(cs), 3); self.assertTrue(all(not re.search('[а-яА-Я]', c['title']) for c in cs))
+        self.assertIn('15', cs[1]['title'])  # числа сохраняются
+        self.post('/api/decision', {'index': 1, 'status': 'needs_fix', 'comment': ''})
+        self.assertEqual(self.get('/api/data')['translation']['state'], 'stale')
+        s, _, _ = self.raw('/api/translate/download'); self.assertEqual(s, 409)
+
+
+class TestTranslationAuthError(TestTranslation):
+    mode = 'auth'
+
+    def test_translates_and_becomes_outdated(self): pass
+
+    def test_auth_error_is_explained(self):
+        self.approve_all(); self.post('/api/translate', {})
+        t = self.wait_done(); self.assertEqual(t['state'], 'failed')
+        self.assertIn('not signed in', t['errors'][0]); self.assertIn('/login', t['errors'][0])
+        s, _, _ = self.raw('/api/translate/download'); self.assertEqual(s, 409)
+
+
+class TestTranslationQualityGate(TestTranslation):
+    mode = 'drop_step'
+
+    def test_translates_and_becomes_outdated(self): pass
+
+    def test_changed_step_count_fails(self):
+        self.approve_all(); self.post('/api/translate', {})
+        t = self.wait_done(); self.assertEqual(t['state'], 'failed')
+        self.assertIn('steps count changed', t['errors'][0])
+        self.assertFalse((self.tmp / 'output/approved/qase_import_en.json').exists())
 
 
 class TestQaseFieldsEditing(ServerCase):

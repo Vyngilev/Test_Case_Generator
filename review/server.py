@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local-only review dashboard. No Qase write functionality.
+"""Local-only review dashboard. No Qase write functionality (translation to English runs the local Claude Code CLI; nothing is sent to Qase).
 
 v2: статусы ревью хранятся по case_key (стабильно при перегенерации/перестановке кейсов),
 наружу отдаются по индексу — index.html не меняется по API.
@@ -357,6 +357,105 @@ def build_qase_export():
     write(EXPORT_META,meta)
     return {'ok':True,'export':export_status(load(DRAFT,{'cases':[]}),load(STATE,{'reviews':{}})),'count':len(approved),'total':total,'warnings':meta['warnings']}
 
+# ---------------- Перевод на английский (Import to Qase, шаг 1) ----------------
+# Кнопка «Import to Qase» → фоновая задача: RU Qase JSON → translate.py extract → локальный Claude Code CLI (claude -p, без инструментов,
+# переводит только тексты) → translate.py merge (translation_quality.py) → validate_qase_cases.py. В Qase ничего не отправляется.
+# Состояние: output/approved/translate_meta.json; отпечаток = отпечаток RU-экспорта → правка кейса или решения QA делает перевод устаревшим.
+TRANSLATE_PROMPT=ROOT/'scripts/translate_prompt.md'
+TRANSLATE_CHUNK=8          # кейсов на один вызов CLI
+TRANSLATE_TIMEOUT_S=int(os.environ.get('QA_TRANSLATE_TIMEOUT_S','600'))
+_translate={'running':None}  # job, пока идёт фоновая задача (одна на сервер)
+
+def translate_paths(job):
+    b=job_base(job)
+    return {'meta':b/'output/approved/translate_meta.json','in':b/'work/translate_in.json','out':b/'work/translate_out.json','en':b/'output/approved/qase_import_en.json'}
+
+def claude_bin():
+    """CLI берётся из QA_CLAUDE_BIN (тесты), PATH или стандартного места установки."""
+    env=os.environ.get('QA_CLAUDE_BIN')
+    if env: return env
+    found=shutil.which('claude')
+    if found: return found
+    home=Path.home()/'.local/bin/claude'
+    return str(home) if home.exists() else None
+
+def translation_status(draft,state,job=None):
+    job=job or ACTIVE_JOB;tp=translate_paths(job);meta=load(tp['meta'],{})
+    if not meta: return {'state':'none'}
+    info={k:meta.get(k) for k in ('started_at','finished_at','count','errors','path','step','warnings')}
+    if meta.get('state')=='running':
+        # Сервер перезапущен во время перевода — задача прервана.
+        return {'state':'running',**info} if _translate['running']==job else {'state':'failed',**info,'errors':['Translation was interrupted (server restarted). Run it again.']}
+    fresh=meta.get('fingerprint')==export_fingerprint(draft,state)
+    if meta.get('state')=='ready': return {'state':'ready' if fresh and tp['en'].exists() else 'stale',**info}
+    return {'state':'failed' if fresh else 'stale',**info}
+
+def _claude_translate(chunk):
+    """Один вызов CLI: JSON на вход, JSON на выход. Без инструментов и MCP, во временном каталоге (без CLAUDE.md проекта)."""
+    import subprocess,tempfile
+    exe=claude_bin()
+    if not exe: raise RuntimeError('Claude Code CLI (claude) not found. Install Claude Code or translate in chat: ask Claude to translate the approved cases.')
+    with tempfile.TemporaryDirectory(prefix='qa-translate-') as tmp:
+        r=subprocess.run([exe,'-p','--model',os.environ.get('QA_TRANSLATE_MODEL','sonnet'),'--tools','','--strict-mcp-config','--no-session-persistence',
+                          '--output-format','json','--system-prompt',TRANSLATE_PROMPT.read_text(encoding='utf-8'),'Translate this JSON:'],
+                         input=json.dumps(chunk,ensure_ascii=False),cwd=tmp,capture_output=True,text=True,timeout=TRANSLATE_TIMEOUT_S)
+    try: res=json.loads(r.stdout)
+    except json.JSONDecodeError: raise RuntimeError('Claude Code CLI failed: '+((r.stderr or r.stdout).strip()[-500:] or f'exit code {r.returncode}'))
+    text=str(res.get('result') or '')
+    if res.get('is_error') or r.returncode:
+        if re.search(r'authenticat|log ?in|oauth|api key',text,re.I):
+            raise RuntimeError('Claude Code CLI is not signed in ('+text[:200]+'). Open Terminal, run claude and sign in with /login, then click Import to Qase again.')
+        raise RuntimeError('Claude Code CLI error: '+text[:500])
+    m=re.search(r'\{.*\}',text,re.S)
+    if not m: raise RuntimeError('Translation is not JSON: '+text[:300])
+    out=json.loads(m.group(0))
+    if not isinstance(out,dict) or set(out)!=set(chunk): raise RuntimeError('Translation returned different case numbers')
+    return out
+
+def _translate_worker(job,fp,started):
+    tp=translate_paths(job);meta={'state':'running','fingerprint':fp,'started_at':started,'path':str(tp['en'].relative_to(ROOT)),'step':'extract','errors':[]}
+    def save(**kw): meta.update(kw);write(tp['meta'],meta)
+    def run(*args):
+        import subprocess
+        env=os.environ.copy()
+        if job=='legacy': env.pop('QA_JOB',None)
+        else: env['QA_JOB']=job
+        r=subprocess.run([sys.executable,*args],cwd=ROOT,env=env,capture_output=True,text=True,timeout=300)
+        return r.returncode,(r.stdout+r.stderr).strip()
+    try:
+        code,out=run('scripts/translate.py','extract')
+        if code: raise RuntimeError('translate.py extract failed: '+out[-800:])
+        src=load(tp['in'],{});keys=list(src);result={}
+        for n in range(0,len(keys),TRANSLATE_CHUNK):
+            save(step=f'translating {min(n+TRANSLATE_CHUNK,len(keys))}/{len(keys)}');touch()
+            result.update(_claude_translate({k:src[k] for k in keys[n:n+TRANSLATE_CHUNK]}))
+        write(tp['out'],result);save(step='checking');touch()
+        code,out=run('scripts/translate.py','merge')
+        if code: raise RuntimeError('Translation checks failed:\n'+'\n'.join(l for l in out.splitlines() if l.strip() and 'Traceback' not in l and not l.startswith(' '))[-1500:])
+        code,out=run('scripts/validate_qase_cases.py',str(tp['en'].relative_to(ROOT)))
+        if code: raise RuntimeError('validate_qase_cases.py failed:\n'+'\n'.join(l for l in out.splitlines() if 'ERROR' in l)[-1500:])
+        save(state='ready',step='done',finished_at=now_iso(),count=len(keys),warnings=[l.strip() for l in out.splitlines() if 'WARN' in l][:50])
+        print(f'✓ Перевод готов: {meta["path"]} ({len(keys)} кейсов). В Qase ничего не отправлено.',flush=True)
+    except Exception as e:
+        save(state='failed',finished_at=now_iso(),errors=[str(e)[:2000]])
+        print('✗ Перевод не выполнен: '+str(e)[:300],flush=True)
+    finally: _translate['running']=None;touch()
+
+def start_translation():
+    """Только когда ВСЕ кейсы Approved. RU Qase JSON пересобирается, если он не актуален."""
+    if _translate['running']: return {'ok':False,'error':'Translation is already running'}
+    draft=load(DRAFT,{'cases':[]});state=load(STATE,{'reviews':{}});rv=state.get('reviews',{})
+    cs=draft.get('cases',[]);appr=sum(effective_review(c,rv.get(ckey(c,i),{})).get('status')=='approved' for i,c in enumerate(cs))
+    if not cs or appr!=len(cs): return {'ok':False,'error':f'Approve all test cases first: {appr} of {len(cs)} approved'}
+    if not claude_bin(): return {'ok':False,'error':'Claude Code CLI (claude) not found. Install Claude Code or ask Claude in chat to translate the approved cases.'}
+    if export_status(draft,state)['state']!='ready':
+        r=build_qase_export()
+        if not r['ok']: return {'ok':False,'error':'Qase JSON not built: '+'; '.join(r.get('errors') or [])[:800]}
+    job=ACTIVE_JOB;_translate['running']=job;started=now_iso()
+    write(translate_paths(job)['meta'],{'state':'running','fingerprint':export_fingerprint(draft,state),'started_at':started,'step':'starting','errors':[]})
+    threading.Thread(target=_translate_worker,args=(job,export_fingerprint(draft,state),started),daemon=True).start()
+    return {'ok':True,'translation':translation_status(draft,state,job)}
+
 class Handler(BaseHTTPRequestHandler):
     def reply(self,obj,status=200):
         b=json.dumps(obj,ensure_ascii=False).encode()
@@ -380,7 +479,7 @@ class Handler(BaseHTTPRequestHandler):
             draft=load(DRAFT,{'project':'','cases':[]}); state=load(STATE,{'reviews':{}}); ai=load(AI_REVIEWS,{})
             rv=reviews_by_index(draft,state)
             discrepancies=load(DISCREPANCIES,{'items':[]})
-            self.reply({'draft':draft,'state':{'reviews':rv},'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'coverage':coverage(draft,ai,rv),'discrepancies':discrepancies,'session':load_session(),'export':export_status(draft,state),'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
+            self.reply({'draft':draft,'state':{'reviews':rv},'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'coverage':coverage(draft,ai,rv),'discrepancies':discrepancies,'session':load_session(),'export':export_status(draft,state),'translation':translation_status(draft,state),'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
         elif self.path=='/api/export/download':
             # Выдаётся только актуальный и валидный Qase JSON; устаревший — 409 (нужно сформировать заново).
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
@@ -388,6 +487,12 @@ class Handler(BaseHTTPRequestHandler):
             if st['state']!='ready': return self.reply({'error':'Qase JSON is not ready or outdated — build it again','export':st},409)
             b=QASE_JSON.read_bytes();self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)))
             self.send_header('Content-Disposition','attachment; filename="'+QASE_JSON.name+'"');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b)
+        elif self.path=='/api/translate/download':
+            if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
+            st=translation_status(load(DRAFT,{'cases':[]}),load(STATE,{'reviews':{}}))
+            if st['state']!='ready': return self.reply({'error':'English Qase JSON is not ready or outdated — translate again','translation':st},409)
+            en=translate_paths(ACTIVE_JOB)['en'];b=en.read_bytes();self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)))
+            self.send_header('Content-Disposition','attachment; filename="'+en.name+'"');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b)
         else: self.reply({'error':'Not found'},404)
     def do_POST(self):
         try:
@@ -496,6 +601,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not cases:return self.reply({'error':'No approved valid cases'},400)
                 write(APPROVED,{'project':draft.get('project',''),'suite_path':draft.get('suite_path',[]),'cases':cases})
                 return self.reply({'ok':True,'count':len(cases),'path':str(APPROVED.relative_to(ROOT)),'note':'Next: python3 scripts/dashboard_adapter.py approved'})
+            if self.path=='/api/translate':
+                r=start_translation();return self.reply(r,200 if r['ok'] else 409)
             if self.path=='/api/export_qase':
                 r=build_qase_export();return self.reply(r,200 if r['ok'] else 422)
             return self.reply({'error':'Not found'},404)

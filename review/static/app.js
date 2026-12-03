@@ -23,7 +23,7 @@
     panels: { left: false, right: true },    // false = развернута; Review Insights при первом открытии свёрнута (ТЗ п.8)
     leftW: LEFT_W.def, showData: false,      // ширина списка и «Show Test Data» (по умолчанию выключено) — UI preferences
     sections: { description: true, preconditions: false, postconditions: false },
-    oq: { q: '', kind: 'open' }, cmtOpen: {}, stopping: false, exporting: false, autoExport: 0,
+    oq: { q: '', kind: 'open' }, cmtOpen: {}, stopping: false, exporting: false, translating: false, autoExport: 0,
     density: 'comfortable', overviewHidden: false,
     busy: false, save: { state: 'idle' },
     pausedView: false, stopped: false, restarting: false, loaded: false, loadError: '',
@@ -369,15 +369,26 @@
   }
   const questions = () => L.discrepancies(cases(), covItems(), S.data && S.data.discrepancies);
   function exportHtml(c, ex) {
-    const e = S.data.export || {}, n = c.approved;
-    const btn = '<button class="btn primary" data-act="export"' + (n && !S.exporting ? '' : ' disabled') + ' title="' + esc(n ? 'Build Qase JSON from approved test cases only (' + n + ' of ' + c.total + '). Runs the existing exporter and validation. Nothing is sent to Qase.' : 'No approved test cases yet') + '">' +
-      (S.exporting ? '<span class="spin" aria-hidden="true"></span>Building…' : '⤓ Export approved (' + n + ')') + '</button>';
+    const e = S.data.export || {}, n = c.approved, tr = L.translationView(S.data.translation), t = S.data.translation || {};
+    // Import to Qase: активна только когда ВСЕ кейсы Approved. Нажатие → перевод на английский (локальный Claude Code CLI) + проверки.
+    // Импорт в Qase — следующий шаг; сейчас в Qase ничего не отправляется.
+    const busy = S.exporting || S.translating || tr.running, ok = ex.allApproved && !busy && !tr.ready;
+    const tip = !ex.allApproved ? 'Approve all test cases first: ' + n + ' of ' + c.total + ' approved'
+      : tr.running ? 'Translating to English…' : tr.ready ? 'English Qase JSON is ready. Import to Qase will be connected in the next step — nothing is sent to Qase.'
+      : 'All ' + c.total + ' test cases are approved. Translates them to English with Claude Code and runs the translation checks. Nothing is sent to Qase yet.';
+    const label = tr.running || S.translating ? '<span class="spin" aria-hidden="true"></span>Translating…' : S.exporting ? '<span class="spin" aria-hidden="true"></span>Building…' : '⤒ Import to Qase (' + n + '/' + c.total + ')';
+    const btn = '<button class="btn primary" data-act="export"' + (ok ? '' : ' disabled') + ' title="' + esc(tip) + '">' + label + '</button>';
     let st = '';
     if (S.exporting) st = '<span class="ex-st">Checking data and validating…</span>';
     else if (ex.ready) st = '<span class="pill approved" title="' + esc('Built ' + (e.generated_at || '') + ' from ' + e.count + ' of ' + e.total + ' test cases. Matches the current data and QA decisions.') + '">✓ JSON ready' + (ex.partial ? ' · ' + e.count + '/' + e.total : '') + '</span><button class="btn sm" data-act="export-download" title="Download ' + esc(e.path || 'Qase JSON') + '">Download JSON</button>';
     else if (ex.stale) st = '<span class="pill warn" title="Test cases or QA decisions changed after the JSON was built. Build it again before importing.">JSON outdated</span>';
     else if (ex.failed) st = '<span class="pill err" title="' + esc((e.errors || []).join('\n')) + '">Validation failed</span><button class="btn sm ghost" data-act="export-errors">Details</button>';
-    return btn + st;
+    let en = '';
+    if (tr.running) en = '<span class="ex-st">' + esc(tr.step ? 'Translation: ' + tr.step : 'Translation started') + '…</span>';
+    else if (tr.ready) en = '<span class="pill approved" title="' + esc('Translated ' + (t.finished_at || '') + ': ' + (t.count || '') + ' test cases. Structural, number and Qase checks passed; review the meaning before import.') + '">✓ EN ready</span><button class="btn sm" data-act="translate-download" title="Download ' + esc(t.path || 'English Qase JSON') + '">Download EN</button>';
+    else if (tr.stale) en = '<span class="pill warn" title="Test cases or QA decisions changed after translation. Translate again.">EN outdated</span>';
+    else if (tr.failed) en = '<span class="pill err" title="' + esc((t.errors || []).join('\n')) + '">Translation failed</span><button class="btn sm ghost" data-act="translate-errors">Details</button>';
+    return btn + (tr.state === 'none' ? st : '') + en; // после перевода показываем только статус EN (RU JSON остаётся промежуточным)
   }
 
   // ---------------- Render: list ----------------
@@ -962,7 +973,7 @@
     if (S.tab === 'coverage') renderCoverage();
     if (S.tab === 'questions') renderQuestions();
     renderMain(); renderSide();
-    maybeAutoExport();
+    maybeAutoExport(); pollTranslation();
   }
 
   // ---------------- Workspace menu ----------------
@@ -1020,7 +1031,9 @@
       }
       case 'discard': discardDraft(); break;
       case 'resume': try { await api('resume', {}); S.pausedView = false; await reload(); render(); } catch (err) { toast('Could not resume: ' + err.message, 'error'); } break;
-      case 'export': buildExport(false); break;
+      case 'export': startTranslation(); break;
+      case 'translate-download': downloadFile('/api/translate/download', 'qase_import_en.json', 'Downloaded {name}. It is not imported into Qase yet.'); break;
+      case 'translate-errors': toast('Translation failed:\n' + ((S.data.translation || {}).errors || []).join('\n'), 'error', 20000); break;
       case 'reload': reloadData(); break;
       case 'density': S.density = t.dataset.v; persistUi(); applyPanels(); requestAnimationFrame(fitAll); break;
       case 'toggle-left': S.panels.left = !S.panels.left; persistUi(); applyPanels(); requestAnimationFrame(fitAll); break;
@@ -1236,6 +1249,7 @@
       await reload(); // проверка актуальности данных перед сборкой
       const c = L.counts(cases(), reviews());
       if (!c.approved) throw new Error('No approved test cases');
+      if (!auto && c.approved !== c.total) throw new Error('Not all test cases are approved (' + c.approved + ' of ' + c.total + ')');
       let r;
       try { r = await api('export_qase', {}); }
       catch (e) { await reload(); throw e; }
@@ -1244,6 +1258,32 @@
     } catch (e) {
       toast('Qase JSON not built: ' + e.message + '. Test cases and QA decisions are unchanged.', 'error', 10000);
     } finally { S.exporting = false; render(); }
+  }
+  // Import to Qase, шаг 1: перевод на английский. Сервер запускает фоновую задачу; Dashboard опрашивает /api/data, пока она идёт.
+  let translatePoll = 0;
+  async function startTranslation() {
+    if (S.translating || S.exporting) return;
+    if (dirtyIndexes().length) { toast('Save or discard unsaved edits before translating.', 'error', 8000); return; }
+    S.translating = true; renderOverview();
+    try {
+      await api('translate', {});
+      toast('Translation started — usually 1–3 minutes. You can keep working; nothing is sent to Qase.', 'success', 8000);
+      await reload();
+    } catch (e) {
+      toast('Translation not started: ' + e.message, 'error', 15000);
+      await reload();
+    } finally { S.translating = false; render(); }
+  }
+  function pollTranslation() {
+    if (translatePoll || !L.translationView(S.data && S.data.translation).running) return;
+    translatePoll = setTimeout(async () => {
+      translatePoll = 0;
+      try { await reload(); } catch (e) { /* сервер недоступен — следующая попытка */ }
+      const tr = L.translationView(S.data && S.data.translation);
+      if (tr.ready) toast('English Qase JSON is ready. Review the meaning, then import (next step). Nothing was sent to Qase.', 'success', 10000);
+      else if (tr.failed) toast('Translation failed:\n' + ((S.data.translation || {}).errors || []).join('\n'), 'error', 20000);
+      render(); pollTranslation();
+    }, 3000);
   }
   // Все кейсы Approved и JSON отсутствует/устарел → сформировать автоматически (одна попытка на изменение данных).
   function maybeAutoExport() {
@@ -1255,14 +1295,15 @@
     S.autoExport = key;
     setTimeout(() => buildExport(true), 0);
   }
-  async function downloadExport() {
+  const downloadExport = () => downloadFile('/api/export/download', 'qase_approved_ru.json', 'Downloaded {name}. Import it into Qase manually — nothing is sent automatically.');
+  async function downloadFile(url, fallback, msg) {
     try {
-      const r = await fetch('/api/export/download', { cache: 'no-store' });
+      const r = await fetch(url, { cache: 'no-store' });
       if (!r.ok) { let j = {}; try { j = await r.json(); } catch (e) { /* не JSON */ } await reload(); render(); throw new Error(j.error || 'HTTP ' + r.status); }
       const blob = await r.blob(), a = document.createElement('a');
-      const name = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [])[1] || 'qase_approved_ru.json';
+      const name = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [])[1] || fallback;
       a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      toast('Downloaded ' + name + '. Import it into Qase manually — nothing is sent automatically.', 'success', 8000);
+      toast(msg.replace('{name}', name), 'success', 8000);
     } catch (e) { toast('Download failed: ' + e.message, 'error', 9000); }
   }
 
