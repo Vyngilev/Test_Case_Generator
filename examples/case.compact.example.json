@@ -1,5 +1,6 @@
 {
   "work_item": "29921",
+  "platform": "web",
   "suite_path": ["Manager Area", "KYC", "Sumsub"],
   "cases": [
     {

@@ -279,6 +279,8 @@ test('Поля Qase и теги: уровень/слой синхронизир�
   assert.equal(L.caseKindOf(c, F.case_kind), '');
   L.setCaseKind(c, 'Test case', F.case_kind); assert.deepEqual(c.custom_fields, [{ id: 3, internal_id: 3, title: 'Case Kind', type: 3, value: ['Test case'] }]);
   L.setCaseKind(c, 'Checklist', F.case_kind); assert.equal(L.caseKindOf(c, F.case_kind), 'Checklist'); assert.equal(c.custom_fields.length, 1);
+  L.setCustom(c, 'Mobile', L.DEFAULT_FIELDS.platform); assert.equal(L.customOf(c, L.DEFAULT_FIELDS.platform), 'Mobile'); assert.equal(L.caseKindOf(c, F.case_kind), 'Checklist');
+  assert.equal(c.custom_fields.length, 2); assert.equal(L.customOf(c, undefined), '');
   assert.deepEqual(F.case_kind.value, ['Checklist']); // справочник не мутируется
 });
 

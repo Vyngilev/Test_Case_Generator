@@ -489,7 +489,7 @@
         '<div class="meta"><span class="pill ' + st + '" title="QA decision">' + L.STATUS_LABEL[st] + '</span>' +
           (edit ? '' : (pr && pr !== 'undefined' ? '<span class="pill prio-' + esc(pr) + '" title="Priority">' + esc(cap(pr)) + ' priority</span>' : '<span class="pill outline" title="Priority">Priority not set</span>') +
             meta('Level', level) + meta('Layer', c.layer ? qLabel('layer', c.layer) : 'Not set') + meta('Type', c.type ? qLabel('type', c.type) : '') +
-            meta('Status', c.status ? qLabel('status', c.status) : '') + meta('Automation', c.automation ? qLabel('automation', c.automation) : '') + meta('Case Kind', L.caseKindOf(c, F().case_kind))) +
+            meta('Status', c.status ? qLabel('status', c.status) : '') + meta('Automation', c.automation ? qLabel('automation', c.automation) : '') + meta('Case Kind', L.caseKindOf(c, F().case_kind)) + meta('Platform', L.customOf(c, F().platform))) +
         '</div>' +
         (!edit && (c.tags || []).filter(t => t !== level).length ? '<div class="tags" title="Tags">' + (c.tags || []).filter(t => t !== level).map(t => '<span class="tag">' + esc(t) + '</span>').join('') + '</div>' : '') +
       '</div>';
@@ -565,6 +565,7 @@
       qSelect('status', 'Status', c.status) + qSelect('priority', 'Priority', c.priority || 'undefined') + qSelect('type', 'Type', c.type) +
       qSelect('level', 'Level', L.levelOf(c) || lv.find(t => (c.tags || []).includes(t)) || '', levelOpts) +
       qSelect('layer', 'Layer', c.layer || '') + qSelect('automation', 'Automation status', c.automation) + qSelect('case_kind', 'Case Kind', L.caseKindOf(c, fl.case_kind)) +
+      qSelect('platform', 'Platform', L.customOf(c, fl.platform)) +
       '</div><p class="muted small">Level and Layer also set their tags. Changing Level does not change Priority / Type — set them yourself if needed.</p></section>';
   }
   function tagsEdit(c) {
@@ -1095,6 +1096,7 @@
         if (f === 'level') L.setLevel(c, v, F());
         else if (f === 'layer') L.setLayer(c, v, F());
         else if (f === 'case_kind') L.setCaseKind(c, v, F().case_kind);
+        else if (f === 'platform') L.setCustom(c, v, F().platform);
         else c[f] = v;
       }, 'q-' + f);
     }

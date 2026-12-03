@@ -253,6 +253,7 @@ def review_fields():
             'level_tags':{k:v.get('tag') for k,v in cfg.get('level_rules',{}).items()},
             'layer_tags':cfg.get('layer_tags',{}),
             'case_kind':next((f for f in cfg.get('qase_defaults',{}).get('custom_fields',[]) if f.get('title')=='Case Kind'),None),
+            'platform':cfg.get('platform_field'),
             'area_tags':cfg.get('area_tags',[])}
 
 def valid_case(c):
@@ -503,14 +504,13 @@ def _qimport_worker(job,plan):
     code=plan['project']
     try:
         save(step='checking Qase fields');touch()
-        pairs=_en_cases(job);maps=QI.field_maps();kind=QI.custom_field_options('Case Kind')
-        if kind and not kind['all'] and code not in kind['projects']: kind=None
+        pairs=_en_cases(job);maps=QI.field_maps();customs=QI.project_custom_fields(code)
         groups=plan.get('groups') or {}
         todo=[(k,c) for k,c in pairs if k not in (m.get('cases') or {})]
         # 1) Все кейсы проверяются ДО первой записи: неизвестное значение поля блокирует импорт целиком.
         for k,c in todo:
             if c.get('id') is not None: raise QI.QaseError(f'{k} already exists in Qase (id {c["id"]}); updating existing cases is not supported yet')
-            QI.case_payload(c,maps,kind,0)
+            QI.case_payload(c,maps,customs,0)
         # 2) Папки: корневая → фича → логические подпапки (существующие переиспользуются).
         save(step='creating folders');created=list(m.get('created_suites') or [])
         root,new=QI.ensure_suite(code,QI.ROOT_SUITE,None)
@@ -531,7 +531,7 @@ def _qimport_worker(job,plan):
         for n,(k,c) in enumerate(todo,1):
             save(step=f'creating cases {n}/{len(todo)}');touch()
             g=groups.get(k,'');sid=suites[g] if g else feat
-            qid=QI.call('POST',f'/case/{code}',QI.case_payload(c,maps,kind,sid))['id']
+            qid=QI.call('POST',f'/case/{code}',QI.case_payload(c,maps,customs,sid))['id']
             done[k]={'qase_id':qid,'title':c['title'],'suite':g,'url':QI.case_url(code,qid)};save(cases=done)
         save(state='done',step='done',finished_at=now_iso(),errors=[])
         print(f'✓ Импорт в Qase: {len(done)} кейсов → {code} / {QI.ROOT_SUITE} / {ft}',flush=True)

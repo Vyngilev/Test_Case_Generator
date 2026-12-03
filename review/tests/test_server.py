@@ -347,7 +347,8 @@ print(json.dumps({'type': 'result', 'is_error': False, 'result': '```json\n' + j
 class TestTranslation(ServerCase):
     """Import to Qase, шаг 1: перевод всех Approved кейсов на английский через локальный CLI (здесь — подставной)."""
     mode = 'ok'
-    cases = [make_case('K-001', 'BA1-AC-1: L1'), make_case('K-002', 'US2-AC-01: L2', title='Фича: открыть страницу 15 раз'), make_case('K-003', 'US2-AC-01: L2')]
+    cases = [make_case('K-001', 'BA1-AC-1: L1', custom_fields=[{'id': 4, 'internal_id': 4, 'title': 'Platform', 'type': 3, 'value': ['Mobile']}]),
+             make_case('K-002', 'US2-AC-01: L2', title='Фича: открыть страницу 15 раз'), make_case('K-003', 'US2-AC-01: L2')]
 
     def extra_env(self):
         fake = self.tmp / 'fake_claude.py'; fake.write_text(FAKE_CLAUDE, encoding='utf-8'); fake.chmod(0o755)
@@ -450,10 +451,13 @@ class FakeQase:
                        {'slug': 'behavior', 'options': opt((1, 'undefined'), (2, 'positive'), (3, 'negative'))},
                        {'slug': 'status', 'options': opt((0, 'actual'), (1, 'draft'))},
                        {'slug': 'layer', 'options': opt((1, 'e2e'), (4, 'functional'))},
-                       {'slug': 'is_flaky', 'options': opt((0, 'no'), (1, 'yes'))}])
+                       {'slug': 'is_flaky', 'options': opt((0, 'no'), (1, 'yes'))},
+                       {'slug': 'isManual', 'options': opt((0, 'manual'), (1, 'automated'))}])
         if path == '/v1/custom_field':
             return ok({'entities': [{'id': 3, 'title': 'Case Kind', 'is_enabled_for_all_projects': True,
-                                     'value': json.dumps([{'id': 1, 'title': 'Test case'}, {'id': 2, 'title': 'Checklist'}])}]})
+                                     'value': json.dumps([{'id': 1, 'title': 'Test case'}, {'id': 2, 'title': 'Checklist'}])},
+                                    {'id': 4, 'title': 'Platform', 'is_enabled_for_all_projects': False, 'projects_codes': ['VALETAX'],
+                                     'value': json.dumps([{'id': 1, 'title': 'All (Web + Mobile)'}, {'id': 2, 'title': 'Web'}, {'id': 3, 'title': 'Mobile'}])}]})
         if path.startswith('/v1/suite/') and method == 'GET':
             hits = [x for x in self.suites if q.get('search', '').lower() in x['title'].lower()]
             return ok({'filtered': len(hits), 'entities': hits[int(q.get('offset', 0)):][:100]})
@@ -461,6 +465,8 @@ class FakeQase:
             self.next_id += 1; self.suites.append({'id': self.next_id, 'title': body['title'], 'parent_id': body.get('parent_id'), 'description': body.get('description')})
             return ok({'id': self.next_id})
         if path.startswith('/v1/case/') and method == 'POST':
+            if not isinstance(body.get('isManual', 0), int) or isinstance(body.get('isManual'), bool) or body.get('isManual', 0) not in (0, 1):
+                return h.send({'status': False, 'errorMessage': 'The selected field value is invalid. Allowed values: 0, 1.'}, 422)  # как реальный Qase
             if self.fail_case_at is not None and len(self.cases) == self.fail_case_at:
                 self.fail_case_at = None; return h.send({'status': False, 'errorMessage': 'Temporary failure'}, 500)
             self.next_id += 1; self.cases.append({'id': self.next_id, 'project': path.split('/')[3], **body}); return ok({'id': self.next_id})
@@ -530,7 +536,8 @@ class TestQaseImport(TestTranslation):
         self.assertEqual([c['suite_id'] for c in self.qase.cases], [sub['id'], sub['id'], feat['id']])
         c = self.qase.cases[0]
         self.assertEqual((c['priority'], c['severity'], c['type'], c['layer'], c['status'], c['is_flaky']), (1, 4, 2, 4, 0, 0))  # status actual → 0
-        self.assertEqual(c['custom_field'], {'3': '2'}); self.assertTrue(c['isManual'])
+        self.assertEqual(c['custom_field'], {'3': '2', '4': '3'}); self.assertEqual(c['isManual'], 0)  # Platform Mobile → 3; 0 = Manual (int, не boolean)
+        self.assertEqual(self.qase.cases[1]['custom_field'], {'3': '2'})  # без Platform — поле не передаётся
         self.assertNotRegex(c['title'], '[а-яА-Я]'); self.assertIn('46000', c['tags'])
         self.assertEqual(c['steps'][1]['data'], 'X')
         self.assertEqual([x['case_key'] for x in q['cases']], ['K-001', 'K-002', 'K-003'])
@@ -548,6 +555,23 @@ class TestQaseImport(TestTranslation):
         self.post('/api/qase/import', self.body())
         q = self.wait_import(); self.assertEqual(q['state'], 'failed'); self.assertIn('severity value "blocker"', q['errors'][0])
         self.assertEqual(self.qase.writes(), [])
+
+
+class TestQaseCasePayload(unittest.TestCase):
+    """case_payload: Automation status → isManual 0/1; Platform пропускается в проекте без этого поля."""
+    def test_payload(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import qase_import as QI
+        maps = {'priority': {'high': 1}, 'isManual': {'manual': 0, 'automated': 1}}
+        kind = {'id': 3, 'options': {'Checklist': 2}}; plat = {'id': 4, 'options': {'All (Web + Mobile)': 1, 'Web': 2, 'Mobile': 3}}
+        c = {'title': 'T', 'priority': 'high', 'automation': 'is-not-automated',
+             'custom_fields': [{'title': 'Case Kind', 'value': ['Checklist']}, {'title': 'Platform', 'value': ['Web']}]}
+        b = QI.case_payload(c, maps, {'Case Kind': kind, 'Platform': plat}, 7)
+        self.assertEqual((b['isManual'], b['custom_field'], b['suite_id']), (0, {'3': '2', '4': '2'}, 7))
+        self.assertEqual(QI.case_payload(c, maps, {'Case Kind': kind, 'Platform': None}, 7)['custom_field'], {'3': '2'})
+        self.assertEqual(QI.case_payload(dict(c, automation='automated'), maps, {'Case Kind': kind}, 7)['isManual'], 1)
+        with self.assertRaises(QI.QaseError): QI.case_payload(c, maps, {'Case Kind': None, 'Platform': plat}, 7)
+        bad = dict(c, custom_fields=[{'title': 'Case Kind', 'value': ['Checklist']}, {'title': 'Platform', 'value': ['iOS']}])
+        with self.assertRaises(QI.QaseError): QI.case_payload(bad, maps, {'Case Kind': kind, 'Platform': plat}, 7)
 
 
 class TestQaseImportRootMissing(TestQaseImport):

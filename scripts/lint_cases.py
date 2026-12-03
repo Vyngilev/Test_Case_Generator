@@ -138,6 +138,8 @@ def lint(compact, ac_doc, req_text, only=None):
     if not re.fullmatch(r'\d+', str(compact.get('work_item') or '')):
         errs.append('Файл: нет work_item (ID User Story/Feature, только цифры) — нужен для обязательного тега')
     system = {r['tag'].lower() for r in CONFIG['level_rules'].values()} | {v.lower() for v in CONFIG['layer_tags'].values()}
+    root_platform = compact.get('platform')  # Platform фичи; кейс может переопределить
+    platform_slugs = {o.get('slug') for o in (CONFIG.get('review_fields') or {}).get('platform', [])}
     ac_items = {a.get('id'): a for a in (ac_doc or {}).get('items', [])}
     req_norm = norm(req_text)
     for aid, a in ac_items.items():
@@ -185,6 +187,11 @@ def lint(compact, ac_doc, req_text, only=None):
                 errs.append(f'{k}: тег {x!r} — свободный slug; нужен тег фичи (точное название из источника) или области {CONFIG.get("area_tags")}')
         if not [x for x in own if str(x).lower() not in areas]:
             errs.append(f'{k}: нет тега фичи — уровень, слой и ID задачи Python ставит сам; нужен тег фичи = точное название фичи из источника (одно на все кейсы истории)')
+        plat = c.get('platform') or root_platform
+        if not plat:
+            errs.append(f'{k}: нет platform — укажи platform фичи в корне (all-web-mobile / web / mobile) или у кейса')
+        elif plat not in platform_slugs:
+            errs.append(f'{k}: platform={plat!r} ∉ {sorted(platform_slugs)}')
         lay = c.get('layer')
         if lay in E['layer_forbidden']:
             errs.append(f'{k}: layer={lay!r} — слой DEV, ручные кейсы QA его не используют')

@@ -9,7 +9,7 @@
   output/draft/cases.json — плоский формат для review/server.py (с case_key и source_ref);
   work/trace.json — case_key → AC, строки источника, open questions (в Qase не попадает).
 """
-from _common import CONFIG, PATHS, load, save, rel, with_required_custom_fields
+from _common import CONFIG, PATHS, load, save, rel, with_required_custom_fields, with_platform
 from pathlib import Path
 import json
 
@@ -38,7 +38,7 @@ def case_tags(c, work_item=None):
     return out
 
 
-def to_qase_case(c, work_item=None):
+def to_qase_case(c, work_item=None, platform=None):
     rule = LEVELS.get(c.get('level')) or {}
     steps = [{'position': i, 'action': s[0], 'expected_result': s[2], 'data': s[1], 'steps': []}
              for i, s in enumerate(c['steps'], 1)]
@@ -48,7 +48,8 @@ def to_qase_case(c, work_item=None):
         'postconditions': c.get('postconditions') or D['postconditions'],
         'priority': c['priority'], 'type': rule.get('type') or c.get('type'), 'layer': c.get('layer') or D['layer'],
         'steps': steps, 'tags': case_tags(c, work_item),
-        'custom_fields': with_required_custom_fields(c.get('custom_fields')),  # Case Kind: Checklist по умолчанию
+        # Case Kind: Checklist по умолчанию; Platform: у кейса или у фичи (корень компактного файла)
+        'custom_fields': with_platform(with_required_custom_fields(c.get('custom_fields')), c.get('platform') or platform),
     })
     return {k: full[k] for k in ORDER}
 
@@ -71,7 +72,8 @@ if __name__ == '__main__':
     ac_items = {a['id']: a for a in ac_doc.get('items', [])}
     cases = compact['cases']
     wi = compact.get('work_item')  # ID User Story / Feature → обязательный тег
-    qdoc = envelope(compact['suite_path'], [to_qase_case(c, wi) for c in cases])
+    plat = compact.get('platform')  # Platform фичи (all-web-mobile / web / mobile); кейс может указать свою
+    qdoc = envelope(compact['suite_path'], [to_qase_case(c, wi, plat) for c in cases])
     from qase_format import format_problems
     problems = format_problems(qdoc)  # структура должна совпадать с экспортом Qase
     if problems:
@@ -79,7 +81,7 @@ if __name__ == '__main__':
     save(PATHS['qase_candidates'], qdoc)
     flat = []
     for c in cases:
-        q = to_qase_case(c, wi)
+        q = to_qase_case(c, wi, plat)
         q['case_key'] = c['key']
         q['source_ref'] = source_ref(c, ac_items)
         q['open_questions'] = c.get('open_questions', [])  # только для Dashboard, в Qase не попадает

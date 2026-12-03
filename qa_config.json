@@ -75,6 +75,8 @@
     ]
   },
   "_comment_case_kind": "Case Kind (Qase custom field id 3) = Checklist — обязателен для всех кейсов агента. validate_qase_cases.py проверяет, dashboard_adapter.py дописывает, если поля нет.",
+  "_comment_platform": "Platform (Qase custom field id 4, сейчас включено только в VALETAX; 2026-12-04) — фильтр для сборки регресс-рана. Генератор ставит platform (slug: all-web-mobile / web / mobile) по фиче: веб и мобильное приложение → all-web-mobile, только веб → web, только приложение → mobile; кейс, который проверяет одну платформу, может указать свою. build_qase.py превращает slug в custom field. Импорт пропускает поле, если в проекте Qase его нет.",
+  "platform_field": {"id": 4, "internal_id": 4, "title": "Platform", "type": 3},
   "qase_defaults": {
     "postconditions": null,
     "severity": "normal",
@@ -323,8 +325,28 @@
         "label": "Checklist",
         "verified": true
       }
+    ],
+    "platform": [
+      {
+        "value": "All (Web + Mobile)",
+        "label": "All (Web + Mobile)",
+        "slug": "all-web-mobile",
+        "verified": true
+      },
+      {
+        "value": "Web",
+        "label": "Web",
+        "slug": "web",
+        "verified": true
+      },
+      {
+        "value": "Mobile",
+        "label": "Mobile",
+        "slug": "mobile",
+        "verified": true
+      }
     ]
   },
-  "_comment_qase_import": "Import to Qase (Dashboard): кейсы уходят в корневую папку «Feature Testing — In Progress» / «<ID> | <Фича>» / логическая подпапка. hidden_projects не показываются в выборе проекта. Токен — переменная окружения QASE_API_TOKEN (никогда не в файлах).",
+  "_comment_qase_import": "Import to Qase (Dashboard): кейсы уходят в корневую папку «Feature Testing — In Progress» / «<ID> | <Фича>» (подпапки — отдельная будущая фича). hidden_projects не показываются в выборе проекта. Токен — переменная окружения QASE_API_TOKEN (никогда не в файлах).",
   "qase_import": {"hidden_projects": ["DEMO", "AUTOMATION"]}
 }

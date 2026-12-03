@@ -95,8 +95,24 @@ def ensure_suite(code, title, parent_id, description=''):
     return call('POST', f'/suite/{code}', body)['id'], True
 
 
-def case_payload(c, maps, kind, suite_id):
-    """Кейс формата Qase JSON (slug-значения) → тело POST /case/{code}. Неизвестный slug — ошибка."""
+# Кастомные поля-списки, которые переносит импорт. Обязательное (Case Kind) без поля в проекте блокирует импорт;
+# необязательное (Platform — сейчас только в VALETAX) в проекте без такого поля просто не передаётся.
+CUSTOM_FIELDS = ('Case Kind', 'Platform')
+REQUIRED_CUSTOM = ('Case Kind',)
+
+
+def project_custom_fields(code):
+    """{название поля: описание или None, если в проекте code поле не включено}."""
+    out = {}
+    for t in CUSTOM_FIELDS:
+        f = custom_field_options(t)
+        out[t] = f if f and (f['all'] or code in f['projects']) else None
+    return out
+
+
+def case_payload(c, maps, customs, suite_id):
+    """Кейс формата Qase JSON (slug-значения) → тело POST /case/{code}. Неизвестный slug — ошибка.
+    customs — {название кастомного поля: описание из project_custom_fields() или None}."""
     def opt(field, value):
         m = maps.get(field) or {}
         if value not in m: raise QaseError(f'Qase has no {field} value "{value}" (available: {", ".join(m)})')
@@ -110,15 +126,20 @@ def case_payload(c, maps, kind, suite_id):
         if c.get(f) is not None: body[f] = opt(f, c[f])
     auto = c.get('automation') or 'is-not-automated'
     if auto not in ('is-not-automated', 'automated', 'to-be-automated'): raise QaseError(f'Unknown automation value "{auto}"')
-    body['isManual'] = auto != 'automated'
+    # Qase: «Automation status» (slug isManual) — опции 0 = Manual, 1 = Automated (не boolean, иначе HTTP 422).
+    body['isManual'] = opt('isManual', 'automated' if auto == 'automated' else 'manual')
     if auto == 'to-be-automated': body['isToBeAutomated'] = True
     cf = {}
     for f in c.get('custom_fields') or []:
-        if f.get('title') != 'Case Kind': continue
+        t = f.get('title')
+        if t not in CUSTOM_FIELDS: continue
         val = (f.get('value') or [None])[0]
-        if not kind: raise QaseError('Custom field "Case Kind" is not available in this Qase workspace')
-        if val not in kind['options']: raise QaseError(f'Case Kind has no option "{val}" (available: {", ".join(kind["options"])})')
-        cf[str(kind['id'])] = str(kind['options'][val])
+        d = (customs or {}).get(t)
+        if not d:
+            if t in REQUIRED_CUSTOM: raise QaseError(f'Custom field "{t}" is not available in this Qase project')
+            continue  # необязательное поле, в проекте его нет — не передаём
+        if val not in d['options']: raise QaseError(f'{t} has no option "{val}" (available: {", ".join(d["options"])})')
+        cf[str(d['id'])] = str(d['options'][val])
     if cf: body['custom_field'] = cf
     return body
 

@@ -140,7 +140,30 @@ def with_required_custom_fields(fields):
 
 
 # Кастомное поле Qase → ключ списка допустимых значений в review_fields (выбор QA в Dashboard).
-CUSTOM_FIELD_OPTIONS = {3: 'case_kind'}
+CUSTOM_FIELD_OPTIONS = {3: 'case_kind', 4: 'platform'}
+
+# Platform (Qase custom field id 4) — необязательное поле, фильтр регресс-рана: All (Web + Mobile) / Web / Mobile.
+PLATFORM_FIELD = CONFIG.get('platform_field') or {'id': 4, 'internal_id': 4, 'title': 'Platform', 'type': 3}
+
+
+def platform_value(slug):
+    """slug компактного кейса (all-web-mobile / web / mobile) → значение Qase («All (Web + Mobile)» / «Web» / «Mobile»)."""
+    for o in (CONFIG.get('review_fields') or {}).get('platform', []):
+        if slug in (o.get('slug'), o.get('value')):
+            return o['value']
+    return None
+
+
+def with_platform(fields, slug):
+    """Кастомные поля + Platform. Уже выбранная QA Platform (в Dashboard) сохраняется; slug от генератора — по умолчанию."""
+    import copy
+    fields = list(fields or [])
+    if any(isinstance(f, dict) and f.get('id') == PLATFORM_FIELD['id'] for f in fields) or not slug:
+        return fields
+    val = platform_value(slug)
+    if not val:
+        raise ValueError(f'platform={slug!r}: ожидается один из {[o.get("slug") for o in review_options("platform").values()]}')
+    return fields + [copy.deepcopy({**PLATFORM_FIELD, 'value': [val]})]
 
 
 def review_options(field):
@@ -173,6 +196,12 @@ def custom_field_problems(case, warnings=None):
             opt = review_options(CUSTOM_FIELD_OPTIONS.get(f['id'], '')).get((got.get('value') or [None])[0])
             if opt and not opt.get('verified'):
                 warnings.append(f'custom field {f["title"]!r}={got.get("value")!r}: значение не подтверждено экспортом Qase — сверить перед импортом')
+    plat = have.get(PLATFORM_FIELD['id'])
+    if plat is None:
+        if warnings is not None:
+            warnings.append('custom field \'Platform\' не задан — кейс не попадёт в фильтр регресс-рана по платформе')
+    elif not _custom_value_allowed(PLATFORM_FIELD, plat.get('value')):
+        out.append(f'custom field \'Platform\'={plat.get("value")!r}, expected one of {[[v] for v in review_options("platform")]}')
     return out
 
 
