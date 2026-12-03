@@ -24,7 +24,8 @@ def approved():
         q = {k: c.get(k, CONFIG['qase_defaults'].get(k)) for k in ORDER}
         # Служебное поле Qase, не текст кейса: старые черновики без Case Kind получают Checklist.
         q['custom_fields'] = with_required_custom_fields(q.get('custom_fields'))
-        q['status'] = CONFIG['qase_defaults']['status']  # draft: агент не ставит Ready/Actual
+        # Статус Qase: выбор QA в Dashboard сохраняется; без значения — draft (агент сам Actual не ставит).
+        q['status'] = c.get('status') or CONFIG['qase_defaults']['status']
         for i, s in enumerate(q['steps'] or [], 1):
             s['position'] = i
             # Test Data: заполненное значение — как есть, пустое (нет/None) — пустая строка (формат Qase, не null)

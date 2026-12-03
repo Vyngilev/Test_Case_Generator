@@ -907,3 +907,17 @@ body.compact .navbar .overview,body.compact .nb-sep{display:none}
   body.tab-coverage *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body.tab-coverage :is(.tc-link,.link){color:#202B46}
 }
+
+/* Поля Qase и теги в режиме Edit */
+.qf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:var(--s3)}
+.qf .lbl{margin-bottom:4px}
+.qf-note{display:block;margin-top:3px;font-size:11px;color:var(--warning)}
+.tag-box{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:var(--ctl);padding:5px 8px;border:1px solid var(--border-strong);border-radius:var(--r2);background:var(--surface)}
+.tag-box:focus-within{outline:2px solid var(--accent);outline-offset:-1px}
+.tag-box .tag{display:inline-flex;align-items:center;gap:4px}
+.tag-box .tag.sys{opacity:.75}
+.tag-x{border:0;background:none;padding:0 2px;font-size:14px;line-height:1;cursor:pointer;color:var(--text-2)}
+.tag-x:hover{color:var(--error)}
+.tag-in{flex:1;min-width:140px;border:0;outline:0;background:transparent;font-size:var(--fs-md);padding:3px 2px;color:inherit}
+.tag-sugg{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.tag-warn{margin:6px 0 0 18px;font-size:var(--fs-xs);color:var(--warning)}

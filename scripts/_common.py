@@ -71,26 +71,59 @@ REQUIRED_CUSTOM_FIELDS = CONFIG['qase_defaults'].get('custom_fields') or []
 
 
 def with_required_custom_fields(fields):
-    """Кастомные поля кейса + обязательные из qa_config.json (Case Kind = Checklist).
+    """Кастомные поля кейса + обязательные из qa_config.json (Case Kind, по умолчанию Checklist).
 
-    Обязательное поле заменяет одноимённое по id; прочие поля кейса сохраняются.
+    Если у кейса уже есть обязательное поле с допустимым значением (выбор QA в Dashboard, например
+    Case Kind = Test case) — оно сохраняется; отсутствующее или недопустимое — заменяется значением
+    по умолчанию. Прочие поля кейса сохраняются.
     """
     import copy
+    have = {f.get('id'): f for f in (fields or []) if isinstance(f, dict)}
+    out = []
+    for f in REQUIRED_CUSTOM_FIELDS:
+        got = have.get(f['id'])
+        if got is not None and _custom_value_allowed(f, got.get('value')):
+            out.append(copy.deepcopy({**f, 'value': got.get('value')}))
+        else:
+            out.append(copy.deepcopy(f))
     req_ids = {f['id'] for f in REQUIRED_CUSTOM_FIELDS}
-    kept = [f for f in (fields or []) if isinstance(f, dict) and f.get('id') not in req_ids]
-    return copy.deepcopy(REQUIRED_CUSTOM_FIELDS) + kept
+    return out + [f for f in (fields or []) if isinstance(f, dict) and f.get('id') not in req_ids]
 
 
-def custom_field_problems(case):
-    """Список расхождений обязательных кастомных полей (пусто — всё верно)."""
+# Кастомное поле Qase → ключ списка допустимых значений в review_fields (выбор QA в Dashboard).
+CUSTOM_FIELD_OPTIONS = {3: 'case_kind'}
+
+
+def review_options(field):
+    """Допустимые значения поля из qa_config.json → review_fields: {value: option}."""
+    return {o['value']: o for o in (CONFIG.get('review_fields') or {}).get(field, [])}
+
+
+def _custom_value_allowed(req, value):
+    opts = review_options(CUSTOM_FIELD_OPTIONS.get(req['id'], ''))
+    if not opts:
+        return value == req['value']
+    return isinstance(value, list) and len(value) == 1 and value[0] in opts
+
+
+def custom_field_problems(case, warnings=None):
+    """Список ошибок обязательных кастомных полей (пусто — всё верно).
+
+    Значение, не подтверждённое экспортом Qase (verified=false), — предупреждение в `warnings`, если список передан.
+    """
     have = {f.get('id'): f for f in (case.get('custom_fields') or []) if isinstance(f, dict)}
     out = []
     for f in REQUIRED_CUSTOM_FIELDS:
         got = have.get(f['id'])
         if got is None:
             out.append(f'missing custom field {f["title"]!r}')
-        elif got.get('value') != f['value']:
-            out.append(f'custom field {f["title"]!r}={got.get("value")!r}, expected {f["value"]!r}')
+        elif not _custom_value_allowed(f, got.get('value')):
+            allowed = [[v] for v in review_options(CUSTOM_FIELD_OPTIONS.get(f['id'], ''))] or [f['value']]
+            out.append(f'custom field {f["title"]!r}={got.get("value")!r}, expected one of {allowed}')
+        elif warnings is not None:
+            opt = review_options(CUSTOM_FIELD_OPTIONS.get(f['id'], '')).get((got.get('value') or [None])[0])
+            if opt and not opt.get('verified'):
+                warnings.append(f'custom field {f["title"]!r}={got.get("value")!r}: значение не подтверждено экспортом Qase — сверить перед импортом')
     return out
 
 

@@ -8,7 +8,7 @@ Exit code 1 только при ERROR.
 import re
 import sys
 from pathlib import Path
-from _common import CONFIG, load, sentences, iter_qase_cases, custom_field_problems, approved_qase_ids
+from _common import CONFIG, load, sentences, iter_qase_cases, custom_field_problems, approved_qase_ids, review_options
 from qase_format import format_problems
 
 E = CONFIG['enums']
@@ -27,19 +27,25 @@ def validate(path):
         n = len(sentences(case.get('description')))
         if case.get('description') and not L['description_sentences_min'] <= n <= L['description_sentences_max']:
             warns.append(f'{label}: description should contain {L["description_sentences_min"]}-{L["description_sentences_max"]} sentences (detected {n})')
-        allowed = {'priority': set(E['priority']), 'type': set(E['type']), 'status': {CONFIG['qase_defaults']['status']}, 'automation': {'is-not-automated'}}  # automation: Qase UI «Automation status = Manual»
-        for field, ok in allowed.items():
-            if case.get(field) not in ok:
+        # priority / type / status / automation / layer — значения из review_fields (QA может менять их в Dashboard).
+        # По умолчанию агент ставит draft / Manual (qase_defaults); slug, не подтверждённый экспортом Qase, — WARN.
+        for field in ('priority', 'type', 'status', 'automation'):
+            opt = review_options(field).get(case.get(field))
+            if opt is None:
                 errors.append(f'{label}: invalid {field}={case.get(field)!r}')
+            elif not opt.get('verified'):
+                warns.append(f'{label}: {field}={case.get(field)!r} не подтверждён экспортом Qase — сверить перед импортом')
         layer = case.get('layer')
+        layer_opt = review_options('layer').get(layer)
         if not layer:
             errors.append(f'{label}: missing layer')
-        elif layer in E['layer_forbidden']:
-            errors.append(f'{label}: layer={layer!r} is a DEV layer, not used for manual QA cases')
-        elif layer in E['layer_unconfirmed']:
-            warns.append(f'{label}: layer={layer!r} not confirmed in Qase config')
-        elif layer not in E['layer_confirmed']:
+        elif layer_opt is None:
             errors.append(f'{label}: unknown layer={layer!r}')
+        else:
+            if layer in E['layer_forbidden']:
+                warns.append(f'{label}: layer={layer!r} — слой DEV, выбран при ревью; агент его не генерирует')
+            if not layer_opt.get('verified'):
+                warns.append(f'{label}: layer={layer!r} не подтверждён экспортом Qase — сверить перед импортом')
         tags = [str(t) for t in case.get('tags') or []]
         lv_tags = [r['tag'] for r in CONFIG['level_rules'].values()]
         got = [t for t in tags if t in lv_tags]
@@ -54,7 +60,7 @@ def validate(path):
             errors.append(f'{label}: missing work item ID tag (e.g. 46075)')
         if not [t for t in tags if t not in lv_tags + ly_tags and not re.fullmatch(r'\d+', t)]:
             warns.append(f'{label}: no feature/area tag')
-        for p in custom_field_problems(case):  # Case Kind = Checklist обязателен
+        for p in custom_field_problems(case, warns):  # Case Kind обязателен (Checklist по умолчанию, Test case — выбор QA)
             errors.append(f'{label}: {p}')
         if case.get('milestone') is not None:
             errors.append(f'{label}: milestone must be null')

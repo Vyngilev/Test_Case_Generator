@@ -274,6 +274,77 @@
     return { canExport: c.approved > 0, allApproved: c.total > 0 && c.approved === c.total, state: exp.state || 'none',
       ready: exp.state === 'ready', stale: exp.state === 'stale', failed: exp.state === 'failed', partial: !!exp.partial };
   }
+
+  // ---------------- Поля Qase и теги (редактор кейса при ревью) ----------------
+  // Справочник приходит с сервера (/api/data → fields, из qa_config.json → review_fields). Функции меняют только переданную копию кейса.
+  const lc = s => String(s ?? '').trim().toLowerCase();
+  /** Значения выпадающего списка: legacy — только если оно уже стоит у кейса; неизвестное текущее значение — отдельной строкой, чтобы не потерять его молча. */
+  function fieldOptions(opts, current) {
+    const cur = current == null ? '' : String(current);
+    const list = (opts || []).filter(o => !o.legacy || o.value === cur);
+    if (!list.some(o => o.value === cur) && cur !== '') list.push({ value: cur, label: cur + ' (not in list)', verified: false, unknown: true });
+    return list;
+  }
+  const optionLabel = (opts, v) => { const o = (opts || []).find(x => x.value === (v ?? '')); return o ? o.label : (v ? String(v) : ''); };
+  const levelTagList = f => Object.values((f && f.level_tags) || {}).filter(Boolean);
+  const layerTagList = f => Object.values((f && f.layer_tags) || {}).filter(Boolean);
+  /** Теги, которые задаются через Level / Layer (а не свободным вводом). */
+  const reservedTags = f => levelTagList(f).concat(layerTagList(f));
+  const isReserved = (t, f) => reservedTags(f).some(r => lc(r) === lc(t));
+  /** Свободные теги кейса (ID work item, фича, область, прочие) — всё, кроме тегов уровня и слоя. */
+  const freeTags = (c, f) => ((c && c.tags) || []).filter(t => !isReserved(t, f));
+  /** Уровень: заменяет тег уровня (ровно один, первым). Тип и приоритет не трогает — их QA выбирает отдельно. */
+  function setLevel(c, tag, f) {
+    const lv = levelTagList(f), rest = (c.tags || []).filter(t => !lv.some(x => lc(x) === lc(t)));
+    c.tags = tag ? [tag].concat(rest) : rest;
+    return c;
+  }
+  /** Слой: меняет layer и синхронно тег слоя (validate_qase_cases.py требует совпадения). */
+  function setLayer(c, layer, f) {
+    c.layer = layer || '';
+    const ly = layerTagList(f), lv = levelTagList(f);
+    const tags = (c.tags || []).filter(t => !ly.some(x => lc(x) === lc(t)));
+    const want = ((f && f.layer_tags) || {})[layer];
+    if (want) { const at = tags.findIndex(t => lv.some(x => lc(x) === lc(t))); tags.splice(at + 1, 0, want); }
+    c.tags = tags;
+    return c;
+  }
+  /** Добавление тегов из строки (через запятую). Дубли (без учёта регистра) и теги уровня/слоя не добавляются. */
+  function addTags(c, text, f) {
+    const tags = (c.tags || []).slice(), added = [], rejected = [];
+    String(text ?? '').split(/[,\n]/).map(t => t.trim().replace(/\s+/g, ' ')).filter(Boolean).forEach(t => {
+      if (isReserved(t, f)) rejected.push({ tag: t, reason: 'reserved' });
+      else if (tags.some(x => lc(x) === lc(t))) rejected.push({ tag: t, reason: 'duplicate' });
+      else { tags.push(t); added.push(t); }
+    });
+    c.tags = tags;
+    return { added, rejected };
+  }
+  function removeTag(c, tag) { c.tags = (c.tags || []).filter(t => t !== tag); return c; }
+  /** Case Kind — кастомное поле Qase (id из qa_config.json); значение хранится списком: ["Checklist"]. */
+  function caseKindOf(c, def) {
+    const id = def ? def.id : 3, fld = ((c && c.custom_fields) || []).find(x => x && x.id === id);
+    return fld && Array.isArray(fld.value) && fld.value.length ? String(fld.value[0]) : '';
+  }
+  function setCaseKind(c, value, def) {
+    const id = def ? def.id : 3, list = (c.custom_fields || []).slice(), k = list.findIndex(x => x && x.id === id);
+    if (k >= 0) list[k] = Object.assign({}, list[k], { value: [value] });
+    else list.unshift(Object.assign(clone(def || { id, title: 'Case Kind' }), { value: [value] }));
+    c.custom_fields = list;
+    return c;
+  }
+  /** Подсказки по тегам до сохранения (финальная проверка — validate_qase_cases.py при сборке Qase JSON). */
+  function tagWarnings(c, f) {
+    const tags = (c && c.tags) || [], out = [];
+    const lv = tags.filter(t => levelTagList(f).includes(t));
+    if (lv.length !== 1) out.push('Level tag: exactly one of ' + levelTagList(f).join(' / ') + ' is required');
+    const want = ((f && f.layer_tags) || {})[c && c.layer];
+    if (!c || !c.layer) out.push('Layer is not set');
+    else if (want && !tags.includes(want)) out.push('Layer tag "' + want + '" is missing');
+    if (!tags.some(t => /^\d+$/.test(String(t)))) out.push('Work item ID tag (e.g. 46075) is missing');
+    if (!freeTags(c, f).some(t => !/^\d+$/.test(String(t)))) out.push('No feature / area tag');
+    return out;
+  }
   const pct = (n, d) => (d ? Math.round((n / d) * 100) : 0);
   const fmtTime = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 
@@ -281,5 +352,6 @@
     filterCases, neighbor, normalizeCase, stable, sameCase, hash, caseHash, validCase, moveItem, emptyStep, storyOf, deriveMeta,
     COVERAGE_FILTERS, COVERAGE_FILTER_LABEL, filterCoverage, coverageFilterCounts, aiReviewRequired, coverageBucket, BUCKET_LABEL,
     coverageSummary, acKey, conflictSides, groupByStory, pct, fmtTime,
-    stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, exportView, commentExpanded };
+    stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, exportView, commentExpanded,
+    fieldOptions, optionLabel, reservedTags, freeTags, setLevel, setLayer, addTags, removeTag, caseKindOf, setCaseKind, tagWarnings };
 });

@@ -227,3 +227,34 @@ test('Adaptive Review Block: поле QA Comment раскрыто при Needs F
   assert.equal(L.commentExpanded('pending', true), true);
   assert.equal(L.commentExpanded('approved', true), true);
 });
+
+test('Поля Qase и теги: уровень/слой синхронизируют теги, свободные теги добавляются и удаляются', () => {
+  const F = { level_tags: { smoke: 'Smoke', critical_path: 'Critical Path', extended: 'Extended' },
+    layer_tags: { functional: 'Functional', e2e: 'E2E', api: 'API', contract: 'Contract' }, case_kind: { id: 3, internal_id: 3, title: 'Case Kind', type: 3, value: ['Checklist'] } };
+  const c = { layer: 'functional', tags: ['Critical Path', 'Functional', '30496', 'Copy Trading', 'Member Area'], custom_fields: [] };
+  assert.deepEqual(L.freeTags(c, F), ['30496', 'Copy Trading', 'Member Area']);
+  L.setLevel(c, 'Smoke', F); assert.deepEqual(c.tags.slice(0, 2), ['Smoke', 'Functional']);
+  L.setLayer(c, 'e2e', F); assert.equal(c.layer, 'e2e'); assert.deepEqual(c.tags.slice(0, 2), ['Smoke', 'E2E']);
+  assert.ok(!c.tags.includes('Functional'));
+  L.setLayer(c, '', F); assert.equal(c.layer, ''); assert.ok(!c.tags.includes('E2E'));
+  assert.ok(L.tagWarnings(c, F).some(w => w.includes('Layer is not set')));
+  L.setLayer(c, 'contract', F); assert.deepEqual(L.tagWarnings(c, F), []);
+  const r = L.addTags(c, 'Mobile, copy trading, Extended, New tag', F);
+  assert.deepEqual(r.added, ['Mobile', 'New tag']);
+  assert.deepEqual(r.rejected.map(x => x.reason), ['duplicate', 'reserved']);
+  L.removeTag(c, 'New tag'); assert.ok(!c.tags.includes('New tag'));
+  L.removeTag(c, '30496'); assert.ok(L.tagWarnings(c, F).some(w => w.includes('Work item ID')));
+  assert.equal(L.caseKindOf(c, F.case_kind), '');
+  L.setCaseKind(c, 'Test case', F.case_kind); assert.deepEqual(c.custom_fields, [{ id: 3, internal_id: 3, title: 'Case Kind', type: 3, value: ['Test case'] }]);
+  L.setCaseKind(c, 'Checklist', F.case_kind); assert.equal(L.caseKindOf(c, F.case_kind), 'Checklist'); assert.equal(c.custom_fields.length, 1);
+  assert.deepEqual(F.case_kind.value, ['Checklist']); // справочник не мутируется
+});
+
+test('Поля Qase: legacy-значение только у кейса, где оно стоит; неизвестное значение не теряется', () => {
+  const opts = [{ value: 'is-not-automated', label: 'Manual', verified: true }, { value: 'automated', label: 'Automated', verified: false },
+    { value: 'to-be-automated', label: 'To be automated', verified: true, legacy: true }];
+  assert.deepEqual(L.fieldOptions(opts, 'is-not-automated').map(o => o.label), ['Manual', 'Automated']);
+  assert.deepEqual(L.fieldOptions(opts, 'to-be-automated').map(o => o.label), ['Manual', 'Automated', 'To be automated']);
+  const u = L.fieldOptions(opts, 'weird'); assert.equal(u[u.length - 1].value, 'weird'); assert.ok(u[u.length - 1].unknown);
+  assert.equal(L.optionLabel(opts, 'automated'), 'Automated');
+});

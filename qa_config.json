@@ -50,7 +50,10 @@
   "layer_tags": {
     "functional": "Functional",
     "e2e": "E2E",
-    "api": "API"
+    "api": "API",
+    "api-integration": "API Integration",
+    "contract": "Contract",
+    "unit": "Unit"
   },
   "title_rules": {
     "max_length": 80,
@@ -179,5 +182,136 @@
     "Member Area",
     "Support Area",
     "Mobile"
-  ]
+  ],
+  "_comment_review_fields": "Поля Qase, которые QA меняет в Dashboard при ревью (решение пользователя 2026-12-03). Генератор/build_qase.py ставят значения по умолчанию (qase_defaults, level_rules); человек может выбрать любое значение из списка — список повторяет выпадающие списки проекта Qase. verified=true — значение (slug) встречалось в реальном экспорте Qase проекта (samples/, docs/ab_test/); verified=false — slug не подтверждён экспортом: validate_qase_cases.py выдаёт WARN, перед импортом сверить с экспортом проекта. Значение вне списка — ERROR. legacy=true — значения нет в выпадающем списке проекта, но оно встречается в старых кейсах: допустимо, в Dashboard показывается только у такого кейса.",
+  "review_fields": {
+    "status": [
+      {
+        "value": "actual",
+        "label": "Actual",
+        "verified": true
+      },
+      {
+        "value": "draft",
+        "label": "Draft",
+        "verified": true
+      },
+      {
+        "value": "deprecated",
+        "label": "Deprecated",
+        "verified": false
+      },
+      {
+        "value": "ai-reviewed",
+        "label": "AI reviewed",
+        "verified": false
+      }
+    ],
+    "priority": [
+      {
+        "value": "undefined",
+        "label": "Not set",
+        "verified": true
+      },
+      {
+        "value": "high",
+        "label": "High",
+        "verified": true
+      },
+      {
+        "value": "medium",
+        "label": "Medium",
+        "verified": true
+      },
+      {
+        "value": "low",
+        "label": "Low",
+        "verified": true
+      }
+    ],
+    "type": [
+      {
+        "value": "other",
+        "label": "Other",
+        "verified": true
+      },
+      {
+        "value": "smoke",
+        "label": "Smoke",
+        "verified": true
+      },
+      {
+        "value": "regression",
+        "label": "Regression",
+        "verified": true
+      }
+    ],
+    "layer": [
+      {
+        "value": "",
+        "label": "Not set",
+        "verified": true
+      },
+      {
+        "value": "e2e",
+        "label": "E2E",
+        "verified": true
+      },
+      {
+        "value": "functional",
+        "label": "Functional",
+        "verified": true
+      },
+      {
+        "value": "api-integration",
+        "label": "API Integration",
+        "verified": false
+      },
+      {
+        "value": "api",
+        "label": "API",
+        "verified": false
+      },
+      {
+        "value": "contract",
+        "label": "Contract",
+        "verified": false
+      },
+      {
+        "value": "unit",
+        "label": "Unit",
+        "verified": false
+      }
+    ],
+    "automation": [
+      {
+        "value": "is-not-automated",
+        "label": "Manual",
+        "verified": true
+      },
+      {
+        "value": "automated",
+        "label": "Automated",
+        "verified": false
+      },
+      {
+        "value": "to-be-automated",
+        "label": "To be automated",
+        "verified": true,
+        "legacy": true
+      }
+    ],
+    "case_kind": [
+      {
+        "value": "Test case",
+        "label": "Test case",
+        "verified": false
+      },
+      {
+        "value": "Checklist",
+        "label": "Checklist",
+        "verified": true
+      }
+    ]
+  }
 }

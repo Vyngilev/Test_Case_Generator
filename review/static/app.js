@@ -402,16 +402,15 @@
         (edit ? '<label class="lbl" for="e-title">Title</label><textarea class="textarea auto" id="e-title" data-f="title" rows="1">' + esc(c.title) + '</textarea>'
               : '<h1 class="case-title">' + esc(c.title || '(untitled)') + '</h1>') +
         '<div class="meta"><span class="pill ' + st + '" title="QA decision">' + L.STATUS_LABEL[st] + '</span>' +
-          (edit ? '' : (pr ? '<span class="pill prio-' + esc(pr) + '" title="Priority">' + esc(cap(pr)) + ' priority</span>' : '')) +
-          meta('Level', level) + meta('Layer', c.layer ? String(c.layer).toUpperCase() === 'E2E' ? 'E2E' : cap(c.layer) : '') + meta('Type', c.type ? cap(c.type) : '') +
+          (edit ? '' : (pr && pr !== 'undefined' ? '<span class="pill prio-' + esc(pr) + '" title="Priority">' + esc(cap(pr)) + ' priority</span>' : '<span class="pill outline" title="Priority">Priority not set</span>') +
+            meta('Level', level) + meta('Layer', c.layer ? qLabel('layer', c.layer) : 'Not set') + meta('Type', c.type ? qLabel('type', c.type) : '') +
+            meta('Status', c.status ? qLabel('status', c.status) : '') + meta('Automation', c.automation ? qLabel('automation', c.automation) : '') + meta('Case Kind', L.caseKindOf(c, F().case_kind))) +
         '</div>' +
-        ((c.tags || []).filter(t => t !== level).length ? '<div class="tags" title="Tags">' + (c.tags || []).filter(t => t !== level).map(t => '<span class="tag">' + esc(t) + '</span>').join('') + '</div>' : '') +
+        (!edit && (c.tags || []).filter(t => t !== level).length ? '<div class="tags" title="Tags">' + (c.tags || []).filter(t => t !== level).map(t => '<span class="tag">' + esc(t) + '</span>').join('') + '</div>' : '') +
       '</div>';
     let body = '';
     if (edit) {
-      body += '<div class="field" style="max-width:220px"><label class="lbl" for="e-priority">Priority</label><select class="select" id="e-priority" data-f="priority">' +
-        L.PRIORITIES.map(x => '<option value="' + x + '"' + (pr === x ? ' selected' : '') + '>' + cap(x) + '</option>').join('') +
-        (pr && !L.PRIORITIES.includes(pr) ? '<option selected value="' + esc(c.priority) + '">' + esc(c.priority) + '</option>' : '') + '</select></div>';
+      body += qaseFieldsEdit(c) + tagsEdit(c);
       body += fieldEdit('description', 'Description', c.description, false);
       body += fieldEdit('preconditions', 'Preconditions', c.preconditions, true);
       body += fieldEdit('postconditions', 'Postconditions', c.postconditions, true);
@@ -459,6 +458,48 @@
     const k = keyOf(S.selected); S.cmtOpen[k] = !!on; renderMain(true);
     if (on && focus) { const c = $('qa-comment'); if (c) { c.focus({ preventScroll: true }); c.setSelectionRange(c.value.length, c.value.length); autosize(c); } }
     const r = $('sec-review'); if (r && on) { const v = $('case-view'); const b = r.getBoundingClientRect().bottom - v.getBoundingClientRect().bottom; if (b > 0) v.scrollTop += b + 8; }
+  }
+  // ---------------- Поля Qase и теги (Edit) ----------------
+  // Справочник — S.data.fields (qa_config.json → review_fields). Значения по умолчанию ставит генератор; здесь их меняет QA.
+  // Любое изменение — правка содержания: прежний Approve снимается (fingerprint), как и для текста кейса.
+  const F = () => (S.data && S.data.fields) || {};
+  const qOpts = f => (F().options || {})[f] || [];
+  const qLabel = (f, v) => L.optionLabel(qOpts(f), v);
+  const UNVERIFIED_TIP = 'Qase value is not confirmed by a project export — check before import (validate_qase_cases.py warns).';
+  function qSelect(f, label, value, opts) {
+    const list = L.fieldOptions(opts || qOpts(f), value), cur = list.find(o => o.value === String(value ?? ''));
+    return '<div class="qf"><label class="lbl" for="q-' + f + '">' + label + '</label><select class="select" id="q-' + f + '" data-qf="' + f + '">' +
+      list.map(o => '<option value="' + esc(o.value) + '"' + (o.value === String(value ?? '') ? ' selected' : '') + '>' + esc(o.label) + (o.verified === false && !o.unknown ? ' *' : '') + '</option>').join('') +
+      (cur ? '' : '<option value="" selected disabled>—</option>') + '</select>' +
+      (cur && cur.verified === false ? '<span class="qf-note" title="' + esc(UNVERIFIED_TIP) + '">* not confirmed in Qase export</span>' : '') + '</div>';
+  }
+  function qaseFieldsEdit(c) {
+    const fl = F(), lv = Object.values(fl.level_tags || {}).filter(Boolean);
+    const levelOpts = lv.map(t => ({ value: t, label: t, verified: true }));
+    return '<section class="field qfields" aria-label="Qase fields"><div class="qf-grid">' +
+      qSelect('status', 'Status', c.status) + qSelect('priority', 'Priority', c.priority || 'undefined') + qSelect('type', 'Type', c.type) +
+      qSelect('level', 'Level', L.levelOf(c) || lv.find(t => (c.tags || []).includes(t)) || '', levelOpts) +
+      qSelect('layer', 'Layer', c.layer || '') + qSelect('automation', 'Automation status', c.automation) + qSelect('case_kind', 'Case Kind', L.caseKindOf(c, fl.case_kind)) +
+      '</div><p class="muted small">Level and Layer also set their tags. Changing Level does not change Priority / Type — set them yourself if needed.</p></section>';
+  }
+  function tagsEdit(c) {
+    const fl = F(), free = L.freeTags(c, fl), sys = (c.tags || []).filter(t => !free.includes(t)), warn = L.tagWarnings(c, fl);
+    const area = (fl.area_tags || []).filter(t => !(c.tags || []).some(x => x.toLowerCase() === t.toLowerCase()));
+    return '<section class="field tags-edit" id="sec-tags"><label class="lbl" for="tag-input">Tags</label>' +
+      '<div class="tag-box">' + sys.map(t => '<span class="tag sys" title="Set by Level / Layer">' + esc(t) + '</span>').join('') +
+        free.map(t => '<span class="tag ed">' + esc(t) + '<button type="button" class="tag-x" data-act="tag-remove" data-tag="' + esc(t) + '" aria-label="Remove tag ' + esc(t) + '" title="Remove">×</button></span>').join('') +
+        '<input class="tag-in" id="tag-input" placeholder="Add tag, Enter" autocomplete="off" maxlength="80"></div>' +
+      (area.length ? '<div class="tag-sugg"><span class="muted small">Area:</span>' + area.map(t => '<button type="button" class="btn sm ghost" data-act="tag-add" data-tag="' + esc(t) + '">+ ' + esc(t) + '</button>').join('') + '</div>' : '') +
+      (warn.length ? '<ul class="tag-warn">' + warn.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</section>';
+  }
+  function editCase(fn, focusId) {
+    const w = work(); if (!w) return; fn(w.case); onEdit();
+    const top = $('case-view').scrollTop; renderMain(true); $('case-view').scrollTop = top;
+    if (focusId) { const el = $(focusId); if (el) el.focus({ preventScroll: true }); }
+  }
+  function addTagText(text) {
+    let r; editCase(c => { r = L.addTags(c, text, F()); }, 'tag-input');
+    if (r && r.rejected.length) toast(r.rejected.map(x => '"' + x.tag + '" — ' + (x.reason === 'reserved' ? 'use Level / Layer' : 'already added')).join('; '), 'warn', 5000);
   }
   function fieldEdit(f, label, v, optional) {
     return '<section class="field"><label class="lbl" for="e-' + f + '">' + label + (optional ? ' <span class="opt">optional</span>' : '') + '</label>' +
@@ -839,6 +880,8 @@
       case 'goto-sec': if (S.tab !== 'cases') setTab('cases'); gotoSection(t.dataset.sec); if (t.dataset.sec === 'review') { if (!$('qa-comment')) setCommentOpen(true, true); else $('qa-comment').focus({ preventScroll: true }); } break;
       case 'open-insights': focusInsights(); break;
       case 'cmt-open': setCommentOpen(true, true); break;
+      case 'tag-remove': editCase(c => L.removeTag(c, t.dataset.tag), 'tag-input'); break;
+      case 'tag-add': addTagText(t.dataset.tag); break;
       case 'cmt-collapse': setCommentOpen(false); { const b = document.querySelector('[data-act=cmt-open]'); if (b) b.focus({ preventScroll: true }); } break;
       case 'goto-oq': S.oq = { q: '', kind: 'all' }; setTab('questions'); { const k = cases()[S.selected] && cases()[S.selected].case_key; const r = k && [...document.querySelectorAll('#oq-scroll .tc-link')].find(b => b.textContent.includes(k)); if (r) { r.closest('tr').classList.add('flash'); r.scrollIntoView({ block: 'center' }); } } break;
       case 'oq-kind': S.oq.kind = t.dataset.v; persistUi(); document.querySelectorAll('#view-questions .chip').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.v === S.oq.kind))); renderQuestionTable(); break;
@@ -902,11 +945,25 @@
     if (t.id === 'f-status' || t.id === 'f-priority') { S.filters[t.id === 'f-status' ? 'status' : 'priority'] = t.value; persistUi(); renderList(); renderActions(); }
     else if (t.id === 'cov-story') { S.cov.story = t.value; persistUi(); renderCovTable(); }
     else if (t.id === 'cov-group') { S.cov.group = t.checked; persistUi(); renderCovTable(); }
-    else if (t.id === 'e-priority') { work().case.priority = t.value; onEdit(); }
+    else if (t.dataset && t.dataset.qf) {
+      const f = t.dataset.qf, v = t.value;
+      editCase(c => {
+        if (f === 'level') L.setLevel(c, v, F());
+        else if (f === 'layer') L.setLayer(c, v, F());
+        else if (f === 'case_kind') L.setCaseKind(c, v, F().case_kind);
+        else c[f] = v;
+      }, 'q-' + f);
+    }
     else if (t.id === 'show-data') setShowData(t.checked);
   });
   document.addEventListener('keydown', e => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+    if (e.target.id === 'tag-input') {
+      // Enter / запятая — добавить тег; Backspace в пустом поле — убрать последний свободный тег.
+      if ((e.key === 'Enter' || e.key === ',') && e.target.value.trim()) { e.preventDefault(); addTagText(e.target.value); return; }
+      if (e.key === 'Enter') { e.preventDefault(); return; }
+      if (e.key === 'Backspace' && !e.target.value) { const free = L.freeTags(work().case, F()); if (free.length) { e.preventDefault(); editCase(c => L.removeTag(c, free[free.length - 1]), 'tag-input'); } return; }
+    }
     if (e.key === 'Escape' && !$('ws-menu').hidden) { toggleMenu(false); $('btn-menu').focus(); return; }
     if (e.key === 'Escape' && S.tab === 'coverage' && S.cov.panel && !(e.target.id === 'cov-q' && e.target.value)) { e.preventDefault(); const id = S.cov.panel.id; openCovPanel(null); const r = id && document.querySelector('#req-' + CSS.escape(id) + ' button'); if (r) r.focus({ preventScroll: true }); return; }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (S.tab === 'cases') saveChanges(); return; }

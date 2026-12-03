@@ -48,7 +48,7 @@ def to_qase_case(c, work_item=None):
         'postconditions': c.get('postconditions') or D['postconditions'],
         'priority': c['priority'], 'type': rule.get('type') or c.get('type'), 'layer': c.get('layer') or D['layer'],
         'steps': steps, 'tags': case_tags(c, work_item),
-        'custom_fields': with_required_custom_fields(c.get('custom_fields')),  # Case Kind = Checklist
+        'custom_fields': with_required_custom_fields(c.get('custom_fields')),  # Case Kind: Checklist по умолчанию
     })
     return {k: full[k] for k in ORDER}
 

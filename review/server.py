@@ -109,6 +109,16 @@ def reviews_by_index(draft,state):
     by_key=state.get('reviews',{})
     return {str(i):effective_review(c,by_key[ckey(c,i)]) for i,c in enumerate(draft.get('cases',[])) if ckey(c,i) in by_key}
 
+def review_fields():
+    """Справочник полей Qase для редактора Dashboard (qa_config.json): списки значений, теги уровня/слоя, Case Kind.
+    Только чтение; значения кейса не меняет."""
+    cfg=load(ROOT/'qa_config.json',{})
+    return {'options':cfg.get('review_fields',{}),
+            'level_tags':{k:v.get('tag') for k,v in cfg.get('level_rules',{}).items()},
+            'layer_tags':cfg.get('layer_tags',{}),
+            'case_kind':next((f for f in cfg.get('qase_defaults',{}).get('custom_fields',[]) if f.get('title')=='Case Kind'),None),
+            'area_tags':cfg.get('area_tags',[])}
+
 def valid_case(c):
     errors=[]
     # preconditions / postconditions — необязательные поля
@@ -230,7 +240,7 @@ class Handler(BaseHTTPRequestHandler):
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
             draft=load(DRAFT,{'project':'','cases':[]}); state=load(STATE,{'reviews':{}}); ai=load(ROOT/'output/ai_reviews.json',{})
             rv=reviews_by_index(draft,state)
-            self.reply({'draft':draft,'state':{'reviews':rv},'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'coverage':coverage(draft,ai,rv),'session':load_session(),'export':export_status(draft,state)})
+            self.reply({'draft':draft,'state':{'reviews':rv},'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'coverage':coverage(draft,ai,rv),'session':load_session(),'export':export_status(draft,state),'fields':review_fields()})
         elif self.path=='/api/export/download':
             # Выдаётся только актуальный и валидный Qase JSON; устаревший — 409 (нужно сформировать заново).
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)

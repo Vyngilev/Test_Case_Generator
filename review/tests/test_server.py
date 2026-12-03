@@ -294,6 +294,46 @@ class TestQaseJsonExport(ServerCase):
         self.assertFalse(self.get('/api/status')['standby'])  # сервер не остановлен
 
 
+class TestQaseFieldsEditing(ServerCase):
+    """Поля Qase (Status / Priority / Type / Layer / Automation / Case Kind) и теги меняются QA при ревью и доходят до Qase JSON."""
+    cases = [make_case('K-001', 'BA1-AC-1: L1'), make_case('K-002', 'US2-AC-01: L2')]
+
+    def qase_cases(self, doc):
+        out = []
+        def walk(ss):
+            for x in ss: out.extend(x['cases']); walk(x['suites'])
+        walk(doc['suites']); return out
+
+    def test_fields_reference_in_data(self):
+        f = self.get('/api/data')['fields']
+        self.assertEqual([o['label'] for o in f['options']['status']], ['Actual', 'Draft', 'Deprecated', 'AI reviewed'])
+        self.assertEqual([o['label'] for o in f['options']['layer']], ['Not set', 'E2E', 'Functional', 'API Integration', 'API', 'Contract', 'Unit'])
+        self.assertEqual([o['label'] for o in f['options']['case_kind']], ['Test case', 'Checklist'])
+        self.assertEqual(f['case_kind']['id'], 3); self.assertEqual(f['layer_tags']['contract'], 'Contract')
+
+    def test_edited_fields_and_tags_reach_qase_json(self):
+        c = self.get('/api/data')['draft']['cases'][0]
+        c.update(status='deprecated', priority='undefined', type='other', layer='contract', automation='automated',
+                 custom_fields=[{'id': 3, 'internal_id': 3, 'title': 'Case Kind', 'type': 3, 'value': ['Test case']}],
+                 tags=['Extended', 'Contract', '46000', 'Feature', 'Mobile'])
+        self.post('/api/save', {'index': 0, 'case': c})
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': ''})
+        _, j = self.post('/api/export_qase', {})
+        self.assertTrue(j['ok'], j)
+        self.assertTrue(any('не подтверждён' in w for w in j['warnings']), j['warnings'])  # непроверенные slug — WARN, не ошибка
+        s, _, b = self.raw('/api/export/download'); self.assertEqual(s, 200)
+        q = self.qase_cases(json.loads(b))[0]
+        self.assertEqual((q['status'], q['priority'], q['type'], q['layer'], q['automation']), ('deprecated', 'undefined', 'other', 'contract', 'automated'))
+        self.assertEqual([f['value'] for f in q['custom_fields'] if f['id'] == 3], [['Test case']])  # выбор QA не перезаписан на Checklist
+        self.assertEqual(q['tags'], ['Extended', 'Contract', '46000', 'Feature', 'Mobile'])
+
+    def test_value_outside_list_blocks_export(self):
+        c = self.get('/api/data')['draft']['cases'][0]; c['status'] = 'ready'
+        self.post('/api/save', {'index': 0, 'case': c}); self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': ''})
+        s, j = self.post('/api/export_qase', {}, ok=False)
+        self.assertEqual(s, 422); self.assertTrue(any("invalid status='ready'" in e for e in j['errors']), j['errors'])
+
+
 class TestServerManagement(ServerCase):
     def test_static_whitelist(self):
         for name in ('app.js', 'app.css', 'logic.js'):
