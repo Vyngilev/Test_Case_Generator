@@ -462,7 +462,7 @@
   // ---------------- Поля Qase и теги (Edit) ----------------
   // Справочник — S.data.fields (qa_config.json → review_fields). Значения по умолчанию ставит генератор; здесь их меняет QA.
   // Любое изменение — правка содержания: прежний Approve снимается (fingerprint), как и для текста кейса.
-  const F = () => (S.data && S.data.fields) || {};
+  const F = () => L.fieldsOr(S.data && S.data.fields);
   const qOpts = f => (F().options || {})[f] || [];
   const qLabel = (f, v) => L.optionLabel(qOpts(f), v);
   const UNVERIFIED_TIP = 'Qase value is not confirmed by a project export — check before import (validate_qase_cases.py warns).';

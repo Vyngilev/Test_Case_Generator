@@ -345,6 +345,10 @@
     if (!freeTags(c, f).some(t => !/^\d+$/.test(String(t)))) out.push('No feature / area tag');
     return out;
   }
+  /** Запасной справочник полей Qase — копия qa_config.json → review_fields (тест сверяет их). Используется, если сервер
+   *  не прислал fields (например, процесс запущен до обновления server.py): редактор полей работает и без перезапуска. */
+  const DEFAULT_FIELDS = {"options": {"status": [{"value": "actual", "label": "Actual", "verified": true}, {"value": "draft", "label": "Draft", "verified": true}, {"value": "deprecated", "label": "Deprecated", "verified": false}, {"value": "ai-reviewed", "label": "AI reviewed", "verified": false}], "priority": [{"value": "undefined", "label": "Not set", "verified": true}, {"value": "high", "label": "High", "verified": true}, {"value": "medium", "label": "Medium", "verified": true}, {"value": "low", "label": "Low", "verified": true}], "type": [{"value": "other", "label": "Other", "verified": true}, {"value": "smoke", "label": "Smoke", "verified": true}, {"value": "regression", "label": "Regression", "verified": true}], "layer": [{"value": "", "label": "Not set", "verified": true}, {"value": "e2e", "label": "E2E", "verified": true}, {"value": "functional", "label": "Functional", "verified": true}, {"value": "api-integration", "label": "API Integration", "verified": false}, {"value": "api", "label": "API", "verified": false}, {"value": "contract", "label": "Contract", "verified": false}, {"value": "unit", "label": "Unit", "verified": false}], "automation": [{"value": "is-not-automated", "label": "Manual", "verified": true}, {"value": "automated", "label": "Automated", "verified": false}, {"value": "to-be-automated", "label": "To be automated", "verified": true, "legacy": true}], "case_kind": [{"value": "Test case", "label": "Test case", "verified": false}, {"value": "Checklist", "label": "Checklist", "verified": true}]}, "level_tags": {"smoke": "Smoke", "critical_path": "Critical Path", "extended": "Extended"}, "layer_tags": {"functional": "Functional", "e2e": "E2E", "api": "API", "api-integration": "API Integration", "contract": "Contract", "unit": "Unit"}, "case_kind": {"id": 3, "internal_id": 3, "title": "Case Kind", "type": 3, "value": ["Checklist"]}, "area_tags": ["Manager Area", "Member Area", "Support Area", "Mobile"]};
+  const fieldsOr = f => (f && f.options && Object.keys(f.options).length ? f : DEFAULT_FIELDS);
   const pct = (n, d) => (d ? Math.round((n / d) * 100) : 0);
   const fmtTime = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 
@@ -353,5 +357,5 @@
     COVERAGE_FILTERS, COVERAGE_FILTER_LABEL, filterCoverage, coverageFilterCounts, aiReviewRequired, coverageBucket, BUCKET_LABEL,
     coverageSummary, acKey, conflictSides, groupByStory, pct, fmtTime,
     stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, exportView, commentExpanded,
-    fieldOptions, optionLabel, reservedTags, freeTags, setLevel, setLayer, addTags, removeTag, caseKindOf, setCaseKind, tagWarnings };
+    fieldOptions, optionLabel, reservedTags, freeTags, setLevel, setLayer, addTags, removeTag, caseKindOf, setCaseKind, tagWarnings, DEFAULT_FIELDS, fieldsOr };
 });

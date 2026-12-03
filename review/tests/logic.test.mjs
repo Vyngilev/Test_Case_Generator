@@ -258,3 +258,13 @@ test('Поля Qase: legacy-значение только у кейса, где 
   const u = L.fieldOptions(opts, 'weird'); assert.equal(u[u.length - 1].value, 'weird'); assert.ok(u[u.length - 1].unknown);
   assert.equal(L.optionLabel(opts, 'automated'), 'Automated');
 });
+
+test('Поля Qase: запасной справочник совпадает с qa_config.json и подставляется без fields от сервера', async () => {
+  const fs = await import('node:fs');
+  const cfg = JSON.parse(fs.readFileSync(new URL('../../qa_config.json', import.meta.url), 'utf8'));
+  assert.deepEqual(L.DEFAULT_FIELDS.options, cfg.review_fields);
+  assert.deepEqual(L.DEFAULT_FIELDS.layer_tags, cfg.layer_tags);
+  assert.equal(L.fieldsOr(undefined), L.DEFAULT_FIELDS);
+  assert.equal(L.fieldsOr({}), L.DEFAULT_FIELDS);
+  const srv = { options: { status: [] } }; assert.equal(L.fieldsOr(srv), srv);
+});
