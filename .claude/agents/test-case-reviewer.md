@@ -24,6 +24,7 @@ Check semantically, per case (or only the keys you were given for re-review):
    - case count above the 5–8 target for a small story without a reason in the plan → finding in `## Итог`;
    - the opposite error: merged incompatible initial states or checks that cannot run one after another → NEEDS_FIX «разделить»;
    - coverage preserved: every AC still covered or in `ac.json.uncovered` after merges.
+9. Suite structure (QA_AGENT_RULES.md → «Suite structure»; lint already checks names, depth, order, duplicates): each case's `suite` matches its business block, Area and platform (a mobile-specific case is not in Member Area, a shared one not in Mobile); the split follows independent business logic and the plan's `Suite Structure Rationale` justifies it. A wrong suite → NEEDS_FIX «перенести в <path>»; an unjustified split or a missing one for a large multi-Area feature → finding in `## Итог`.
 
 Write `work/review.md` in Russian:
 - `## Итог`: PASS n / NEEDS_FIX n / NEEDS_CLARIFICATION n; case count vs the 5–8 target and whether the plan justifies it.

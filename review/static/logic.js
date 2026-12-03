@@ -436,6 +436,18 @@
     if (!freeTags(c, f).some(t => !/^\d+$/.test(String(t)))) out.push('No feature / area tag');
     return out;
   }
+  /** Сьют кейса внутри папки фичи: 'Member Area / Verification'; '' — кейс прямо в папке фичи (build_qase.py → case.suite). */
+  const suiteOf = c => (Array.isArray(c && c.suite) ? c.suite.map(s => String(s ?? '').trim()).filter(Boolean).join(' / ') : '');
+  /** Список кейсов с заголовками сьютов: [{suite, count}] перед первым кейсом каждой группы, иначе {i}.
+   *  Заголовки только если у фичи есть сьюты; порядок кейсов не меняется (draft уже в порядке дерева). */
+  function withSuiteHeaders(cases, order) {
+    if (!order.some(i => suiteOf(cases[i]))) return order.map(i => ({ i }));
+    const out = [], counts = {};
+    order.forEach(i => { const s = suiteOf(cases[i]); counts[s] = (counts[s] || 0) + 1; });
+    let prev = null;
+    order.forEach(i => { const s = suiteOf(cases[i]); if (s !== prev) { out.push({ suite: s, count: counts[s] }); prev = s; } out.push({ i }); });
+    return out;
+  }
   /** Запасной справочник полей Qase — копия qa_config.json → review_fields (тест сверяет их). Используется, если сервер
    *  не прислал fields (например, процесс запущен до обновления server.py): редактор полей работает и без перезапуска. */
   const DEFAULT_FIELDS = {"options": {"status": [{"value": "actual", "label": "Actual", "verified": true}, {"value": "draft", "label": "Draft", "verified": true}, {"value": "deprecated", "label": "Deprecated", "verified": false}, {"value": "ai-reviewed", "label": "AI reviewed", "verified": false}], "priority": [{"value": "undefined", "label": "Not set", "verified": true}, {"value": "high", "label": "High", "verified": true}, {"value": "medium", "label": "Medium", "verified": true}, {"value": "low", "label": "Low", "verified": true}], "type": [{"value": "other", "label": "Other", "verified": true}, {"value": "smoke", "label": "Smoke", "verified": true}, {"value": "regression", "label": "Regression", "verified": true}], "layer": [{"value": "", "label": "Not set", "verified": true}, {"value": "e2e", "label": "E2E", "verified": true}, {"value": "functional", "label": "Functional", "verified": true}, {"value": "api-integration", "label": "API Integration", "verified": false}, {"value": "api", "label": "API", "verified": false}, {"value": "contract", "label": "Contract", "verified": false}, {"value": "unit", "label": "Unit", "verified": false}], "automation": [{"value": "is-not-automated", "label": "Manual", "verified": true}], "case_kind": [{"value": "Test case", "label": "Test case", "verified": false}, {"value": "Checklist", "label": "Checklist", "verified": true}], "platform": [{"value": "All (Web + Mobile)", "label": "All (Web + Mobile)", "slug": "all-web-mobile", "verified": true}, {"value": "Web", "label": "Web", "slug": "web", "verified": true}, {"value": "Mobile", "label": "Mobile", "slug": "mobile", "verified": true}]}, "level_tags": {"smoke": "Smoke", "critical_path": "Critical Path", "extended": "Extended"}, "layer_tags": {"functional": "Functional", "e2e": "E2E", "api": "API", "api-integration": "API Integration", "contract": "Contract", "unit": "Unit"}, "case_kind": {"id": 3, "internal_id": 3, "title": "Case Kind", "type": 3, "value": ["Checklist"]}, "area_tags": ["Manager Area", "Member Area", "Support Area", "Mobile"], "platform": {"id": 4, "internal_id": 4, "title": "Platform", "type": 3}};
@@ -448,5 +460,5 @@
     COVERAGE_FILTERS, COVERAGE_FILTER_LABEL, filterCoverage, coverageFilterCounts, aiReviewRequired, coverageBucket, BUCKET_LABEL,
     coverageSummary, acKey, conflictSides, groupByStory, pct, fmtTime,
     stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, requirementsSummary, refinementMarkdown, SOURCE_LABEL, REQ_TYPES, REQ_STATUS, CLOSED_REQ_STATUS, ISSUE_TYPE_LABEL, exportView, translationView, qaseImportView, commentExpanded,
-    fieldOptions, optionLabel, reservedTags, freeTags, setLevel, setLayer, addTags, removeTag, caseKindOf, setCaseKind, customOf, setCustom, tagWarnings, DEFAULT_FIELDS, fieldsOr };
+    fieldOptions, optionLabel, reservedTags, freeTags, setLevel, setLayer, addTags, removeTag, caseKindOf, setCaseKind, customOf, setCustom, tagWarnings, DEFAULT_FIELDS, fieldsOr, suiteOf, withSuiteHeaders };
 });

@@ -1,7 +1,7 @@
 {
   "work_item": "29921",
   "platform": "web",
-  "suite_path": ["Manager Area", "KYC", "Sumsub"],
+  "suite_path": ["29921 | Sumsub KYC Integration"],
   "cases": [
     {
       "key": "SUMSUB-POA-001",
@@ -13,6 +13,7 @@
       "level": "critical_path",
       "layer": "functional",
       "tags": ["Sumsub KYC", "Manager Area"],
+      "suite": ["Backend & Integration", "Data Mapping", "Proof of Address"],
       "open_questions": ["В каком разделе Manager Area проверять сохранённый документ — требование не указывает."],
       "steps": [
         ["Пройти Sumsub-флоу тестового пользователя до шага загрузки Proof of Address.", "", ""],

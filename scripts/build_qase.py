@@ -9,7 +9,7 @@
   output/draft/cases.json — плоский формат для review/server.py (с case_key и source_ref);
   work/trace.json — case_key → AC, строки источника, open questions (в Qase не попадает).
 """
-from _common import CONFIG, PATHS, load, save, rel, with_required_custom_fields, with_platform
+from _common import CONFIG, PATHS, load, save, rel, with_required_custom_fields, with_platform, case_suite, order_by_suite
 from pathlib import Path
 import json
 
@@ -54,10 +54,26 @@ def to_qase_case(c, work_item=None, platform=None):
     return {k: full[k] for k in ORDER}
 
 
-def envelope(suite_path, cases):
-    node = {'title': suite_path[-1], 'description': '', 'preconditions': '', 'suites': [], 'cases': cases}
+def _suite_node(title):
+    return {'title': title, 'description': '', 'preconditions': '', 'suites': [], 'cases': []}
+
+
+def envelope(suite_path, cases, suites=None):
+    """Qase-конверт: suite_path — папка фичи (и её родители); suites[i] — путь сьюта i-го кейса внутри неё
+    ([] — прямо в папке фичи). Кейсы должны идти в порядке order_by_suite: тогда обход дерева = порядок списка."""
+    leaf = _suite_node(suite_path[-1])
+    for c, path in zip(cases, suites or [[] for _ in cases]):
+        node = leaf
+        for seg in path:
+            nxt = next((s for s in node['suites'] if s['title'] == seg), None)
+            if nxt is None:
+                nxt = _suite_node(seg)
+                node['suites'].append(nxt)
+            node = nxt
+        node['cases'].append(c)
+    node = leaf
     for title in reversed(suite_path[:-1]):
-        node = {'title': title, 'description': '', 'preconditions': '', 'suites': [node], 'cases': []}
+        node = {**_suite_node(title), 'suites': [node]}
     return {'suites': [node]}
 
 
@@ -70,10 +86,10 @@ if __name__ == '__main__':
     compact = load(PATHS['compact'])
     ac_doc = load(PATHS['ac'], default={'items': []})
     ac_items = {a['id']: a for a in ac_doc.get('items', [])}
-    cases = compact['cases']
+    cases = order_by_suite(compact['cases'])  # дерево сьютов: Area в порядке тестирования, затем порядок плана
     wi = compact.get('work_item')  # ID User Story / Feature → обязательный тег
     plat = compact.get('platform')  # Platform фичи (all-web-mobile / web / mobile); кейс может указать свою
-    qdoc = envelope(compact['suite_path'], [to_qase_case(c, wi, plat) for c in cases])
+    qdoc = envelope(compact['suite_path'], [to_qase_case(c, wi, plat) for c in cases], [case_suite(c) for c in cases])
     from qase_format import format_problems
     problems = format_problems(qdoc)  # структура должна совпадать с экспортом Qase
     if problems:
@@ -85,6 +101,8 @@ if __name__ == '__main__':
         q['case_key'] = c['key']
         q['source_ref'] = source_ref(c, ac_items)
         q['open_questions'] = c.get('open_questions', [])  # только для Dashboard, в Qase не попадает
+        if case_suite(c):
+            q['suite'] = case_suite(c)  # путь сьюта внутри папки фичи; нет ключа — кейс прямо в папке фичи
         flat.append(q)
     old = load(PATHS['dashboard_draft'], default={'cases': []})
     # Existing review decisions remain on disk, but are invalidated by content fingerprints in server.py.

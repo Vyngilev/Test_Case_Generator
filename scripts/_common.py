@@ -226,3 +226,108 @@ def approved_qase_ids():
     path = PATHS['work'] / 'approved_keys.json'
     keys = json.loads(path.read_text(encoding='utf-8')) if path.exists() else []
     return {i for i in (qase_id_from_key(k) for k in keys) if i is not None}
+
+
+# ── Сьюты внутри папки фичи (QA_AGENT_RULES.md → «Suite structure») ──────────────────────────
+SUITE_RULES = CONFIG.get('suite_rules') or {}
+AREA_ORDER = SUITE_RULES.get('area_order') or []
+_AREA_RANK = {a.lower(): i for i, a in enumerate(AREA_ORDER)}
+
+
+def case_suite(c):
+    """Путь сьюта кейса относительно папки фичи: список названий; [] — кейс прямо в папке фичи."""
+    s = c.get('suite') if isinstance(c, dict) else None
+    return [str(x).strip() for x in s] if isinstance(s, list) else []
+
+
+def _top_rank(name):
+    """Верхний уровень: известные Area — по порядку тестирования; функциональные блоки фичи без Area — перед End-to-End."""
+    key = name.lower()
+    if key in _AREA_RANK:
+        return _AREA_RANK[key]
+    return _AREA_RANK.get('end-to-end', len(AREA_ORDER)) - 0.5
+
+
+def order_by_suite(items, suite_of=case_suite):
+    """Кейсы в порядке дерева сьютов: собственные кейсы узла → дочерние сьюты. Верхний уровень — по area_order,
+    остальные узлы и кейсы внутри — в порядке первого появления (= порядок Test Case Plan). Сортировка устойчивая."""
+    root = {'cases': [], 'kids': {}}
+    for it in items:
+        node = root
+        for seg in suite_of(it):
+            node = node['kids'].setdefault(seg, {'cases': [], 'kids': {}})
+        node['cases'].append(it)
+    out = []
+
+    def walk(node, top):
+        out.extend(node['cases'])
+        kids = list(node['kids'].items())
+        if top:
+            kids.sort(key=lambda kv: _top_rank(kv[0]))
+        for _, k in kids:
+            walk(k, False)
+    walk(root, True)
+    return out
+
+
+def suite_problems(cases, root_platform=None, plan_text=None):
+    """Suite lint → (errors, warnings). cases — компактные кейсы (key, suite, platform)."""
+    errs, warns = [], []
+    max_depth = SUITE_RULES.get('max_depth', 3)
+    flat_max = SUITE_RULES.get('flat_max_cases', 8)
+    forbidden = {x.lower() for x in SUITE_RULES.get('forbidden_names', [])}
+    count = {}  # путь (tuple) → число кейсов в узле и ниже
+    siblings = {}  # путь родителя → {нормализованное имя: исходное}
+    for i, c in enumerate(cases, 1):
+        k = c.get('key') or f'#{i}'
+        raw = c.get('suite', [])
+        if raw is not None and not isinstance(raw, list):
+            errs.append(f'{k}: suite должен быть массивом названий (пустой — кейс прямо в папке фичи)')
+            continue
+        path = case_suite(c)
+        if any(not s for s in path):
+            errs.append(f'{k}: suite — пустой сегмент пути {raw!r}')
+            continue
+        if len(path) > max_depth:
+            errs.append(f'{k}: suite — {len(path)} уровня под фичей (максимум {max_depth}): {" / ".join(path)}')
+        for s in path:
+            if re.search(r'[А-Яа-яЁё]', s):
+                errs.append(f'{k}: suite «{s}» — названия сьютов только на английском')
+            if s.lower() in forbidden:
+                errs.append(f'{k}: suite «{s}» — Positive/Negative и Smoke/Regression не выносятся в папки (теги и уровень кейса)')
+            if re.match(r'^\s*\d+[.)]\s', s) or re.match(r'^\s*\d{3,}\s*\|', s):
+                errs.append(f'{k}: suite «{s}» — без нумерации и номера work item (он только в папке фичи)')
+        for d in range(len(path)):
+            norm_name = re.sub(r'\s+', ' ', path[d]).lower()
+            seen = siblings.setdefault(tuple(path[:d]), {})
+            if norm_name in seen and seen[norm_name] != path[d]:
+                errs.append(f'{k}: suite «{path[d]}» дублирует «{seen[norm_name]}» на том же уровне — одно название для одной папки')
+            seen.setdefault(norm_name, path[d])
+            count[tuple(path[:d + 1])] = count.get(tuple(path[:d + 1]), 0) + 1
+    paths = [case_suite(c) for c in cases]
+    if count:
+        for p, n in count.items():
+            if n == 1:
+                warns.append(f'Suite «{" / ".join(p)}» содержит один кейс — объедини с соседним блоком, если нет самостоятельной логики')
+        if len(cases) <= flat_max:
+            warns.append(f'Фича из {len(cases)} кейсов (≤ {flat_max}) разбита на сьюты — обычно хватает одной папки фичи')
+        tops = {p[0] for p in paths if p}
+        areas = {t for t in tops if t.lower() in _AREA_RANK and t.lower() != 'end-to-end'}
+        if len(areas) == 1 and not (tops - areas - {t for t in tops if t.lower() == 'end-to-end'}):
+            warns.append(f'Лишний уровень Area: все кейсы в «{next(iter(areas))}» — блоки кладутся прямо в папку фичи')
+        seq = [_top_rank(p[0]) for p in paths if p]
+        if seq != sorted(seq):
+            warns.append('Порядок сьютов: ' + ' → '.join(dict.fromkeys(p[0] for p in paths if p))
+                         + f' — ожидается {" → ".join(AREA_ORDER)} (build_qase.py упорядочит сам)')
+        mobile_suite = any(t.lower() == 'mobile' for t in tops)
+        for c, p in zip(cases, paths):
+            plat = c.get('platform') or root_platform
+            in_mobile = bool(p) and p[0].lower() == 'mobile'
+            if in_mobile and plat and plat != 'mobile':
+                warns.append(f'{c.get("key")}: в сьюте Mobile, но platform={plat!r} — общий клиентский сценарий кладётся в Member Area')
+            if mobile_suite and not in_mobile and c.get('platform') == 'mobile':
+                warns.append(f'{c.get("key")}: platform=mobile вне сьюта Mobile')
+    heading = SUITE_RULES.get('plan_rationale_heading', 'Suite Structure Rationale')
+    if plan_text is not None and heading.lower() not in plan_text.lower():
+        errs.append(f'test_plan.md: нет раздела «{heading}» — обоснуй структуру сьютов (или почему фича не разбита)')
+    return errs, warns

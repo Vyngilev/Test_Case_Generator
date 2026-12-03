@@ -146,6 +146,9 @@ label.lbl{display:block;font-size:var(--fs-xs);font-weight:650;color:var(--text-
 .case-item{display:block;width:100%;text-align:left;border:1px solid transparent;background:none;border-radius:var(--r2);padding:9px 10px;cursor:pointer;margin-bottom:2px}
 .case-item:hover{background:var(--surface-2);border-color:var(--border)}
 .case-item[aria-current=true]{background:var(--accent-weak);border-color:var(--accent-line)}
+.suite-head{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--text-2);padding:10px 10px 4px;border-top:1px solid var(--border);margin-top:4px;overflow-wrap:anywhere}
+.suite-head:first-child{border-top:0;margin-top:0;padding-top:4px}
+.suite-head .count{font-weight:500;color:var(--text-2);background:var(--muted-bg);border-radius:8px;padding:0 6px}
 .case-item .ci-top{display:flex;align-items:center;gap:6px;font-size:var(--fs-xs);color:var(--text-2);margin-bottom:3px}
 .case-item .ci-key{font-family:var(--mono);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .case-item .ci-title{font-size:var(--fs-sm);font-weight:550;line-height:1.4;overflow-wrap:anywhere}

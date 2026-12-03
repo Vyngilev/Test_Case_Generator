@@ -191,6 +191,14 @@
   },
   "_comment_format": "Экспорты Qase используются ТОЛЬКО как образец формата JSON (структура, ключи, типы) — scripts/qase_format.py, examples/qase_import_format.json. Значения полей и содержание кейсов из них не берутся.",
   "_comment_description": "Description обязательное (строже QA Process Guidelines, где оно optional — решение пользователя 2026-11-28): 2–5 предложений — что сделать и «Ожидаемый результат: …», чтобы новый человек без знания фичи понял цель кейса и что подготовить.",
+  "_comment_suite_rules": "Распределение кейсов по сьютам внутри папки фичи (решение QA 2026-12-04, Feature First). Агент строит структуру только от папки фичи <WI-ID> | <Feature> вниз; размещение фичи в репозитории Qase — решение Lead QA. Кейс хранит путь массивом suite (пустой — прямо в папке фичи). Порядок папок верхнего уровня = порядок тестирования; прочие узлы — в порядке появления в плане.",
+  "suite_rules": {
+    "area_order": ["Manager Area", "Backend & Integration", "Member Area", "Mobile", "Support Area", "End-to-End"],
+    "max_depth": 3,
+    "flat_max_cases": 8,
+    "forbidden_names": ["positive", "negative", "positive cases", "negative cases", "smoke", "regression", "critical path", "extended"],
+    "plan_rationale_heading": "Suite Structure Rationale"
+  },
   "area_tags": [
     "Manager Area",
     "Member Area",

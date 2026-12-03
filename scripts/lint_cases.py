@@ -17,6 +17,9 @@
   WARN   описание 2–5 предложений и маркер «Ожидаемый результат»; размытые формулировки;
          неконкретные preconditions; возможные дубли; неподтверждённый layer;
          title: префикс «<Фича>: », длина, детали реализации; priority ≠ priority уровня (level_rules).
+  ERROR  сьюты (suite_rules): suite — массив; пустой сегмент; > max_depth уровней под фичей; кириллица, нумерация,
+         папки Positive/Negative/Smoke/Regression; дубли узлов на одном уровне; нет «Suite Structure Rationale» в test_plan.md;
+  WARN   сьют с одним кейсом; фича ≤ flat_max_cases разбита; лишний уровень Area; порядок Area; Web/Mobile не по platform.
 Семантику (бизнес-логика, полнота негативных/граничных сценариев) проверяет Reviewer.
 """
 import argparse
@@ -24,7 +27,7 @@ import difflib
 import re
 import sys
 from pathlib import Path
-from _common import ROOT, PATHS, CONFIG, load, rel, sentences, english_lines, norm
+from _common import ROOT, PATHS, CONFIG, load, rel, sentences, english_lines, norm, suite_problems
 import source_links
 
 E = CONFIG['enums']
@@ -288,6 +291,11 @@ if __name__ == '__main__':
     errs, warns, cov = lint(compact, ac_doc, req or ' '.join(x.get('quote', '') for x in ac_doc.get('items', [])), only)
     errs += lint_sources(load(PATHS['sources'], default={}), ac_doc, cov)
     case_keys = {c.get('key') for c in compact.get('cases') or [] if isinstance(c, dict)}
+    plan = PATHS['compact'].parent / 'test_plan.md'
+    s_errs, s_warns = suite_problems([c for c in compact.get('cases') or [] if isinstance(c, dict)], compact.get('platform'),
+                                     plan.read_text(encoding='utf-8') if plan.exists() else None)
+    errs += s_errs
+    warns += s_warns + ([] if plan.exists() else [f'{rel(plan)} не найден — Test Case Plan с разделом «Suite Structure Rationale» обязателен'])
     disc = load(PATHS['discrepancies']) if PATHS['discrepancies'].exists() else None
     d_errs, d_warns = lint_discrepancies(disc, ac_doc, req, case_keys)
     errs += d_errs

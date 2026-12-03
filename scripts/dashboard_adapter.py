@@ -9,7 +9,7 @@
      ключ QASE-<id> — при выгрузке approved кейс сохранит прежний id и обновится в Qase)
 """
 import sys
-from _common import CONFIG, PATHS, load, save, rel, iter_qase_cases, with_required_custom_fields, qase_id_from_key
+from _common import CONFIG, PATHS, load, save, rel, iter_qase_cases, with_required_custom_fields, qase_id_from_key, case_suite, order_by_suite
 from build_qase import envelope
 
 ORDER = CONFIG['qase_case_field_order']
@@ -20,7 +20,8 @@ def approved():
     draft = load(PATHS['dashboard_draft'], default={})
     suite_path = doc.get('suite_path') or draft.get('suite_path') or ['Approved']
     cases = []
-    for c in doc['cases']:
+    src = order_by_suite(doc['cases'])  # порядок дерева сьютов = порядок approved_keys.json при импорте
+    for c in src:
         q = {k: c.get(k, CONFIG['qase_defaults'].get(k)) for k in ORDER}
         # Служебное поле Qase, не текст кейса: старые черновики без Case Kind получают Checklist.
         q['custom_fields'] = with_required_custom_fields(q.get('custom_fields'))
@@ -43,8 +44,8 @@ def approved():
         if qid is not None:
             q = {'id': qid, **q}
         cases.append(q)
-    save(PATHS['qase_approved_ru'], envelope(suite_path, cases))
-    keys = [c.get('case_key') for c in doc['cases']]
+    save(PATHS['qase_approved_ru'], envelope(suite_path, cases, [case_suite(c) for c in src]))
+    keys = [c.get('case_key') for c in src]
     save(PATHS['work'] / 'approved_keys.json', keys)
     n_upd = sum(1 for c in cases if 'id' in c)
     print(f'OK: {len(cases)} approved → {rel(PATHS["qase_approved_ru"])} '

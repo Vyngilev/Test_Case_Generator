@@ -408,8 +408,9 @@
     $('clear-filters').hidden = !(S.filters.q || S.filters.status !== 'all' || S.filters.priority !== 'all');
     if (!cs.length) { $('case-list').innerHTML = '<div class="empty">No test cases yet.<br>Create <code>output/draft/cases.json</code> with Claude Code and click ↻.</div>'; return; }
     if (!order.length) { $('case-list').innerHTML = '<div class="empty">No test cases match the filters.</div>'; return; }
-    $('case-list').innerHTML = order.map(i => {
-      const c = cs[i], st = statusOf(i), pr = String(c.priority || '').toLowerCase(), n = stepCount(peek(i) ? peek(i).case : c);
+    $('case-list').innerHTML = L.withSuiteHeaders(cs, order).map(row => {
+      if (row.i === undefined) return '<div class="suite-head" title="Qase folder inside the feature folder">📁 ' + esc(row.suite || 'Feature folder') + ' <span class="count">' + row.count + '</span></div>';
+      const i = row.i, c = cs[i], st = statusOf(i), pr = String(c.priority || '').toLowerCase(), n = stepCount(peek(i) ? peek(i).case : c);
       return '<button class="case-item" data-act="select" data-i="' + i + '" aria-current="' + (i === S.selected) + '">' +
         '<div class="ci-top"><span>TC ' + (i + 1) + '</span><span aria-hidden="true">·</span><span class="ci-key">' + esc(c.case_key || '') + '</span><span class="ci-steps">' + plural(n, 'step') + '</span></div>' +
         '<div class="ci-title" title="' + esc(c.title || '') + '">' + esc(c.title || '(untitled)') + '</div>' +
@@ -1366,12 +1367,14 @@
       body = head('Translating to English', 'Claude Code translates the approved test cases. Usually 1–3 minutes.') + loader(tr.step ? 'Translation: ' + tr.step + '…' : 'Starting…') + '<p class="cdlg-note">Nothing is sent to Qase yet. You can close this window; the translation continues.</p>';
       foot = '<button class="btn" data-act="qi-close">Close</button>';
     } else if (st === 'confirm') {
-      const titles = new Map((tr.titles || []).map(x => [x.case_key, x.title])), groups = {};
-      cs.forEach(c => { const g = (S.qi.groups[c.case_key] || '').trim(); (groups[g] = groups[g] || []).push(c); });
-      const order = Object.keys(groups).sort((a, b) => (a === '') - (b === '') || 0);
+      // Дерево сьютов фичи: путь из английского JSON (порядок обхода = порядок тестирования); старый формат — S.qi.groups.
+      const titles = new Map((tr.titles || []).map(x => [x.case_key, x.title])), suiteOf = new Map((tr.titles || []).map(x => [x.case_key, x.suite || ''])), groups = {};
+      const ordered = (tr.titles || []).length ? (tr.titles || []).map(x => cs.find(c => c.case_key === x.case_key)).filter(Boolean) : cs;
+      ordered.forEach(c => { const g = ((S.qi.groups || {})[c.case_key] || suiteOf.get(c.case_key) || '').trim(); (groups[g] = groups[g] || []).push(c); });
+      const order = Object.keys(groups);
       body = head('Confirm import', 'Check where the test cases go. This sends data to Qase.') + err +
         '<dl class="qdlg-sum"><dt>Project</dt><dd>' + esc(S.qi.projectTitle) + ' <small>' + esc(S.qi.project) + '</small></dd><dt>Folder</dt><dd>' + esc(QI_ROOT) + ' / <b>' + esc(S.qi.feature) + '</b></dd><dt>Test cases</dt><dd>' + cs.length + ' · English · status Draft</dd></dl>' +
-        '<div class="qdlg-tree">' + order.map(g => '<div class="qdlg-g"><div class="qdlg-gname">' + '📁 ' + esc(g || S.qi.feature) + '</div><ul>' +
+        '<div class="qdlg-tree">' + order.map(g => '<div class="qdlg-g"><div class="qdlg-gname">' + '📁 ' + esc(g ? S.qi.feature + ' / ' + g : S.qi.feature) + '</div><ul>' +
           groups[g].map(c => '<li><span class="qdlg-key">' + esc(c.case_key) + '</span>' + esc(titles.get(c.case_key) || c.title || '') + '</li>').join('') + '</ul></div>').join('') + '</div>' +
         '<p class="cdlg-note">Existing folders with the same names are reused. Already imported test cases are not created again.</p>' +
         '<p class="cdlg-note"><a href="/api/translate/download" download>Download English JSON</a> to review the full text.</p>';
@@ -1387,7 +1390,7 @@
         (qi.changed ? '<div class="cdlg-warn">Test cases changed after the import. Updating cases already in Qase is not supported yet — nothing will be sent again.</div>' : '') +
         (qi.failed ? '<div class="cdlg-warn qdlg-err">' + esc((q.errors || []).join(' ')) + '</div><p class="cdlg-note">' + list.length + ' of ' + cs.length + ' test cases were created. Retry continues with the missing ones (same project and folder).</p>' : '') +
         (q.feature_suite_url ? '<p class="cdlg-note"><a href="' + esc(q.feature_suite_url) + '" target="_blank" rel="noopener">Open the feature folder in Qase ↗</a></p>' : '') +
-        '<div class="qdlg-tree">' + Object.keys(byG).map(g => '<div class="qdlg-g"><div class="qdlg-gname">📁 ' + esc(g || q.feature_title || '') + '</div><ul>' +
+        '<div class="qdlg-tree">' + Object.keys(byG).map(g => '<div class="qdlg-g"><div class="qdlg-gname">📁 ' + esc(g ? (q.feature_title || '') + ' / ' + g : q.feature_title || '') + '</div><ul>' +
           byG[g].map(x => '<li><a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(q.project + '-' + x.qase_id) + '</a> ' + esc(x.title) + '</li>').join('') + '</ul></div>').join('') + '</div>';
       foot = qi.failed ? '<button class="btn" data-act="qi-close">Close</button><button class="btn primary" data-act="qi-back">Retry</button>' : '<button class="btn primary" data-act="qi-close">Close</button>';
     }

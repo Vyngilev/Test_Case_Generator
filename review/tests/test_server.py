@@ -559,6 +559,37 @@ class TestQaseImport(TestTranslation):
         self.assertEqual(self.qase.writes(), [])
 
 
+class TestQaseImportSuites(TestQaseImport):
+    """Дерево сьютов фичи (case.suite): вложенные папки в порядке тестирования, а не в порядке черновика."""
+    cases = [make_case('K-001', 'BA1-AC-1: L1', suite=['Member Area', 'Verification']),
+             make_case('K-002', 'US2-AC-01: L2', title='Фича: открыть страницу 15 раз', suite=['Manager Area', 'Integration Settings']),
+             make_case('K-003', 'US2-AC-01: L2')]
+
+    test_projects_hide_demo_and_automation = test_requires_translation_and_confirmation = None
+    test_full_import_structure_fields_and_no_duplicates = test_unknown_value_blocks_before_any_write = None
+
+    def test_nested_suites_in_testing_order(self):
+        self.translated()
+        titles = self.get('/api/data')['translation']['titles']
+        self.assertEqual([(x['case_key'], x['suite']) for x in titles],
+                         [('K-003', ''), ('K-002', 'Manager Area / Integration Settings'), ('K-001', 'Member Area / Verification')])
+        self.post('/api/qase/import', self.body(groups={}))
+        q = self.wait_import(); self.assertEqual(q['state'], 'done', q)
+        su = {x['title']: x for x in self.qase.suites}
+        feat = su['45957 | Compromised accounts']
+        self.assertEqual(su['Manager Area']['parent_id'], feat['id']); self.assertEqual(su['Member Area']['parent_id'], feat['id'])
+        self.assertEqual(su['Integration Settings']['parent_id'], su['Manager Area']['id'])
+        self.assertEqual(su['Verification']['parent_id'], su['Member Area']['id'])
+        self.assertLess(su['Manager Area']['id'], su['Member Area']['id'])  # Manager Area создаётся раньше Member Area
+        by_key = {x['case_key']: x for x in q['cases']}
+        case = {c['id']: c for c in self.qase.cases}
+        self.assertEqual(case[by_key['K-002']['qase_id']]['suite_id'], su['Integration Settings']['id'])
+        self.assertIn('15', case[by_key['K-002']['qase_id']]['title'])  # ключ и кейс не перепутаны при переупорядочивании
+        self.assertEqual(case[by_key['K-001']['qase_id']]['suite_id'], su['Verification']['id'])
+        self.assertEqual(case[by_key['K-003']['qase_id']]['suite_id'], feat['id'])
+        self.assertEqual(by_key['K-001']['suite'], 'Member Area / Verification')
+
+
 class TestQaseCasePayload(unittest.TestCase):
     """case_payload: Automation status всегда Manual (isManual 0); Platform пропускается в проекте без этого поля."""
     def test_payload(self):

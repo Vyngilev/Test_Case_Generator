@@ -318,3 +318,13 @@ test('Requirements Review: комбинированные фильтры, уни
   const md = L.refinementMarkdown({ title: 'Auth', stories: ['US-1'], date: '2026-12-03' }, xs);
   assert.match(md, /Blocking Questions/); assert.match(md, /REQ-001/); assert.doesNotMatch(md, /REQ-002|REQ-003/);
 });
+
+test('Сьюты: заголовки групп в списке кейсов', () => {
+  const cs = [mk('A', 't'), mk('B', 't', 'high', { suite: ['Manager Area', 'Settings'] }), mk('C', 't', 'high', { suite: ['Manager Area', 'Settings'] }),
+    mk('D', 't', 'high', { suite: ['Member Area'] })];
+  assert.equal(L.suiteOf(cs[1]), 'Manager Area / Settings'); assert.equal(L.suiteOf(cs[0]), ''); assert.equal(L.suiteOf({ suite: 'x' }), '');
+  assert.deepEqual(L.withSuiteHeaders(cs, [0, 1, 2, 3]), [{ suite: '', count: 1 }, { i: 0 }, { suite: 'Manager Area / Settings', count: 2 }, { i: 1 }, { i: 2 },
+    { suite: 'Member Area', count: 1 }, { i: 3 }]);
+  assert.deepEqual(L.withSuiteHeaders(cs, [2]), [{ suite: 'Manager Area / Settings', count: 1 }, { i: 2 }]); // фильтр: счётчик по видимым
+  assert.deepEqual(L.withSuiteHeaders([mk('A', 't'), mk('B', 't')], [0, 1]), [{ i: 0 }, { i: 1 }]); // фича без сьютов — без заголовков
+});

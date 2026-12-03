@@ -395,7 +395,7 @@ def translation_status(draft,state,job=None):
     if meta.get('state')=='ready':
         ok=fresh and tp['en'].exists()
         if ok:  # английские заголовки для подтверждения импорта (порядок = approved_keys.json)
-            try: info['titles']=[{'case_key':k,'title':c.get('title','')} for k,c in _en_cases(job)]
+            try: info['titles']=[{'case_key':k,'title':c.get('title',''),'suite':' / '.join(p)} for k,c,p in _en_cases(job)]
             except Exception: info['titles']=[]
         return {'state':'ready' if ok else 'stale',**info}
     return {'state':'failed' if fresh else 'stale',**info}
@@ -491,16 +491,19 @@ def qimport_status(draft,state,job=None):
     return {'state':st,**info}
 
 def _en_cases(job):
-    """EN-кейсы + их case_key (порядок approved_keys.json = порядок кейсов в qase_import_en.json)."""
+    """EN-кейсы + их case_key + путь сьюта внутри папки фичи (порядок approved_keys.json = порядок обхода qase_import_en.json)."""
     tp=translate_paths(job);b=job_base(job)
     doc=load(tp['en'],{});keys=load(b/'work/approved_keys.json',[])
-    cases=[c for s in doc.get('suites',[]) for c in _walk_cases(s)]
-    if len(cases)!=len(keys): raise QI.QaseError(f'English JSON has {len(cases)} cases, approved list has {len(keys)}. Translate again.')
-    return list(zip(keys,cases))
+    skip=len(load(b/'output/draft/cases.json',{}).get('suite_path') or ['Approved'])  # папка фичи (и её родители) в конверте — как в dashboard_adapter.py
+    pairs=[(c,p[skip:]) for p,c in _walk_cases(doc.get('suites',[]),[])]
+    if len(pairs)!=len(keys): raise QI.QaseError(f'English JSON has {len(pairs)} cases, approved list has {len(keys)}. Translate again.')
+    return [(k,c,p) for k,(c,p) in zip(keys,pairs)]
 
-def _walk_cases(s):
-    yield from s.get('cases') or []
-    for x in s.get('suites') or []: yield from _walk_cases(x)
+def _walk_cases(suites,path):
+    for s in suites or []:
+        p=path+[s.get('title','')]
+        for c in s.get('cases') or []: yield p,c
+        yield from _walk_cases(s.get('suites'),p)
 
 def _qimport_worker(job,plan):
     path=qimport_path(job);m=load(path,{})
@@ -508,14 +511,15 @@ def _qimport_worker(job,plan):
     code=plan['project']
     try:
         save(step='checking Qase fields');touch()
-        pairs=_en_cases(job);maps=QI.field_maps();customs=QI.project_custom_fields(code)
-        groups=plan.get('groups') or {}
-        todo=[(k,c) for k,c in pairs if k not in (m.get('cases') or {})]
+        triples=_en_cases(job);maps=QI.field_maps();customs=QI.project_custom_fields(code)
+        groups=plan.get('groups') or {}  # старый формат диалога: case_key → одна подпапка
+        rel={k:([groups[k]] if groups.get(k) else p) for k,_,p in triples}  # путь сьюта внутри папки фичи
+        todo=[(k,c) for k,c,_ in triples if k not in (m.get('cases') or {})]
         # 1) Все кейсы проверяются ДО первой записи: неизвестное значение поля блокирует импорт целиком.
         for k,c in todo:
             if c.get('id') is not None: raise QI.QaseError(f'{k} already exists in Qase (id {c["id"]}); updating existing cases is not supported yet')
             QI.case_payload(c,maps,customs,0)
-        # 2) Папки: корневая → фича → логические подпапки (существующие переиспользуются).
+        # 2) Папки: корневая → фича → дерево сьютов фичи (существующие переиспользуются, порядок = порядок тестирования).
         save(step='creating folders');created=list(m.get('created_suites') or [])
         root,new=QI.ensure_suite(code,QI.ROOT_SUITE,None)
         if new: created.append(QI.ROOT_SUITE)
@@ -523,18 +527,22 @@ def _qimport_worker(job,plan):
         desc=f'[https://dev.azure.com/valetax/Valetax/_workitems/edit/{wid.group(1)}](https://dev.azure.com/valetax/Valetax/_workitems/edit/{wid.group(1)})' if wid else ''
         feat,new=QI.ensure_suite(code,ft,root,desc)
         if new: created.append(ft)
-        suites=dict(m.get('suites') or {})
-        for g in dict.fromkeys(groups.get(k,'') for k,_ in pairs):  # порядок первого появления = порядок прохождения при регрессе
-            if not g: continue
-            if g not in suites and any(groups.get(k,'')==g for k,_ in todo):
-                suites[g],new=QI.ensure_suite(code,g,feat)
-                if new: created.append(ft+' / '+g)
+        suites=dict(m.get('suites') or {})  # ' / '.join(путь) → id сьюта
+        need={' / '.join(rel[k][:d]) for k,_ in todo for d in range(1,len(rel[k])+1)}
+        for k,_,_ in triples:
+            parent=feat
+            for d in range(1,len(rel[k])+1):
+                name=' / '.join(rel[k][:d])
+                if name not in suites and name in need:
+                    suites[name],new=QI.ensure_suite(code,rel[k][d-1],parent)
+                    if new: created.append(ft+' / '+name)
+                parent=suites.get(name,parent)
         save(root_suite_id=root,feature_suite_id=feat,feature_suite_url=QI.suite_url(code,feat),suites=suites,created_suites=created)
         # 3) Кейсы по одному; ID сохраняется сразу после создания.
         done=dict(m.get('cases') or {})
         for n,(k,c) in enumerate(todo,1):
             save(step=f'creating cases {n}/{len(todo)}');touch()
-            g=groups.get(k,'');sid=suites[g] if g else feat
+            g=' / '.join(rel[k]);sid=suites[g] if g else feat
             qid=QI.call('POST',f'/case/{code}',QI.case_payload(c,maps,customs,sid))['id']
             done[k]={'qase_id':qid,'title':c['title'],'suite':g,'url':QI.case_url(code,qid)};save(cases=done)
         save(state='done',step='done',finished_at=now_iso(),errors=[])
