@@ -58,13 +58,18 @@ def jobs_data():
     legacy=load(ROOT/'output/draft/cases.json',{'project':'','cases':[]})
     legacy_title=legacy.get('project') or next(iter(legacy.get('suite_path') or []),'') or 'Legacy workspace'
     rows=[{'id':'legacy','title':legacy_title,'legacy':True,'cases':len(legacy.get('cases',[])),**job_summary(ROOT,legacy)}]
+    jobs=[]
     if JOBS_ROOT.exists():
-        for p in sorted(JOBS_ROOT.iterdir()):
+        for p in JOBS_ROOT.iterdir():
             if p.is_dir() and JOB_ID_RE.fullmatch(p.name):
                 d=load(p/'output/draft/cases.json',{'cases':[]})
-                title=(meta.get(p.name) or {}).get('title') or d.get('project') or next(iter(d.get('suite_path') or []),'') or p.name
-                rows.append({'id':p.name,'title':title,'cases':len(d.get('cases',[])),**job_summary(p,d)})
-    return rows
+                m=meta.get(p.name) or {}
+                title=m.get('title') or d.get('project') or next(iter(d.get('suite_path') or []),'') or p.name
+                created=m.get('created_at') or time.strftime('%Y-%m-%dT%H:%M:%S',time.localtime(p.stat().st_mtime))
+                jobs.append({'id':p.name,'title':title,'created_at':created,'cases':len(d.get('cases',[])),**job_summary(p,d)})
+    # Новые фичи сверху (created_at из jobs/index.json, иначе время папки); legacy — самая старая, в конце списка.
+    jobs.sort(key=lambda r:(r['created_at'],r['id']),reverse=True)
+    return jobs+rows
 
 def create_job(job,title):
     if not JOB_ID_RE.fullmatch(str(job or '')) or job=='legacy': raise ValueError('Feature ID: letters, numbers, dot, underscore or dash')

@@ -948,7 +948,7 @@
           (j.export === 'ready' ? '<span class="project-stat json">✓ JSON ready</span>' : j.export === 'stale' ? '<span class="project-stat stale">JSON outdated</span>' : '') + '</span>';
         const name = j.title || j.id;
         const del = j.legacy
-          ? '<button class="project-del" disabled title="The legacy workspace (work/ + output/) cannot be deleted here" aria-label="Legacy workspace cannot be deleted">' + TRASH_ICO + '</button>'
+          ? '<span class="project-del-spacer" aria-hidden="true"></span>'  // legacy (work/ + output/) не удаляется — без кнопки, место держим для ровной ширины карточек
           : '<button class="project-del" data-act="project-delete" data-job="' + esc(j.id) + '" title="Delete feature" aria-label="Delete feature ' + esc(name) + '">' + TRASH_ICO + '</button>';
         return '<div class="project-row"><button class="project-link" data-act="project-open" data-job="' + esc(j.id) + '"><span class="project-name">' + esc(name) + '</span>' + stat + '</button>' + del + '</div>';
       }).join('') ||

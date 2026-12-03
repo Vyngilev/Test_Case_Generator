@@ -469,6 +469,13 @@ class TestFeatureWorkspaces(ServerCase):
         self.assertEqual(len(restored['draft']['cases']), 3)
         self.assertIn('PAYMENTS-482', {j['id'] for j in restored['jobs']})
 
+    def test_jobs_listed_newest_first_legacy_last(self):
+        for jid in ('OLD-1', 'NEW-1'): self.post('/api/job_create', {'id': jid, 'title': jid})
+        idx = self.read('jobs/index.json'); idx['jobs']['OLD-1']['created_at'] = '2020-01-01T00:00:00'
+        (self.tmp / 'jobs/index.json').write_text(json.dumps(idx), encoding='utf-8')
+        ids = [j['id'] for j in self.get('/api/data')['jobs']]
+        self.assertEqual(ids, ['NEW-1', 'OLD-1', 'legacy'])
+
     def test_delete_moves_feature_to_trash_and_keeps_legacy(self):
         self.post('/api/job_create', {'id': 'DEL-1', 'title': 'To delete'})  # активная фича
         _, r = self.post('/api/job_delete', {'id': 'DEL-1'})
