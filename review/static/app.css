@@ -895,10 +895,10 @@ body.compact .navbar .overview,body.compact .nb-sep{display:none}
 .brand-home:hover .brand-name{text-decoration:underline;text-underline-offset:3px}
 .projects-home{flex:1;min-height:0;overflow:auto;padding:44px clamp(24px,7vw,110px);background:var(--surface-2)}
 .projects-home h1{font-size:26px;margin:0 0 22px;color:var(--text)}
-.project-list{max-width:760px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r3);overflow:hidden;box-shadow:var(--shadow-sm)}
-.project-link{display:flex;align-items:center;justify-content:space-between;gap:24px;width:100%;padding:20px 24px;border:0;border-bottom:1px solid var(--border);background:var(--surface);color:var(--text);font-size:18px;font-weight:700;text-align:left;cursor:pointer}
-.project-link:last-child{border-bottom:0}.project-link:hover,.project-link:focus-visible{background:var(--accent-weak);color:var(--accent-strong);outline:0}
-.project-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-list{max-width:760px;display:flex;flex-direction:column;gap:14px}
+.project-link{display:flex;align-items:center;justify-content:space-between;gap:24px;width:100%;padding:20px 24px;border:1px solid var(--border);border-radius:var(--r3);box-shadow:var(--shadow-sm);background:var(--surface);color:var(--text);font-size:18px;font-weight:700;text-align:left;cursor:pointer}
+.project-link:hover,.project-link:focus-visible{background:var(--accent-weak);border-color:var(--accent);color:var(--accent-strong);outline:0}
+.project-name{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .project-stats{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;font-size:12px;font-weight:600;color:var(--text-2)}
 .project-stat{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border-radius:999px;background:var(--muted-bg);white-space:nowrap}.project-stat b{font-size:13px;color:inherit}
 .project-stat.approved,.project-stat.json{background:var(--success-weak);color:var(--success)}.project-stat.needs_fix{background:var(--error-weak);color:var(--error)}.project-stat.pending{background:var(--muted-bg);color:var(--text-2)}.project-stat.qase{background:#EAF0FF;color:#4566A8}.project-stat.stale{background:var(--warning-weak);color:var(--warning)}
@@ -959,3 +959,5 @@ body.compact .navbar .overview,body.compact .nb-sep{display:none}
 .rq-detail{min-width:0;font-size:var(--fs-sm)}
 .oq-tbl .c-otype{width:150px}.oq-tbl .c-osev{width:105px}.oq-tbl .c-oown{width:110px}.oq-tbl .c-ost{width:115px}
 @media (max-width:1100px){.oq-tbl .c-oid{width:70px}.oq-tbl .c-osrc{width:170px}.oq-tbl .c-otype{width:120px}.oq-tbl .c-osev{width:90px}.oq-tbl .c-oown{width:90px}.oq-tbl .c-ost{width:100px}}
+/* Features: плашки статусов в одну строку, длинное название сокращается многоточием */
+@media (min-width:761px){.project-stats{flex-wrap:nowrap;flex-shrink:0}}
