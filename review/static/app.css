@@ -955,11 +955,6 @@ body.compact .navbar .overview,body.compact .nb-sep{display:none}
 .tag-in{flex:1;min-width:140px;border:0;outline:0;background:transparent;font-size:var(--fs-md);padding:3px 2px;color:inherit}
 .tag-sugg{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
 .tag-warn{margin:6px 0 0 18px;font-size:var(--fs-xs);color:var(--warning)}
-.job-new{max-width:760px;margin-top:22px;padding:18px 24px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r3);box-shadow:var(--shadow-sm)}
-.job-new h2{font-size:16px;margin:0 0 4px;color:var(--text)}.job-new p{margin:0 0 14px}
-.job-new-row{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}
-.job-new-row label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600;color:var(--text-2);min-width:180px}
-.job-new-row label.grow{flex:1}.job-new-row .input{width:100%}
 /* Requirements Review: свой класс (req-detail занят Coverage — там отступ 176px) и ширины колонок — Question получает остаток. */
 .rq-detail{min-width:0;font-size:var(--fs-sm)}
 .oq-tbl .c-otype{width:150px}.oq-tbl .c-osev{width:105px}.oq-tbl .c-oown{width:110px}.oq-tbl .c-ost{width:115px}

@@ -1158,21 +1158,6 @@
     try { if (dirty()) await autosave(); await reload(); S.loadError = ''; render(); toast('Data reloaded.'); }
     catch (e) { toast('Reload failed: ' + e.message, 'error'); }
   }
-  // Новая фича: сервер создаёт jobs/<ID>/ и делает её активной — сначала сохраняем черновики текущей.
-  async function createJob(form) {
-    const id = form.elements.job_id.value.trim(), title = form.elements.job_title.value.trim();
-    if (!id || S.busy) return;
-    S.busy = true;
-    try {
-      clearTimeout(autoTimer); await flushAll();
-      await api('job_create', { id, title: title || id });
-      S.ws = {}; S.drafts = {}; S.autosaved = {}; S.selected = 0; S.save = { state: 'idle' };
-      form.reset(); await reload(); S.home = true; persistUi(); render();
-      toast('Feature ' + id + ' created and selected. Run the scripts with --job ' + id + '.');
-    } catch (e) { toast('Could not create feature: ' + e.message, 'error', 8000); }
-    finally { S.busy = false; }
-  }
-  document.addEventListener('submit', e => { if (e.target.id === 'job-new') { e.preventDefault(); createJob(e.target); } });
   async function switchJob(id, openProject) {
     if (!id) return;
     if (id === (S.data && S.data.active_job)) { if (openProject) { S.home = false; persistUi(); render(); } return; }

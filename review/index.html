@@ -54,15 +54,6 @@
 <main class="projects-home" id="view-projects" aria-label="Features" hidden>
   <h1>Features</h1>
   <div class="project-list" id="project-list"></div>
-  <form class="job-new" id="job-new" autocomplete="off" aria-labelledby="job-new-h">
-    <h2 id="job-new-h">New feature</h2>
-    <p class="muted small">A separate workspace <code>jobs/&lt;ID&gt;/</code>: its own cases, QA decisions and Qase export. Run the pipeline scripts with <code>--job &lt;ID&gt;</code>.</p>
-    <div class="job-new-row">
-      <label><span>Feature ID</span><input class="input" id="job-id" name="job_id" required maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,79}" placeholder="FEATURE-30700" title="Letters, numbers, dot, underscore or dash"></label>
-      <label class="grow"><span>Title</span><input class="input" id="job-title" name="job_title" maxlength="120" placeholder="Agent Code"></label>
-      <button class="btn primary" type="submit" id="job-create">Create feature</button>
-    </div>
-  </form>
 </main>
 <section class="workspace" id="view-cases" role="tabpanel" aria-labelledby="tab-cases">
   <aside class="panel left" id="left" aria-label="Test case list">
