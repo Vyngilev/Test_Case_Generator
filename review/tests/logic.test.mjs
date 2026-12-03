@@ -195,6 +195,15 @@ test('Import to Qase: состояние перевода (none / running / read
   assert.equal(L.translationView({ state: 'failed' }).failed, true);
 });
 
+test('Import to Qase: состояние импорта (none / running / done / changed / failed)', () => {
+  assert.equal(L.qaseImportView().state, 'none');
+  assert.equal(L.qaseImportView({ state: 'x' }).state, 'none');
+  assert.equal(L.qaseImportView({ state: 'done' }).imported, true);
+  assert.equal(L.qaseImportView({ state: 'changed' }).changed, true);
+  assert.equal(L.qaseImportView({ state: 'running' }).running, true);
+  assert.equal(L.qaseImportView({ state: 'failed' }).failed, true);
+});
+
 test('Session 1: нормализация не трогает Test Data (скрытие колонки не меняет данные)', () => {
   const c = mk('A', 'a', 'high', { steps: [{ position: 1, action: 'a', data: 'Логин test1', expected_result: 'r', steps: [] }, { position: 2, action: 'b', data: '', expected_result: '', steps: [] }] });
   const n = L.normalizeCase(c);

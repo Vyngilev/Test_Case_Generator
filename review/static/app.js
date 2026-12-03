@@ -370,14 +370,22 @@
   const questions = () => L.discrepancies(cases(), covItems(), S.data && S.data.discrepancies);
   function exportHtml(c, ex) {
     const e = S.data.export || {}, n = c.approved, tr = L.translationView(S.data.translation), t = S.data.translation || {};
-    // Import to Qase: активна только когда ВСЕ кейсы Approved. Нажатие → перевод на английский (локальный Claude Code CLI) + проверки.
-    // Импорт в Qase — следующий шаг; сейчас в Qase ничего не отправляется.
-    const busy = S.exporting || S.translating || tr.running, ok = ex.allApproved && !busy && !tr.ready;
-    const tip = !ex.allApproved ? 'Approve all test cases first: ' + n + ' of ' + c.total + ' approved'
-      : tr.running ? 'Translating to English…' : tr.ready ? 'English Qase JSON is ready. Import to Qase will be connected in the next step — nothing is sent to Qase.'
-      : 'All ' + c.total + ' test cases are approved. Translates them to English with Claude Code and runs the translation checks. Nothing is sent to Qase yet.';
-    const label = tr.running || S.translating ? '<span class="spin" aria-hidden="true"></span>Translating…' : S.exporting ? '<span class="spin" aria-hidden="true"></span>Building…' : '⤒ Import to Qase (' + n + '/' + c.total + ')';
-    const btn = '<button class="btn primary" data-act="export"' + (ok ? '' : ' disabled') + ' title="' + esc(tip) + '">' + label + '</button>';
+    const qi = L.qaseImportView(S.data.qase_import), q = S.data.qase_import || {};
+    // Import to Qase: активна только когда ВСЕ кейсы Approved. Нажатие открывает окно: проект → перевод → подтверждение → импорт.
+    // После импорта кнопка подсвечена и показывает уже загруженные кейсы (повторно ничего не отправляется).
+    const busy = S.exporting || S.translating || tr.running || qi.running;
+    const ok = qi.imported || qi.changed || (ex.allApproved && !busy);
+    const tip = qi.imported ? 'These test cases are in Qase: ' + (q.project || '') + ' / ' + (q.feature_title || '') + '. Click to see them.'
+      : qi.changed ? 'Test cases changed after the import to Qase. Click to see what was imported.'
+      : !ex.allApproved ? 'Approve all test cases first: ' + n + ' of ' + c.total + ' approved'
+      : qi.running ? 'Importing to Qase…' : tr.running ? 'Translating to English…'
+      : 'All ' + c.total + ' test cases are approved. Choose a Qase project, translate to English, confirm and import into ' + QI_ROOT + '.';
+    const label = qi.running ? '<span class="spin" aria-hidden="true"></span>Importing…'
+      : tr.running || S.translating ? '<span class="spin" aria-hidden="true"></span>Translating…'
+      : S.exporting ? '<span class="spin" aria-hidden="true"></span>Building…'
+      : qi.imported ? '✓ In Qase (' + (q.cases || []).length + ')' : qi.changed ? '✓ In Qase · changed'
+      : '⤒ Import to Qase (' + n + '/' + c.total + ')';
+    const btn = '<button class="btn ' + (qi.imported || qi.changed ? 'success' : 'primary') + '" data-act="export"' + (ok ? '' : ' disabled') + ' title="' + esc(tip) + '">' + label + '</button>';
     let st = '';
     if (S.exporting) st = '<span class="ex-st">Checking data and validating…</span>';
     else if (ex.ready) st = '<span class="pill approved" title="' + esc('Built ' + (e.generated_at || '') + ' from ' + e.count + ' of ' + e.total + ' test cases. Matches the current data and QA decisions.') + '">✓ JSON ready' + (ex.partial ? ' · ' + e.count + '/' + e.total : '') + '</span><button class="btn sm" data-act="export-download" title="Download ' + esc(e.path || 'Qase JSON') + '">Download JSON</button>';
@@ -388,7 +396,9 @@
     else if (tr.ready) en = '<span class="pill approved" title="' + esc('Translated ' + (t.finished_at || '') + ': ' + (t.count || '') + ' test cases. Structural, number and Qase checks passed; review the meaning before import.') + '">✓ EN ready</span><button class="btn sm" data-act="translate-download" title="Download ' + esc(t.path || 'English Qase JSON') + '">Download EN</button>';
     else if (tr.stale) en = '<span class="pill warn" title="Test cases or QA decisions changed after translation. Translate again.">EN outdated</span>';
     else if (tr.failed) en = '<span class="pill err" title="' + esc((t.errors || []).join('\n')) + '">Translation failed</span><button class="btn sm ghost" data-act="translate-errors">Details</button>';
-    return btn + (tr.state === 'none' ? st : '') + en; // после перевода показываем только статус EN (RU JSON остаётся промежуточным)
+    if (qi.failed) en = '<span class="pill err" title="' + esc((q.errors || []).join('\n')) + '">Import failed</span><button class="btn sm ghost" data-act="qi-errors">Details</button>';
+    if (qi.imported || qi.changed || qi.running) en = '';
+    return btn + (tr.state === 'none' && qi.state === 'none' ? st : '') + en; // после перевода — только статус EN/импорта (RU JSON промежуточный)
   }
 
   // ---------------- Render: list ----------------
@@ -1031,7 +1041,14 @@
       }
       case 'discard': discardDraft(); break;
       case 'resume': try { await api('resume', {}); S.pausedView = false; await reload(); render(); } catch (err) { toast('Could not resume: ' + err.message, 'error'); } break;
-      case 'export': startTranslation(); break;
+      case 'export': openImport(); break;
+      case 'qi-close': closeImport(); break;
+      case 'qi-project': S.qi.project = t.dataset.code; S.qi.projectTitle = t.dataset.title; renderImport(); break;
+      case 'qi-next': importNext(); break;
+      case 'qi-back': S.qi.step = 'setup'; S.qi.error = ''; renderImport(); if (!S.qi.projects) loadProjects(); break;
+      case 'qi-confirm': confirmImport(); break;
+      case 'qi-retry-projects': loadProjects(); break;
+      case 'qi-errors': toast('Qase import failed:\n' + ((S.data.qase_import || {}).errors || []).join('\n'), 'error', 20000); break;
       case 'translate-download': downloadFile('/api/translate/download', 'qase_import_en.json', 'Downloaded {name}. It is not imported into Qase yet.'); break;
       case 'translate-errors': toast('Translation failed:\n' + ((S.data.translation || {}).errors || []).join('\n'), 'error', 20000); break;
       case 'reload': reloadData(); break;
@@ -1085,6 +1102,7 @@
   });
   document.addEventListener('keydown', e => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+    if (document.querySelector('dialog[open]')) return; // модальное окно открыто — горячие клавиши Dashboard не срабатывают
     if (e.target.id === 'tag-input') {
       // Enter / запятая — добавить тег; Backspace в пустом поле — убрать последний свободный тег.
       if ((e.key === 'Enter' || e.key === ',') && e.target.value.trim()) { e.preventDefault(); addTagText(e.target.value); return; }
@@ -1259,6 +1277,123 @@
       toast('Qase JSON not built: ' + e.message + '. Test cases and QA decisions are unchanged.', 'error', 10000);
     } finally { S.exporting = false; render(); }
   }
+  // ---------------- Import to Qase: модальное окно ----------------
+  // Шаги: setup (проект, папка фичи, подпапки) → translating → confirm (явное подтверждение) → importing → result.
+  // Импорт выполняет сервер (токен QASE_API_TOKEN только там); окно лишь показывает состояние из /api/data.
+  const QI_ROOT = 'Feature Testing — In Progress';
+  function defaultFeatureTitle() {
+    const meta = L.deriveMeta(S.data && S.data.draft, S.data && S.data.coverage);
+    const job = ((S.data && S.data.jobs) || []).find(j => j.id === (S.data && S.data.active_job));
+    if (job && !job.legacy && /^\d+ \| /.test(job.title || '')) return job.title;
+    const id = String(meta.ba[0] || meta.stories[0] || (job && !job.legacy ? job.id : '') || '').replace(/\D/g, '');
+    return (id ? id + ' | ' : '') + (meta.title || '');
+  }
+  function openImport() {
+    const q = S.data.qase_import || {}, qi = L.qaseImportView(q);
+    const resume = qi.failed && (q.cases || []).length;
+    S.qi = { open: true, step: qi.imported || qi.changed ? 'result' : qi.running ? 'importing' : 'setup', projects: null, error: '',
+      project: q.project || '', projectTitle: q.project_title || '', feature: q.feature_title || defaultFeatureTitle(),
+      groups: Object.assign({}, ...cases().map(c => ({ [c.case_key]: c.qase_suite || '' })), q.groups || {}), resume };
+    let d = $('qdlg');
+    if (!d) { d = document.createElement('dialog'); d.id = 'qdlg'; d.className = 'cdlg qdlg'; d.setAttribute('aria-labelledby', 'qdlg-title');
+      d.addEventListener('cancel', e => { e.preventDefault(); closeImport(); });
+      d.addEventListener('input', e => { const f = e.target;
+        if (f.id === 'qi-feature') S.qi.feature = f.value;
+        if (f.dataset.qiGroup) { S.qi.groups[f.dataset.qiGroup] = f.value; const dl = $('qi-glist'); if (dl) dl.innerHTML = groupOptions(); }
+        const p = $('qi-path'); if (p) p.textContent = pathText(); });
+      document.body.append(d); }
+    renderImport(); d.showModal();
+    if (S.qi.step === 'setup') loadProjects();
+  }
+  function closeImport() { const d = $('qdlg'); if (d && d.open) d.close(); if (S.qi) S.qi.open = false; }
+  async function loadProjects() {
+    S.qi.projects = null; S.qi.projectsError = ''; renderImport();
+    try { const r = await api('qase/projects'); S.qi.projects = r.projects || [];
+      if (!S.qi.project && S.qi.projects.length === 1) { S.qi.project = S.qi.projects[0].code; S.qi.projectTitle = S.qi.projects[0].title; } }
+    catch (e) { S.qi.projectsError = e.message; }
+    renderImport();
+  }
+  const groupNames = () => [...new Set(Object.values(S.qi.groups).map(v => String(v || '').trim()).filter(Boolean))];
+  const groupOptions = () => groupNames().map(g => '<option value="' + esc(g) + '">').join('');
+  const pathText = () => (S.qi.projectTitle || 'Project') + ' / ' + QI_ROOT + ' / ' + (S.qi.feature.trim() || '…');
+  function syncImportStep() {
+    const tr = L.translationView(S.data.translation), qi = L.qaseImportView(S.data.qase_import);
+    if (S.qi.step === 'translating') { if (tr.ready) S.qi.step = 'confirm'; else if (tr.failed) { S.qi.step = 'setup'; S.qi.error = 'Translation failed: ' + ((S.data.translation || {}).errors || []).join(' '); } }
+    if (S.qi.step === 'importing' && !qi.running) S.qi.step = 'result';
+    renderImport();
+  }
+  async function importNext() {
+    S.qi.feature = S.qi.feature.replace(/\s+/g, ' ').trim();
+    if (!S.qi.project) { S.qi.error = 'Choose a Qase project.'; return renderImport(); }
+    if (!S.qi.feature) { S.qi.error = 'Enter the feature folder name, e.g. 45957 | Compromised accounts.'; return renderImport(); }
+    S.qi.error = '';
+    if (L.translationView(S.data.translation).ready) { S.qi.step = 'confirm'; return renderImport(); }
+    S.qi.step = 'translating'; renderImport();
+    try { await api('translate', {}); await reload(); render(); syncImportStep(); }
+    catch (e) { S.qi.step = 'setup'; S.qi.error = 'Translation not started: ' + e.message; renderImport(); }
+  }
+  async function confirmImport() {
+    S.qi.step = 'importing'; S.qi.error = ''; renderImport();
+    try {
+      await api('qase/import', { confirm: true, project: S.qi.project, project_title: S.qi.projectTitle, feature_title: S.qi.feature, groups: S.qi.groups });
+      await reload(); render(); syncImportStep();
+    } catch (e) { S.qi.step = 'confirm'; S.qi.error = e.message; renderImport(); }
+  }
+  function renderImport() {
+    const d = $('qdlg'); if (!d || !S.qi) return;
+    const st = S.qi.step, cs = cases(), tr = S.data.translation || {}, q = S.data.qase_import || {}, qi = L.qaseImportView(q);
+    const head = (title, sub) => '<div class="cdlg-head"><div class="cdlg-ico qdlg-ico" aria-hidden="true">⤒</div><div class="cdlg-htext"><h2 class="cdlg-title" id="qdlg-title">' + esc(title) + '</h2><p class="cdlg-sub">' + esc(sub) + '</p></div></div>';
+    const err = S.qi.error ? '<div class="cdlg-warn qdlg-err" role="alert">' + esc(S.qi.error) + '</div>' : '';
+    const loader = text => '<div class="qdlg-load"><span class="spin" aria-hidden="true"></span>' + esc(text) + '</div>';
+    let body = '', foot = '';
+    if (st === 'setup') {
+      const ps = S.qi.projects;
+      const plist = S.qi.projectsError ? '<div class="cdlg-warn qdlg-err">' + esc(S.qi.projectsError) + '</div><button class="btn sm" data-act="qi-retry-projects">Retry</button>'
+        : !ps ? loader('Loading Qase projects…')
+        : !ps.length ? '<div class="cdlg-warn">No Qase projects available for this token.</div>'
+        : '<div class="qdlg-projects" role="radiogroup" aria-label="Qase project">' + ps.map(p => '<button type="button" role="radio" class="qdlg-proj" data-act="qi-project" data-code="' + esc(p.code) + '" data-title="' + esc(p.title) + '" aria-checked="' + (S.qi.project === p.code) + '"' + (S.qi.resume && S.qi.project !== p.code ? ' disabled' : '') + '><b>' + esc(p.title) + '</b><small>' + esc(p.code) + (p.cases != null ? ' · ' + p.cases + ' cases' : '') + '</small></button>').join('') + '</div>';
+      body = head('Import to Qase', cs.length + ' approved test cases → ' + QI_ROOT) + err +
+        '<section class="qdlg-sec"><h3>1. Qase project</h3>' + plist + '</section>' +
+        '<section class="qdlg-sec"><h3>2. Feature folder</h3><input id="qi-feature" class="input" value="' + esc(S.qi.feature) + '" maxlength="255" placeholder="45957 | Compromised accounts"' + (S.qi.resume ? ' readonly' : '') + '>' +
+          '<p class="cdlg-note">Format «ID | Feature». The ready feature folder is created inside ' + esc(QI_ROOT) + ' (the root folder is created if the project has none).</p>' +
+          '<p class="qdlg-path" id="qi-path">' + esc(pathText()) + '</p></section>' +
+        '<section class="qdlg-sec"><h3>3. Sub-folders <small>optional</small></h3><p class="cdlg-note">Group test cases by checks / flow steps for regression. Empty = directly in the feature folder.</p>' +
+          '<datalist id="qi-glist">' + groupOptions() + '</datalist><div class="qdlg-groups">' +
+          cs.map(c => '<label class="qdlg-row"><span class="qdlg-key">' + esc(c.case_key || '') + '</span><span class="qdlg-title" title="' + esc(c.title || '') + '">' + esc(c.title || '') + '</span><input class="input" list="qi-glist" data-qi-group="' + esc(c.case_key) + '" value="' + esc(S.qi.groups[c.case_key] || '') + '" maxlength="255" placeholder="Sub-folder"' + (S.qi.resume ? ' readonly' : '') + '></label>').join('') + '</div></section>';
+      foot = '<button class="btn" data-act="qi-close">Cancel</button><button class="btn primary" data-act="qi-next"' + (ps && ps.length ? '' : ' disabled') + '>' + (L.translationView(tr).ready ? 'Next' : 'Translate to English') + '</button>';
+    } else if (st === 'translating') {
+      body = head('Translating to English', 'Claude Code translates the approved test cases. Usually 1–3 minutes.') + loader(tr.step ? 'Translation: ' + tr.step + '…' : 'Starting…') + '<p class="cdlg-note">Nothing is sent to Qase yet. You can close this window; the translation continues.</p>';
+      foot = '<button class="btn" data-act="qi-close">Close</button>';
+    } else if (st === 'confirm') {
+      const titles = new Map((tr.titles || []).map(x => [x.case_key, x.title])), groups = {};
+      cs.forEach(c => { const g = (S.qi.groups[c.case_key] || '').trim(); (groups[g] = groups[g] || []).push(c); });
+      const order = Object.keys(groups).sort((a, b) => (a === '') - (b === '') || 0);
+      body = head('Confirm import', 'Check where the test cases go. This sends data to Qase.') + err +
+        '<dl class="qdlg-sum"><dt>Project</dt><dd>' + esc(S.qi.projectTitle) + ' <small>' + esc(S.qi.project) + '</small></dd><dt>Folder</dt><dd>' + esc(QI_ROOT) + ' / <b>' + esc(S.qi.feature) + '</b></dd><dt>Test cases</dt><dd>' + cs.length + ' · English · status Draft</dd></dl>' +
+        '<div class="qdlg-tree">' + order.map(g => '<div class="qdlg-g"><div class="qdlg-gname">' + (g ? '📁 ' + esc(g) : '📁 ' + esc(S.qi.feature) + ' <small>(no sub-folder)</small>') + '</div><ul>' +
+          groups[g].map(c => '<li><span class="qdlg-key">' + esc(c.case_key) + '</span>' + esc(titles.get(c.case_key) || c.title || '') + '</li>').join('') + '</ul></div>').join('') + '</div>' +
+        '<p class="cdlg-note">Existing folders with the same names are reused. Already imported test cases are not created again.</p>' +
+        '<p class="cdlg-note"><a href="/api/translate/download" download>Download English JSON</a> to review the full text.</p>';
+      foot = '<button class="btn" data-act="qi-back">Back</button><button class="btn primary" data-act="qi-confirm">Import ' + cs.length + ' test cases</button>';
+    } else if (st === 'importing') {
+      body = head('Importing to Qase', S.qi.projectTitle + ' / ' + QI_ROOT + ' / ' + S.qi.feature) + loader(q.step ? 'Import: ' + q.step + '…' : 'Starting…') + '<p class="cdlg-note">Do not close Dashboard until the import finishes.</p>';
+      foot = '<button class="btn" data-act="qi-close">Close</button>';
+    } else {
+      const list = q.cases || [], byG = {};
+      list.forEach(x => (byG[x.suite || ''] = byG[x.suite || ''] || []).push(x));
+      const ok = qi.imported || qi.changed;
+      body = head(ok ? 'Test cases are in Qase' : 'Import failed', (q.project_title || q.project || '') + ' / ' + QI_ROOT + ' / ' + (q.feature_title || '')) +
+        (qi.changed ? '<div class="cdlg-warn">Test cases changed after the import. Updating cases already in Qase is not supported yet — nothing will be sent again.</div>' : '') +
+        (qi.failed ? '<div class="cdlg-warn qdlg-err">' + esc((q.errors || []).join(' ')) + '</div><p class="cdlg-note">' + list.length + ' of ' + cs.length + ' test cases were created. Retry continues with the missing ones (same project and folder).</p>' : '') +
+        (q.feature_suite_url ? '<p class="cdlg-note"><a href="' + esc(q.feature_suite_url) + '" target="_blank" rel="noopener">Open the feature folder in Qase ↗</a></p>' : '') +
+        '<div class="qdlg-tree">' + Object.keys(byG).map(g => '<div class="qdlg-g"><div class="qdlg-gname">📁 ' + esc(g || q.feature_title || '') + '</div><ul>' +
+          byG[g].map(x => '<li><a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(q.project + '-' + x.qase_id) + '</a> ' + esc(x.title) + '</li>').join('') + '</ul></div>').join('') + '</div>';
+      foot = qi.failed ? '<button class="btn" data-act="qi-close">Close</button><button class="btn primary" data-act="qi-back">Retry</button>' : '<button class="btn primary" data-act="qi-close">Close</button>';
+    }
+    d.innerHTML = '<div class="cdlg-box qdlg-box">' + body + '<div class="cdlg-foot">' + foot + '</div></div>';
+    if (st === 'result' && qi.failed) { S.qi.resume = (q.cases || []).length > 0; }
+  }
+
   // Import to Qase, шаг 1: перевод на английский. Сервер запускает фоновую задачу; Dashboard опрашивает /api/data, пока она идёт.
   let translatePoll = 0;
   async function startTranslation() {
@@ -1275,12 +1410,14 @@
     } finally { S.translating = false; render(); }
   }
   function pollTranslation() {
-    if (translatePoll || !L.translationView(S.data && S.data.translation).running) return;
+    const busyNow = () => L.translationView(S.data && S.data.translation).running || L.qaseImportView(S.data && S.data.qase_import).running;
+    if (translatePoll || !busyNow()) return;
     translatePoll = setTimeout(async () => {
       translatePoll = 0;
       try { await reload(); } catch (e) { /* сервер недоступен — следующая попытка */ }
-      const tr = L.translationView(S.data && S.data.translation);
-      if (tr.ready) toast('English Qase JSON is ready. Review the meaning, then import (next step). Nothing was sent to Qase.', 'success', 10000);
+      const tr = L.translationView(S.data && S.data.translation), qi = L.qaseImportView(S.data && S.data.qase_import);
+      if (S.qi && S.qi.open) syncImportStep();
+      else if (tr.ready && !qi.running && qi.state === 'none') toast('English Qase JSON is ready. Nothing was sent to Qase.', 'success', 8000);
       else if (tr.failed) toast('Translation failed:\n' + ((S.data.translation || {}).errors || []).join('\n'), 'error', 20000);
       render(); pollTranslation();
     }, 3000);

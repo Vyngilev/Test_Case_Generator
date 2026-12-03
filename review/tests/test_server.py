@@ -413,6 +413,185 @@ class TestTranslationQualityGate(TestTranslation):
         self.assertFalse((self.tmp / 'output/approved/qase_import_en.json').exists())
 
 
+class FakeQase:
+    """Поддельный Qase API v1: проекты, system_field, custom_field, suites, cases. Записывает все запросы."""
+    def __init__(self, suites=None, fail_case_at=None):
+        import http.server, threading
+        self.requests = []; self.suites = list(suites or []); self.cases = []; self.fail_case_at = fail_case_at; self.next_id = 5000
+        fake = self
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def send(self, obj, code=200):
+                b = json.dumps(obj).encode(); self.send_response(code); self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+            def handle_any(self, method):
+                from urllib.parse import urlparse, parse_qs
+                u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+                body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'null')
+                fake.requests.append((method, u.path, q, body, self.headers.get('Token')))
+                if self.headers.get('Token') != 'test-token': return self.send({'status': False, 'errorMessage': 'Unauthorized'}, 401)
+                return fake.route(self, method, u.path, q, body)
+            def do_GET(self): self.handle_any('GET')
+            def do_POST(self): self.handle_any('POST')
+        self.httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.url = f'http://127.0.0.1:{self.httpd.server_address[1]}/v1'
+
+    def route(self, h, method, path, q, body):
+        ok = lambda r: h.send({'status': True, 'result': r})
+        if path == '/v1/project':
+            return ok({'entities': [{'code': c, 'title': t, 'counts': {'cases': 1}} for c, t in
+                                    (('DEMO', 'Demo Project'), ('VALETAX', 'MA Dev Team'), ('AUTOMATION', 'Automation'), ('ST', 'Sales Team'))]})
+        if path == '/v1/system_field':
+            opt = lambda *pairs: [{'id': i, 'slug': sl} for i, sl in pairs]
+            return ok([{'slug': 'priority', 'options': opt((0, 'undefined'), (1, 'high'), (2, 'medium'), (3, 'low'))},
+                       {'slug': 'severity', 'options': opt((4, 'normal'), (3, 'major'))},
+                       {'slug': 'type', 'options': opt((1, 'other'), (2, 'smoke'), (3, 'regression'))},
+                       {'slug': 'behavior', 'options': opt((1, 'undefined'), (2, 'positive'), (3, 'negative'))},
+                       {'slug': 'status', 'options': opt((0, 'actual'), (1, 'draft'))},
+                       {'slug': 'layer', 'options': opt((1, 'e2e'), (4, 'functional'))},
+                       {'slug': 'is_flaky', 'options': opt((0, 'no'), (1, 'yes'))}])
+        if path == '/v1/custom_field':
+            return ok({'entities': [{'id': 3, 'title': 'Case Kind', 'is_enabled_for_all_projects': True,
+                                     'value': json.dumps([{'id': 1, 'title': 'Test case'}, {'id': 2, 'title': 'Checklist'}])}]})
+        if path.startswith('/v1/suite/') and method == 'GET':
+            hits = [x for x in self.suites if q.get('search', '').lower() in x['title'].lower()]
+            return ok({'filtered': len(hits), 'entities': hits[int(q.get('offset', 0)):][:100]})
+        if path.startswith('/v1/suite/') and method == 'POST':
+            self.next_id += 1; self.suites.append({'id': self.next_id, 'title': body['title'], 'parent_id': body.get('parent_id'), 'description': body.get('description')})
+            return ok({'id': self.next_id})
+        if path.startswith('/v1/case/') and method == 'POST':
+            if self.fail_case_at is not None and len(self.cases) == self.fail_case_at:
+                self.fail_case_at = None; return h.send({'status': False, 'errorMessage': 'Temporary failure'}, 500)
+            self.next_id += 1; self.cases.append({'id': self.next_id, 'project': path.split('/')[3], **body}); return ok({'id': self.next_id})
+        return h.send({'status': False, 'errorMessage': 'not found'}, 404)
+
+    def writes(self): return [r for r in self.requests if r[0] == 'POST']
+    def close(self): self.httpd.shutdown(); self.httpd.server_close()
+
+
+class TestQaseImport(TestTranslation):
+    """Import to Qase, шаг 2: окно → проект → перевод → подтверждение → импорт (здесь — поддельные CLI и Qase)."""
+    qase_suites = [{'id': 2463, 'title': 'Feature Testing — In Progress', 'parent_id': None}]
+    fail_case_at = None
+    token = 'test-token'
+
+    def extra_env(self):
+        self.qase = FakeQase(self.qase_suites, self.fail_case_at)
+        env = super().extra_env(); env.update(QASE_API_URL=self.qase.url, QASE_API_TOKEN=self.token)
+        return env
+
+    def tearDown(self):
+        super().tearDown(); self.qase.close()
+
+    def test_translates_and_becomes_outdated(self): pass
+
+    def translated(self):
+        self.approve_all(); self.post('/api/translate', {}); self.assertEqual(self.wait_done()['state'], 'ready')
+
+    def wait_import(self, timeout=30):
+        end = time.time() + timeout
+        while time.time() < end:
+            q = self.get('/api/data')['qase_import']
+            if q['state'] != 'running': return q
+            time.sleep(0.2)
+        raise AssertionError('import did not finish')
+
+    def body(self, **over):
+        b = {'confirm': True, 'project': 'VALETAX', 'project_title': 'MA Dev Team', 'feature_title': '45957 | Compromised accounts',
+             'groups': {'K-001': 'Manager Area — Mark as compromised', 'K-002': 'Manager Area — Mark as compromised', 'K-003': ''}}
+        b.update(over); return b
+
+    def test_projects_hide_demo_and_automation(self):
+        r = self.get('/api/qase/projects')
+        self.assertEqual([p['code'] for p in r['projects']], ['VALETAX', 'ST'])
+        self.assertEqual(self.qase.requests[0][4], 'test-token')  # токен уходит только в заголовке Token
+
+    def test_requires_translation_and_confirmation(self):
+        self.approve_all()
+        s, j = self.post('/api/qase/import', self.body(), ok=False); self.assertEqual(s, 409); self.assertIn('Translate', j['error'])
+        self.translated()
+        s, j = self.post('/api/qase/import', self.body(confirm=False), ok=False); self.assertEqual(s, 400)
+        s, j = self.post('/api/qase/import', self.body(project='DEMO'), ok=False); self.assertEqual(s, 409)
+        s, j = self.post('/api/qase/import', self.body(feature_title='  '), ok=False); self.assertEqual(s, 409)
+        self.assertEqual(self.qase.writes(), [])
+
+    def test_full_import_structure_fields_and_no_duplicates(self):
+        self.translated(); before = self.read('output/review_state.json')
+        _, j = self.post('/api/qase/import', self.body()); self.assertTrue(j['ok'])
+        q = self.wait_import(); self.assertEqual(q['state'], 'done', q)
+        su = {x['title']: x for x in self.qase.suites}
+        feat = su['45957 | Compromised accounts']; sub = su['Manager Area — Mark as compromised']
+        self.assertEqual(feat['parent_id'], 2463)  # существующая корневая папка переиспользована
+        self.assertIn('_workitems/edit/45957', feat['description'])
+        self.assertEqual(sub['parent_id'], feat['id'])
+        self.assertLess(sub['id'], feat['id'] + 2)  # подпапки создаются в порядке кейсов, а не по алфавиту
+        self.assertEqual(len([x for x in self.qase.suites if x['title'] == 'Feature Testing — In Progress']), 1)
+        self.assertEqual([c['suite_id'] for c in self.qase.cases], [sub['id'], sub['id'], feat['id']])
+        c = self.qase.cases[0]
+        self.assertEqual((c['priority'], c['severity'], c['type'], c['layer'], c['status'], c['is_flaky']), (1, 4, 2, 4, 0, 0))  # status actual → 0
+        self.assertEqual(c['custom_field'], {'3': '2'}); self.assertTrue(c['isManual'])
+        self.assertNotRegex(c['title'], '[а-яА-Я]'); self.assertIn('46000', c['tags'])
+        self.assertEqual(c['steps'][1]['data'], 'X')
+        self.assertEqual([x['case_key'] for x in q['cases']], ['K-001', 'K-002', 'K-003'])
+        self.assertTrue(q['cases'][0]['url'].endswith('/case/VALETAX-' + str(q['cases'][0]['qase_id'])))
+        self.assertEqual(self.read('output/review_state.json'), before)  # решения QA не меняются
+        n = len(self.qase.writes())
+        s, j = self.post('/api/qase/import', self.body(), ok=False); self.assertEqual(s, 409); self.assertIn('already in Qase', j['error'])
+        self.post('/api/decision', {'index': 0, 'status': 'needs_fix', 'comment': ''})
+        self.assertEqual(self.get('/api/data')['qase_import']['state'], 'changed')
+        self.assertEqual(len(self.qase.writes()), n)  # повторно ничего не отправлено
+
+    def test_unknown_value_blocks_before_any_write(self):
+        c = self.get('/api/data')['draft']['cases'][2]; c['severity'] = 'blocker'
+        self.post('/api/save', {'index': 2, 'case': c}); self.translated()
+        self.post('/api/qase/import', self.body())
+        q = self.wait_import(); self.assertEqual(q['state'], 'failed'); self.assertIn('severity value "blocker"', q['errors'][0])
+        self.assertEqual(self.qase.writes(), [])
+
+
+class TestQaseImportRootMissing(TestQaseImport):
+    qase_suites = []
+
+    test_projects_hide_demo_and_automation = test_requires_translation_and_confirmation = None
+    test_full_import_structure_fields_and_no_duplicates = test_unknown_value_blocks_before_any_write = None
+
+    def test_root_folder_is_created(self):
+        self.translated(); self.post('/api/qase/import', self.body(project='ST', groups={}))
+        self.assertEqual(self.wait_import()['state'], 'done')
+        root = [x for x in self.qase.suites if x['title'] == 'Feature Testing — In Progress']
+        self.assertEqual(len(root), 1); self.assertIsNone(root[0]['parent_id'])
+        self.assertEqual({c['project'] for c in self.qase.cases}, {'ST'})
+
+
+class TestQaseImportResume(TestQaseImport):
+    fail_case_at = 1
+
+    test_projects_hide_demo_and_automation = test_requires_translation_and_confirmation = None
+    test_full_import_structure_fields_and_no_duplicates = test_unknown_value_blocks_before_any_write = None
+
+    def test_failed_import_resumes_without_duplicates(self):
+        self.translated(); self.post('/api/qase/import', self.body())
+        q = self.wait_import(); self.assertEqual(q['state'], 'failed'); self.assertEqual(len(q['cases']), 1)
+        s, j = self.post('/api/qase/import', self.body(project='ST'), ok=False); self.assertEqual(s, 409)
+        self.post('/api/qase/import', self.body())
+        q = self.wait_import(); self.assertEqual(q['state'], 'done'); self.assertEqual(len(self.qase.cases), 3)
+        self.assertEqual(len([x for x in self.qase.suites if x['title'] == '45957 | Compromised accounts']), 1)
+
+
+class TestQaseImportNoToken(TestQaseImport):
+    token = ''
+
+    test_projects_hide_demo_and_automation = test_requires_translation_and_confirmation = None
+    test_full_import_structure_fields_and_no_duplicates = test_unknown_value_blocks_before_any_write = None
+
+    def test_missing_token_is_explained(self):
+        s, _, b = self.raw('/api/qase/projects'); self.assertEqual(s, 502); self.assertIn('QASE_API_TOKEN', b.decode())
+        self.translated()
+        s, j = self.post('/api/qase/import', self.body(), ok=False); self.assertEqual(s, 409); self.assertIn('QASE_API_TOKEN', j['error'])
+        self.assertEqual(self.qase.requests, [])
+
+
 class TestQaseFieldsEditing(ServerCase):
     """Поля Qase (Status / Priority / Type / Layer / Automation / Case Kind) и теги меняются QA при ревью и доходят до Qase JSON."""
     cases = [make_case('K-001', 'BA1-AC-1: L1'), make_case('K-002', 'US2-AC-01: L2')]

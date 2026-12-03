@@ -324,5 +324,7 @@
         "verified": true
       }
     ]
-  }
+  },
+  "_comment_qase_import": "Import to Qase (Dashboard): кейсы уходят в корневую папку «Feature Testing — In Progress» / «<ID> | <Фича>» / логическая подпапка. hidden_projects не показываются в выборе проекта. Токен — переменная окружения QASE_API_TOKEN (никогда не в файлах).",
+  "qase_import": {"hidden_projects": ["DEMO", "AUTOMATION"]}
 }

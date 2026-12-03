@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local-only review dashboard. No Qase write functionality (translation to English runs the local Claude Code CLI; nothing is sent to Qase).
+"""Local-only review dashboard. Writes to Qase only via «Import to Qase» after an explicit confirmation (QASE_API_TOKEN); translation runs the local Claude Code CLI.
 
 v2: статусы ревью хранятся по case_key (стабильно при перегенерации/перестановке кейсов),
 наружу отдаются по индексу — index.html не меняется по API.
@@ -387,7 +387,12 @@ def translation_status(draft,state,job=None):
         # Сервер перезапущен во время перевода — задача прервана.
         return {'state':'running',**info} if _translate['running']==job else {'state':'failed',**info,'errors':['Translation was interrupted (server restarted). Run it again.']}
     fresh=meta.get('fingerprint')==export_fingerprint(draft,state)
-    if meta.get('state')=='ready': return {'state':'ready' if fresh and tp['en'].exists() else 'stale',**info}
+    if meta.get('state')=='ready':
+        ok=fresh and tp['en'].exists()
+        if ok:  # английские заголовки для подтверждения импорта (порядок = approved_keys.json)
+            try: info['titles']=[{'case_key':k,'title':c.get('title','')} for k,c in _en_cases(job)]
+            except Exception: info['titles']=[]
+        return {'state':'ready' if ok else 'stale',**info}
     return {'state':'failed' if fresh else 'stale',**info}
 
 def _claude_translate(chunk):
@@ -443,7 +448,7 @@ def _translate_worker(job,fp,started):
 
 def start_translation():
     """Только когда ВСЕ кейсы Approved. RU Qase JSON пересобирается, если он не актуален."""
-    if _translate['running']: return {'ok':False,'error':'Translation is already running'}
+    if _translate['running'] or _qimport['running']: return {'ok':False,'error':'Translation or Qase import is already running'}
     draft=load(DRAFT,{'cases':[]});state=load(STATE,{'reviews':{}});rv=state.get('reviews',{})
     cs=draft.get('cases',[]);appr=sum(effective_review(c,rv.get(ckey(c,i),{})).get('status')=='approved' for i,c in enumerate(cs))
     if not cs or appr!=len(cs): return {'ok':False,'error':f'Approve all test cases first: {appr} of {len(cs)} approved'}
@@ -455,6 +460,109 @@ def start_translation():
     write(translate_paths(job)['meta'],{'state':'running','fingerprint':export_fingerprint(draft,state),'started_at':started,'step':'starting','errors':[]})
     threading.Thread(target=_translate_worker,args=(job,export_fingerprint(draft,state),started),daemon=True).start()
     return {'ok':True,'translation':translation_status(draft,state,job)}
+
+# ---------------- Импорт в Qase (Import to Qase, шаг 2) ----------------
+# Только после перевода (EN ready) и явного подтверждения в модальном окне. Токен — QASE_API_TOKEN (только на сервере).
+# Структура: «Feature Testing — In Progress» / «<ID> | <Фича>» / <логическая подпапка>. Состояние: output/approved/qase_import.json
+# (Qase ID каждого кейса сохраняется сразу; повторный запуск после сбоя дозагружает только недостающие; дубликаты не создаются).
+import qase_import as QI
+_qimport={'running':None}
+
+def qase_hidden_projects():
+    env=os.environ.get('QA_QASE_HIDDEN')
+    if env is not None: return {x.strip() for x in env.split(',') if x.strip()}
+    return set(load(ROOT/'qa_config.json',{}).get('qase_import',{}).get('hidden_projects',['DEMO','AUTOMATION']))
+
+def qimport_path(job=None): return job_base(job or ACTIVE_JOB)/'output/approved/qase_import.json'
+
+def qimport_status(draft,state,job=None):
+    job=job or ACTIVE_JOB;m=load(qimport_path(job),{})
+    if not m: return {'state':'none'}
+    info={k:m.get(k) for k in ('project','project_title','feature_title','feature_suite_url','started_at','finished_at','errors','step','groups')}
+    info['cases']=[{'case_key':k,**v} for k,v in (m.get('cases') or {}).items()]
+    st=m.get('state')
+    if st=='running' and _qimport['running']!=job: st='failed';info['errors']=['Import was interrupted (server restarted). Click Import to Qase to continue — already created cases are kept.']
+    if st=='done' and m.get('fingerprint')!=export_fingerprint(draft,state): st='changed'
+    return {'state':st,**info}
+
+def _en_cases(job):
+    """EN-кейсы + их case_key (порядок approved_keys.json = порядок кейсов в qase_import_en.json)."""
+    tp=translate_paths(job);b=job_base(job)
+    doc=load(tp['en'],{});keys=load(b/'work/approved_keys.json',[])
+    cases=[c for s in doc.get('suites',[]) for c in _walk_cases(s)]
+    if len(cases)!=len(keys): raise QI.QaseError(f'English JSON has {len(cases)} cases, approved list has {len(keys)}. Translate again.')
+    return list(zip(keys,cases))
+
+def _walk_cases(s):
+    yield from s.get('cases') or []
+    for x in s.get('suites') or []: yield from _walk_cases(x)
+
+def _qimport_worker(job,plan):
+    path=qimport_path(job);m=load(path,{})
+    def save(**kw): m.update(kw);write(path,m)
+    code=plan['project']
+    try:
+        save(step='checking Qase fields');touch()
+        pairs=_en_cases(job);maps=QI.field_maps();kind=QI.custom_field_options('Case Kind')
+        if kind and not kind['all'] and code not in kind['projects']: kind=None
+        groups=plan.get('groups') or {}
+        todo=[(k,c) for k,c in pairs if k not in (m.get('cases') or {})]
+        # 1) Все кейсы проверяются ДО первой записи: неизвестное значение поля блокирует импорт целиком.
+        for k,c in todo:
+            if c.get('id') is not None: raise QI.QaseError(f'{k} already exists in Qase (id {c["id"]}); updating existing cases is not supported yet')
+            QI.case_payload(c,maps,kind,0)
+        # 2) Папки: корневая → фича → логические подпапки (существующие переиспользуются).
+        save(step='creating folders');created=list(m.get('created_suites') or [])
+        root,new=QI.ensure_suite(code,QI.ROOT_SUITE,None)
+        if new: created.append(QI.ROOT_SUITE)
+        ft=plan['feature_title'];wid=re.match(r'\s*(\d{3,})',ft)
+        desc=f'[https://dev.azure.com/valetax/Valetax/_workitems/edit/{wid.group(1)}](https://dev.azure.com/valetax/Valetax/_workitems/edit/{wid.group(1)})' if wid else ''
+        feat,new=QI.ensure_suite(code,ft,root,desc)
+        if new: created.append(ft)
+        suites=dict(m.get('suites') or {})
+        for g in dict.fromkeys(groups.get(k,'') for k,_ in pairs):  # порядок первого появления = порядок прохождения при регрессе
+            if not g: continue
+            if g not in suites and any(groups.get(k,'')==g for k,_ in todo):
+                suites[g],new=QI.ensure_suite(code,g,feat)
+                if new: created.append(ft+' / '+g)
+        save(root_suite_id=root,feature_suite_id=feat,feature_suite_url=QI.suite_url(code,feat),suites=suites,created_suites=created)
+        # 3) Кейсы по одному; ID сохраняется сразу после создания.
+        done=dict(m.get('cases') or {})
+        for n,(k,c) in enumerate(todo,1):
+            save(step=f'creating cases {n}/{len(todo)}');touch()
+            g=groups.get(k,'');sid=suites[g] if g else feat
+            qid=QI.call('POST',f'/case/{code}',QI.case_payload(c,maps,kind,sid))['id']
+            done[k]={'qase_id':qid,'title':c['title'],'suite':g,'url':QI.case_url(code,qid)};save(cases=done)
+        save(state='done',step='done',finished_at=now_iso(),errors=[])
+        print(f'✓ Импорт в Qase: {len(done)} кейсов → {code} / {QI.ROOT_SUITE} / {ft}',flush=True)
+    except Exception as e:
+        save(state='failed',finished_at=now_iso(),errors=[str(e)[:2000]])
+        print('✗ Импорт в Qase не выполнен: '+str(e)[:300],flush=True)
+    finally: _qimport['running']=None;touch()
+
+def start_qase_import(payload):
+    if _qimport['running'] or _translate['running']: return {'ok':False,'error':'Another translation or import is running'}
+    draft=load(DRAFT,{'cases':[]});state=load(STATE,{'reviews':{}})
+    tr=translation_status(draft,state)
+    if tr['state']!='ready': return {'ok':False,'error':'Translate the approved test cases first (English JSON is not ready or outdated)'}
+    code=str(payload.get('project','')).strip();ft=re.sub(r'\s+',' ',str(payload.get('feature_title',''))).strip()
+    if not re.fullmatch(r'[A-Z0-9_]{2,10}',code) or code in qase_hidden_projects(): return {'ok':False,'error':'Choose a Qase project'}
+    if not ft or len(ft)>255: return {'ok':False,'error':'Feature folder name is required (max 255 characters)'}
+    groups={str(k):re.sub(r'\s+',' ',str(v)).strip()[:255] for k,v in (payload.get('groups') or {}).items()}
+    try: QI.token()
+    except QI.QaseError as e: return {'ok':False,'error':str(e)}
+    fp=export_fingerprint(draft,state);path=qimport_path();m=load(path,{})
+    if m.get('cases'):
+        if m.get('fingerprint')==fp and m.get('state')=='done': return {'ok':False,'error':'These test cases are already in Qase'}
+        if m.get('fingerprint')!=fp: return {'ok':False,'error':'Test cases changed after they were imported to Qase. Updating imported cases is not supported yet — nothing was sent.'}
+        if m.get('project')!=code or m.get('feature_title')!=ft:
+            return {'ok':False,'error':f'Import into {m.get("project")} / {m.get("feature_title")} was interrupted. Continue it with the same project and folder.'}
+    else: m={}
+    m.update({'state':'running','step':'starting','project':code,'project_title':str(payload.get('project_title') or code)[:200],'feature_title':ft,
+              'groups':groups,'fingerprint':fp,'started_at':now_iso(),'finished_at':None,'errors':[]})
+    write(path,m);job=ACTIVE_JOB;_qimport['running']=job
+    threading.Thread(target=_qimport_worker,args=(job,{'project':code,'feature_title':ft,'groups':groups}),daemon=True).start()
+    return {'ok':True,'qase_import':qimport_status(draft,state,job)}
 
 class Handler(BaseHTTPRequestHandler):
     def reply(self,obj,status=200):
@@ -479,7 +587,7 @@ class Handler(BaseHTTPRequestHandler):
             draft=load(DRAFT,{'project':'','cases':[]}); state=load(STATE,{'reviews':{}}); ai=load(AI_REVIEWS,{})
             rv=reviews_by_index(draft,state)
             discrepancies=load(DISCREPANCIES,{'items':[]})
-            self.reply({'draft':draft,'state':{'reviews':rv},'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'coverage':coverage(draft,ai,rv),'discrepancies':discrepancies,'session':load_session(),'export':export_status(draft,state),'translation':translation_status(draft,state),'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
+            self.reply({'draft':draft,'state':{'reviews':rv},'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'coverage':coverage(draft,ai,rv),'discrepancies':discrepancies,'session':load_session(),'export':export_status(draft,state),'translation':translation_status(draft,state),'qase_import':qimport_status(draft,state),'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
         elif self.path=='/api/export/download':
             # Выдаётся только актуальный и валидный Qase JSON; устаревший — 409 (нужно сформировать заново).
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
@@ -487,6 +595,10 @@ class Handler(BaseHTTPRequestHandler):
             if st['state']!='ready': return self.reply({'error':'Qase JSON is not ready or outdated — build it again','export':st},409)
             b=QASE_JSON.read_bytes();self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)))
             self.send_header('Content-Disposition','attachment; filename="'+QASE_JSON.name+'"');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b)
+        elif self.path=='/api/qase/projects':
+            if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
+            try: return self.reply({'ok':True,'projects':QI.projects(qase_hidden_projects()),'root_suite':QI.ROOT_SUITE})
+            except QI.QaseError as e: return self.reply({'error':str(e)},502)
         elif self.path=='/api/translate/download':
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
             st=translation_status(load(DRAFT,{'cases':[]}),load(STATE,{'reviews':{}}))
@@ -601,6 +713,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not cases:return self.reply({'error':'No approved valid cases'},400)
                 write(APPROVED,{'project':draft.get('project',''),'suite_path':draft.get('suite_path',[]),'cases':cases})
                 return self.reply({'ok':True,'count':len(cases),'path':str(APPROVED.relative_to(ROOT)),'note':'Next: python3 scripts/dashboard_adapter.py approved'})
+            if self.path=='/api/qase/import':
+                if payload.get('confirm') is not True: return self.reply({'error':'Explicit confirmation is required'},400)
+                r=start_qase_import(payload);return self.reply(r,200 if r['ok'] else 409)
             if self.path=='/api/translate':
                 r=start_translation();return self.reply(r,200 if r['ok'] else 409)
             if self.path=='/api/export_qase':
