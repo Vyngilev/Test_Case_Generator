@@ -124,11 +124,8 @@ def case_payload(c, maps, customs, suite_id):
                       for s in c.get('steps') or []]}
     for f in ('severity', 'priority', 'type', 'behavior', 'layer', 'is_flaky', 'status'):
         if c.get(f) is not None: body[f] = opt(f, c[f])
-    auto = c.get('automation') or 'is-not-automated'
-    if auto not in ('is-not-automated', 'automated', 'to-be-automated'): raise QaseError(f'Unknown automation value "{auto}"')
-    # Qase: «Automation status» (slug isManual) — опции 0 = Manual, 1 = Automated (не boolean, иначе HTTP 422).
-    body['isManual'] = opt('isManual', 'automated' if auto == 'automated' else 'manual')
-    if auto == 'to-be-automated': body['isToBeAutomated'] = True
+    # Automation status всегда Manual (решение QA 2026-12-04). В Qase это опция isManual: 0 = Manual (не boolean, иначе HTTP 422).
+    body['isManual'] = opt('isManual', 'manual')
     cf = {}
     for f in c.get('custom_fields') or []:
         t = f.get('title')

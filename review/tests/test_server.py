@@ -558,7 +558,7 @@ class TestQaseImport(TestTranslation):
 
 
 class TestQaseCasePayload(unittest.TestCase):
-    """case_payload: Automation status → isManual 0/1; Platform пропускается в проекте без этого поля."""
+    """case_payload: Automation status всегда Manual (isManual 0); Platform пропускается в проекте без этого поля."""
     def test_payload(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import qase_import as QI
         maps = {'priority': {'high': 1}, 'isManual': {'manual': 0, 'automated': 1}}
@@ -568,7 +568,7 @@ class TestQaseCasePayload(unittest.TestCase):
         b = QI.case_payload(c, maps, {'Case Kind': kind, 'Platform': plat}, 7)
         self.assertEqual((b['isManual'], b['custom_field'], b['suite_id']), (0, {'3': '2', '4': '2'}, 7))
         self.assertEqual(QI.case_payload(c, maps, {'Case Kind': kind, 'Platform': None}, 7)['custom_field'], {'3': '2'})
-        self.assertEqual(QI.case_payload(dict(c, automation='automated'), maps, {'Case Kind': kind}, 7)['isManual'], 1)
+        self.assertEqual(QI.case_payload(dict(c, automation='automated'), maps, {'Case Kind': kind}, 7)['isManual'], 0)  # всегда Manual
         with self.assertRaises(QI.QaseError): QI.case_payload(c, maps, {'Case Kind': None, 'Platform': plat}, 7)
         bad = dict(c, custom_fields=[{'title': 'Case Kind', 'value': ['Checklist']}, {'title': 'Platform', 'value': ['iOS']}])
         with self.assertRaises(QI.QaseError): QI.case_payload(bad, maps, {'Case Kind': kind, 'Platform': plat}, 7)
@@ -617,7 +617,7 @@ class TestQaseImportNoToken(TestQaseImport):
 
 
 class TestQaseFieldsEditing(ServerCase):
-    """Поля Qase (Status / Priority / Type / Layer / Automation / Case Kind) и теги меняются QA при ревью и доходят до Qase JSON."""
+    """Поля Qase (Status / Priority / Type / Layer / Case Kind; Automation всегда Manual) и теги меняются QA при ревью и доходят до Qase JSON."""
     cases = [make_case('K-001', 'BA1-AC-1: L1'), make_case('K-002', 'US2-AC-01: L2')]
 
     def qase_cases(self, doc):
@@ -645,7 +645,7 @@ class TestQaseFieldsEditing(ServerCase):
         self.assertTrue(any('не подтверждён' in w for w in j['warnings']), j['warnings'])  # непроверенные slug — WARN, не ошибка
         s, _, b = self.raw('/api/export/download'); self.assertEqual(s, 200)
         q = self.qase_cases(json.loads(b))[0]
-        self.assertEqual((q['status'], q['priority'], q['type'], q['layer'], q['automation']), ('deprecated', 'undefined', 'other', 'contract', 'automated'))
+        self.assertEqual((q['status'], q['priority'], q['type'], q['layer'], q['automation']), ('deprecated', 'undefined', 'other', 'contract', 'is-not-automated'))  # Automation всегда Manual
         self.assertEqual([f['value'] for f in q['custom_fields'] if f['id'] == 3], [['Test case']])  # выбор QA не перезаписан на Checklist
         self.assertEqual(q['tags'], ['Extended', 'Contract', '46000', 'Feature', 'Mobile'])
 
