@@ -155,7 +155,7 @@
   // ---------------- UI prefs (только удобство) ----------------
   function persistUi() {
     store.set(UI_KEY, { selectedKey: cases()[S.selected] ? keyOf(S.selected) : null, tab: S.tab, filters: S.filters, cov: S.cov, panels: S.panels, density: S.density, overviewHidden: S.overviewHidden,
-      leftW: S.leftW, showData: S.showData, sections: S.sections, oq: S.oq });
+      leftW: S.leftW, showData: S.showData, sections: S.sections, oq: S.oq, home: S.home });
   }
   function restoreUi() {
     // v2: новые настройки панелей. Из v1 переносятся только фильтры, вкладка и плотность — Review Insights при первом открытии свёрнута.
@@ -171,6 +171,8 @@
     if (u.density === 'compact' || u.density === 'comfortable') S.density = u.density;
     S.overviewHidden = !!u.overviewHidden;
     if (u.tab === 'coverage' || u.tab === 'questions') S.tab = u.tab;
+    // Обновление страницы внутри фичи оставляет в ней (активная фича хранится на сервере в jobs/active.json).
+    if (u.home === false) S.home = false;
     return u;
   }
 
@@ -339,7 +341,7 @@
   }
 
   // ---------------- Render: header + overview ----------------
-  const TABS = ['cases', 'coverage', 'questions'];
+  const TABS = ['cases', 'questions', 'coverage']; // порядок = порядок вкладок в шапке (стрелки ← →)
   function renderTabs() {
     TABS.forEach(t => { $('view-' + t).hidden = S.tab !== t; $('tab-' + t).setAttribute('aria-selected', S.tab === t); $('tab-' + t).tabIndex = S.tab === t ? 0 : -1; });
     document.body.classList.toggle('tab-coverage', S.tab === 'coverage');
@@ -888,8 +890,8 @@
     if (!list.length) { sc.innerHTML = '<div class="empty">No requirements issues match the search or filters.</div>'; return; }
     const source = s => '<div class="oq-source"><b>' + esc((L.SOURCE_LABEL || {})[s.kind] || s.label || 'Source') + '</b>' + (s.label && s.label !== (L.SOURCE_LABEL || {})[s.kind] ? '<span>' + esc(s.label) + '</span>' : '') + (s.ref ? '<span class="mono">' + esc(s.ref) + '</span>' : '') + (s.version ? '<span>' + esc(s.version) + '</span>' : '') + (s.quote ? '<q>' + esc(s.quote) + '</q>' : s.visual_description ? '<span>' + esc(s.visual_description) + '</span>' : '') + '</div>';
     const opts = (vals, cur) => vals.map(v => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc((L.ISSUE_TYPE_LABEL || {})[v] || v.replaceAll('_', ' ')) + '</option>').join('');
-    sc.innerHTML = '<table class="tm oq-tbl"><thead><tr><th scope="col" class="c-oid">ID</th><th scope="col">Question</th><th scope="col">Type</th><th scope="col">Severity</th><th scope="col">Owner</th><th scope="col">Status</th><th scope="col">Sources</th></tr></thead><tbody>' +
-      list.map(g => '<tr class="' + (g.blocks_development ? 'oq-conflict' : '') + '"><td class="c-oid"><b class="mono">' + esc(g.id) + '</b></td><td><details class="req-detail"><summary><b>' + esc(g.question || g.texts[0] || '—') + '</b></summary><div class="req-card">' +
+    sc.innerHTML = '<table class="tm oq-tbl"><thead><tr><th scope="col" class="c-oid">ID</th><th scope="col" class="c-oq">Question</th><th scope="col" class="c-otype">Type</th><th scope="col" class="c-osev">Severity</th><th scope="col" class="c-oown">Owner</th><th scope="col" class="c-ost">Status</th><th scope="col" class="c-osrc">Sources</th></tr></thead><tbody>' +
+      list.map(g => '<tr class="' + (g.blocks_development ? 'oq-conflict' : '') + '"><td class="c-oid"><b class="mono">' + esc(g.id) + '</b></td><td><details class="rq-detail"><summary><b>' + esc(g.question || g.texts[0] || '—') + '</b></summary><div class="req-card">' +
         (g.context ? '<section><small>Context</small><p>' + esc(g.context) + '</p></section>' : '') + '<section><small>Evidence</small>' + ((g.sources || []).map(source).join('') || '<span class="dash">No structured evidence</span>') + '</section>' +
         ((g.impact || []).length ? '<section><small>Impact</small><p>' + g.impact.map(esc).join(' · ') + '</p></section>' : '') + ((g.possible_options || []).length ? '<section><small>Possible Options</small><ul>' + g.possible_options.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></section>' : '') +
         '<section class="req-edit"><small>QA decision</small><div class="row"><label>Severity<select class="select req-severity">' + opts(['blocking','major','minor'], g.severity) + '</select></label><label>Status<select class="select req-status">' + opts(L.REQ_STATUS || [], g.status) + '</select></label></div><label>Decision / rationale<textarea class="input req-decision" rows="3">' + esc(g.decision || '') + '</textarea></label><button class="btn sm primary" data-act="req-save" data-id="' + esc(g.id) + '"' + (!g.explicit ? ' disabled title="Legacy question must be migrated to work/discrepancies.json before editing"' : '') + '>Save decision</button></section>' +
@@ -975,7 +977,7 @@
     if (t.closest('#ws-menu') && !['density'].includes(a)) toggleMenu(false);
     switch (a) {
       case 'menu': toggleMenu(); break;
-      case 'projects-home': S.home = true; render(); break;
+      case 'projects-home': S.home = true; persistUi(); render(); break;
       case 'project-open': await switchJob(t.dataset.job, true); break;
       case 'select': selectCase(+t.dataset.i); break;
       case 'open-case': await selectCase(+t.dataset.i); break;
@@ -1165,7 +1167,7 @@
       clearTimeout(autoTimer); await flushAll();
       await api('job_create', { id, title: title || id });
       S.ws = {}; S.drafts = {}; S.autosaved = {}; S.selected = 0; S.save = { state: 'idle' };
-      form.reset(); await reload(); S.home = true; render();
+      form.reset(); await reload(); S.home = true; persistUi(); render();
       toast('Feature ' + id + ' created and selected. Run the scripts with --job ' + id + '.');
     } catch (e) { toast('Could not create feature: ' + e.message, 'error', 8000); }
     finally { S.busy = false; }
@@ -1173,12 +1175,12 @@
   document.addEventListener('submit', e => { if (e.target.id === 'job-new') { e.preventDefault(); createJob(e.target); } });
   async function switchJob(id, openProject) {
     if (!id) return;
-    if (id === (S.data && S.data.active_job)) { if (openProject) { S.home = false; render(); } return; }
+    if (id === (S.data && S.data.active_job)) { if (openProject) { S.home = false; persistUi(); render(); } return; }
     S.busy = true;
     try {
       clearTimeout(autoTimer); await flushAll(); await api('job_select', { id });
       S.ws = {}; S.drafts = {}; S.autosaved = {}; S.selected = 0; S.save = { state: 'idle' };
-      await reload(); S.home = !openProject; render();
+      await reload(); S.home = !openProject; persistUi(); render();
     } catch (e) { toast('Could not switch feature: ' + e.message, 'error', 8000); await reload(); render(); }
     finally { S.busy = false; }
   }
