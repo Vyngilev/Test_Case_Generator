@@ -1165,14 +1165,49 @@
   }
   // Удаление фичи: только после подтверждения. Сервер переносит jobs/<ID>/ в jobs/_trash/ — данные можно вернуть.
   const TRASH_ICO = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
+  // Модальное подтверждение опасного действия (вместо системного confirm). Возвращает Promise<boolean>; Esc / клик по фону = отмена.
+  function confirmDialog(o) {
+    return new Promise(resolve => {
+      const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+      const d = el('dialog', 'cdlg'); d.setAttribute('aria-labelledby', 'cdlg-title');
+      const box = el('div', 'cdlg-box');
+      const head = el('div', 'cdlg-head');
+      const ico = el('div', 'cdlg-ico'); ico.innerHTML = TRASH_ICO;
+      const ht = el('div', 'cdlg-htext'); const h = el('h2', 'cdlg-title', o.title); h.id = 'cdlg-title';
+      ht.append(h, el('p', 'cdlg-sub', 'This action needs your confirmation.'));
+      head.append(ico, ht); box.append(head);
+      const card = el('div', 'cdlg-card');
+      card.append(el('div', 'cdlg-name', o.name), el('div', 'cdlg-id', 'ID ' + o.id));
+      if (o.facts && o.facts.length) { const f = el('div', 'cdlg-facts'); o.facts.forEach(([v, l]) => { const c = el('span', 'cdlg-fact'); c.append(el('b', '', String(v)), document.createTextNode(' ' + l)); f.append(c); }); card.append(f); }
+      box.append(card);
+      if (o.warn) box.append(el('div', 'cdlg-warn', o.warn));
+      if (o.note) box.append(el('p', 'cdlg-note', o.note));
+      const foot = el('div', 'cdlg-foot');
+      const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button';
+      const go = el('button', 'btn cdlg-go', o.confirmLabel || 'Confirm'); go.type = 'button';
+      foot.append(cancel, go); box.append(foot); d.append(box);
+      let done = false;
+      const close = v => { if (done) return; done = true; d.close(); d.remove(); resolve(v); };
+      cancel.addEventListener('click', () => close(false));
+      go.addEventListener('click', () => close(true));
+      d.addEventListener('cancel', e => { e.preventDefault(); close(false); });
+      d.addEventListener('click', e => { if (e.target === d) close(false); });
+      document.body.append(d); d.showModal(); cancel.focus();
+    });
+  }
   async function deleteJob(id) {
     const j = ((S.data && S.data.jobs) || []).find(x => x.id === id);
     if (!j || j.legacy || S.busy) return;
     const decided = (j.approved || 0) + (j.needs_fix || 0);
-    const msg = 'Delete feature “' + (j.title || j.id) + '” (' + j.id + ')?\n\n' +
-      (j.cases || 0) + ' test cases' + (decided ? ', ' + decided + ' with QA decisions' : '') + (j.export === 'ready' ? ', Qase JSON ready' : '') + '.\n' +
-      'The feature disappears from the Dashboard. Its folder is moved to jobs/_trash/ and can be restored from there.\n\nAre you sure?';
-    if (!confirm(msg)) return;
+    const facts = [[j.cases || 0, 'test cases'], [decided, 'with QA decisions']];
+    if (j.export === 'ready') facts.push(['✓', 'Qase JSON ready']);
+    const ok = await confirmDialog({
+      title: 'Delete feature?', name: j.title || j.id, id: j.id, facts,
+      note: 'The feature disappears from the Dashboard. Its folder is moved to jobs/_trash/ and can be restored from there.',
+      warn: decided ? decided + ' test case(s) already have QA decisions.' : '',
+      confirmLabel: 'Delete feature',
+    });
+    if (!ok) return;
     S.busy = true;
     try {
       if (id === (S.data && S.data.active_job)) { clearTimeout(autoTimer); await flushAll(); }
