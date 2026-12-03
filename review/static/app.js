@@ -1293,13 +1293,12 @@
     const resume = qi.failed && (q.cases || []).length;
     S.qi = { open: true, step: qi.imported || qi.changed ? 'result' : qi.running ? 'importing' : 'setup', projects: null, error: '',
       project: q.project || '', projectTitle: q.project_title || '', feature: q.feature_title || defaultFeatureTitle(),
-      groups: Object.assign({}, ...cases().map(c => ({ [c.case_key]: c.qase_suite || '' })), q.groups || {}), resume };
+      groups: Object.assign({}, q.groups || {}), resume }; // подпапки пока не задаются в окне (отдельная фича); при продолжении — как в прерванном импорте
     let d = $('qdlg');
     if (!d) { d = document.createElement('dialog'); d.id = 'qdlg'; d.className = 'cdlg qdlg'; d.setAttribute('aria-labelledby', 'qdlg-title');
       d.addEventListener('cancel', e => { e.preventDefault(); closeImport(); });
       d.addEventListener('input', e => { const f = e.target;
         if (f.id === 'qi-feature') S.qi.feature = f.value;
-        if (f.dataset.qiGroup) { S.qi.groups[f.dataset.qiGroup] = f.value; const dl = $('qi-glist'); if (dl) dl.innerHTML = groupOptions(); }
         const p = $('qi-path'); if (p) p.textContent = pathText(); });
       document.body.append(d); }
     renderImport(); d.showModal();
@@ -1313,8 +1312,6 @@
     catch (e) { S.qi.projectsError = e.message; }
     renderImport();
   }
-  const groupNames = () => [...new Set(Object.values(S.qi.groups).map(v => String(v || '').trim()).filter(Boolean))];
-  const groupOptions = () => groupNames().map(g => '<option value="' + esc(g) + '">').join('');
   const pathText = () => (S.qi.projectTitle || 'Project') + ' / ' + QI_ROOT + ' / ' + (S.qi.feature.trim() || '…');
   function syncImportStep() {
     const tr = L.translationView(S.data.translation), qi = L.qaseImportView(S.data.qase_import);
@@ -1356,10 +1353,8 @@
         '<section class="qdlg-sec"><h3>1. Qase project</h3>' + plist + '</section>' +
         '<section class="qdlg-sec"><h3>2. Feature folder</h3><input id="qi-feature" class="input" value="' + esc(S.qi.feature) + '" maxlength="255" placeholder="45957 | Compromised accounts"' + (S.qi.resume ? ' readonly' : '') + '>' +
           '<p class="cdlg-note">Format «ID | Feature». The ready feature folder is created inside ' + esc(QI_ROOT) + ' (the root folder is created if the project has none).</p>' +
-          '<p class="qdlg-path" id="qi-path">' + esc(pathText()) + '</p></section>' +
-        '<section class="qdlg-sec"><h3>3. Sub-folders <small>optional</small></h3><p class="cdlg-note">Group test cases by checks / flow steps for regression. Empty = directly in the feature folder.</p>' +
-          '<datalist id="qi-glist">' + groupOptions() + '</datalist><div class="qdlg-groups">' +
-          cs.map(c => '<label class="qdlg-row"><span class="qdlg-key">' + esc(c.case_key || '') + '</span><span class="qdlg-title" title="' + esc(c.title || '') + '">' + esc(c.title || '') + '</span><input class="input" list="qi-glist" data-qi-group="' + esc(c.case_key) + '" value="' + esc(S.qi.groups[c.case_key] || '') + '" maxlength="255" placeholder="Sub-folder"' + (S.qi.resume ? ' readonly' : '') + '></label>').join('') + '</div></section>';
+          '<p class="qdlg-path" id="qi-path">' + esc(pathText()) + '</p></section>';
+      // Разбивка по подпапкам (логические сьюты) — отдельная будущая фича; сейчас все кейсы идут прямо в папку фичи.
       foot = '<button class="btn" data-act="qi-close">Cancel</button><button class="btn primary" data-act="qi-next"' + (ps && ps.length ? '' : ' disabled') + '>' + (L.translationView(tr).ready ? 'Next' : 'Translate to English') + '</button>';
     } else if (st === 'translating') {
       body = head('Translating to English', 'Claude Code translates the approved test cases. Usually 1–3 minutes.') + loader(tr.step ? 'Translation: ' + tr.step + '…' : 'Starting…') + '<p class="cdlg-note">Nothing is sent to Qase yet. You can close this window; the translation continues.</p>';
@@ -1370,7 +1365,7 @@
       const order = Object.keys(groups).sort((a, b) => (a === '') - (b === '') || 0);
       body = head('Confirm import', 'Check where the test cases go. This sends data to Qase.') + err +
         '<dl class="qdlg-sum"><dt>Project</dt><dd>' + esc(S.qi.projectTitle) + ' <small>' + esc(S.qi.project) + '</small></dd><dt>Folder</dt><dd>' + esc(QI_ROOT) + ' / <b>' + esc(S.qi.feature) + '</b></dd><dt>Test cases</dt><dd>' + cs.length + ' · English · status Draft</dd></dl>' +
-        '<div class="qdlg-tree">' + order.map(g => '<div class="qdlg-g"><div class="qdlg-gname">' + (g ? '📁 ' + esc(g) : '📁 ' + esc(S.qi.feature) + ' <small>(no sub-folder)</small>') + '</div><ul>' +
+        '<div class="qdlg-tree">' + order.map(g => '<div class="qdlg-g"><div class="qdlg-gname">' + '📁 ' + esc(g || S.qi.feature) + '</div><ul>' +
           groups[g].map(c => '<li><span class="qdlg-key">' + esc(c.case_key) + '</span>' + esc(titles.get(c.case_key) || c.title || '') + '</li>').join('') + '</ul></div>').join('') + '</div>' +
         '<p class="cdlg-note">Existing folders with the same names are reused. Already imported test cases are not created again.</p>' +
         '<p class="cdlg-note"><a href="/api/translate/download" download>Download English JSON</a> to review the full text.</p>';
