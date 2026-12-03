@@ -543,6 +543,8 @@ class TestQaseImport(TestTranslation):
         self.assertEqual([x['case_key'] for x in q['cases']], ['K-001', 'K-002', 'K-003'])
         self.assertTrue(q['cases'][0]['url'].endswith('/case/VALETAX-' + str(q['cases'][0]['qase_id'])))
         self.assertEqual(self.read('output/review_state.json'), before)  # решения QA не меняются
+        row = next(j for j in self.get('/api/data')['jobs'] if j['id'] == 'legacy')  # ссылка на папку фичи на странице Features
+        self.assertEqual((row['qase']['url'], row['qase']['count']), ('https://app.qase.io/project/VALETAX?suite=' + str(feat['id']), 3))
         n = len(self.qase.writes())
         s, j = self.post('/api/qase/import', self.body(), ok=False); self.assertEqual(s, 409); self.assertIn('already in Qase', j['error'])
         self.post('/api/decision', {'index': 0, 'status': 'needs_fix', 'comment': ''})

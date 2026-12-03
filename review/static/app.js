@@ -972,7 +972,11 @@
         const del = j.legacy
           ? '<span class="project-del-spacer" aria-hidden="true"></span>'  // legacy (work/ + output/) не удаляется — без кнопки, место держим для ровной ширины карточек
           : '<button class="project-del" data-act="project-delete" data-job="' + esc(j.id) + '" title="Delete feature" aria-label="Delete feature ' + esc(name) + '">' + TRASH_ICO + '</button>';
-        return '<div class="project-row"><button class="project-link" data-act="project-open" data-job="' + esc(j.id) + '"><span class="project-name">' + esc(name) + '</span>' + stat + '</button>' + del + '</div>';
+        // Папка фичи в Qase (после Import to Qase); без импорта — пустое место той же ширины, чтобы карточки были ровными.
+        const qase = j.qase && j.qase.url
+          ? '<a class="project-qase" href="' + esc(j.qase.url) + '" target="_blank" rel="noopener" title="' + esc(j.qase.path + ' · ' + j.qase.count + ' test cases') + '">Open in Qase ↗</a>'
+          : '<span class="project-qase-spacer" aria-hidden="true"></span>';
+        return '<div class="project-row"><button class="project-link" data-act="project-open" data-job="' + esc(j.id) + '"><span class="project-name">' + esc(name) + '</span>' + stat + '</button>' + qase + del + '</div>';
       }).join('') ||
         '<div class="empty">No features yet.</div>';
       $('top-project').hidden = true;

@@ -51,7 +51,11 @@ def job_summary(base,draft):
     em=load(base/'output/approved/export_meta.json',{})
     qase=base/'output/approved/qase_approved_ru.json'
     export='ready' if em.get('valid') and qase.exists() and em.get('fingerprint')==export_fingerprint(draft,state) else ('stale' if em else 'none')
-    return {**counts,'in_qase':in_qase,'export':export}
+    # Ссылка на папку фичи в Qase (после импорта из Dashboard) — для кнопки на странице Features.
+    qi=load(base/'output/approved/qase_import.json',{})
+    url=qi.get('feature_suite_url') if qi.get('cases') and str(qi.get('feature_suite_url','')).startswith('https://') else None
+    qase={'url':url,'count':len(qi.get('cases') or {}),'path':' / '.join(x for x in (qi.get('project_title'),'Feature Testing — In Progress',qi.get('feature_title')) if x)} if url else None
+    return {**counts,'in_qase':in_qase,'export':export,'qase':qase}
 
 def jobs_data():
     meta=load(JOBS_INDEX,{'jobs':{}}).get('jobs',{})

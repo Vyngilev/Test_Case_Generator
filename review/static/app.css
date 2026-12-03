@@ -966,7 +966,12 @@ body.compact .navbar .overview,body.compact .nb-sep{display:none}
 .project-del{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border:1px solid var(--border);border-radius:var(--r2);background:var(--surface);color:var(--text-2);cursor:pointer}
 .project-del:hover,.project-del:focus-visible{border-color:var(--error);color:var(--error);background:var(--error-weak);outline:0}
 .project-del:disabled{opacity:.35;cursor:not-allowed;background:var(--surface);color:var(--text-2);border-color:var(--border)}
-.project-list{max-width:820px}
+.project-list{max-width:1000px}
+/* Features: ссылка на папку фичи в Qase справа от карточки (после Import to Qase) */
+.project-qase,.project-qase-spacer{flex:0 0 150px}
+.project-qase{display:inline-flex;align-items:center;justify-content:center;height:44px;border:1px solid var(--border);border-radius:var(--r2);background:var(--surface);color:var(--accent,#5b4fd6);font-weight:600;text-decoration:none;white-space:nowrap}
+.project-qase:hover,.project-qase:focus-visible{border-color:currentColor;outline:0;text-decoration:underline}
+@media (max-width:760px){.project-qase-spacer{display:none}.project-qase{flex-basis:auto;padding:0 12px}}
 
 /* Модальное подтверждение (удаление фичи) */
 .cdlg{border:0;padding:0;border-radius:16px;background:var(--surface);color:var(--text);width:min(460px,calc(100vw - 32px));box-shadow:0 24px 64px #2029403d,0 4px 14px #2029401f}
