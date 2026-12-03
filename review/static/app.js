@@ -1176,10 +1176,6 @@
       const ht = el('div', 'cdlg-htext'); const h = el('h2', 'cdlg-title', o.title); h.id = 'cdlg-title';
       ht.append(h, el('p', 'cdlg-sub', 'This action needs your confirmation.'));
       head.append(ico, ht); box.append(head);
-      const card = el('div', 'cdlg-card');
-      card.append(el('div', 'cdlg-name', o.name), el('div', 'cdlg-id', 'ID ' + o.id));
-      if (o.facts && o.facts.length) { const f = el('div', 'cdlg-facts'); o.facts.forEach(([v, l]) => { const c = el('span', 'cdlg-fact'); c.append(el('b', '', String(v)), document.createTextNode(' ' + l)); f.append(c); }); card.append(f); }
-      box.append(card);
       if (o.warn) box.append(el('div', 'cdlg-warn', o.warn));
       if (o.note) box.append(el('p', 'cdlg-note', o.note));
       const foot = el('div', 'cdlg-foot');
@@ -1199,10 +1195,8 @@
     const j = ((S.data && S.data.jobs) || []).find(x => x.id === id);
     if (!j || j.legacy || S.busy) return;
     const decided = (j.approved || 0) + (j.needs_fix || 0);
-    const facts = [[j.cases || 0, 'test cases'], [decided, 'with QA decisions']];
-    if (j.export === 'ready') facts.push(['✓', 'Qase JSON ready']);
     const ok = await confirmDialog({
-      title: 'Delete feature?', name: j.title || j.id, id: j.id, facts,
+      title: 'Delete feature?',
       note: 'The feature disappears from the Dashboard. Its folder is moved to jobs/_trash/ and can be restored from there.',
       warn: decided ? decided + ' test case(s) already have QA decisions.' : '',
       confirmLabel: 'Delete feature',
