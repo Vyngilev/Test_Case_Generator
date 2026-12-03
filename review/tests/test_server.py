@@ -469,6 +469,20 @@ class TestFeatureWorkspaces(ServerCase):
         self.assertEqual(len(restored['draft']['cases']), 3)
         self.assertIn('PAYMENTS-482', {j['id'] for j in restored['jobs']})
 
+    def test_delete_moves_feature_to_trash_and_keeps_legacy(self):
+        self.post('/api/job_create', {'id': 'DEL-1', 'title': 'To delete'})  # активная фича
+        _, r = self.post('/api/job_delete', {'id': 'DEL-1'})
+        self.assertEqual(r['active_job'], 'legacy')
+        self.assertNotIn('DEL-1', {j['id'] for j in r['jobs']})
+        self.assertFalse((self.tmp / 'jobs/DEL-1').exists())
+        trash = self.tmp / r['trash']
+        self.assertTrue((trash / 'output/draft/cases.json').exists())  # ничего не стёрто
+        self.assertNotIn('DEL-1', self.read('jobs/index.json')['jobs'])
+        self.assertEqual(len(self.get('/api/data')['draft']['cases']), 3)  # legacy-данные на месте
+        for bad in ('legacy', '../x', 'NOPE-1'):
+            s, j = self.post('/api/job_delete', {'id': bad}, ok=False)
+            self.assertEqual(s, 400, (bad, j))
+
 
 class TestRealDataRegression(unittest.TestCase):
     """Регрессия расследования 0/38: на реальных данных проекта (если есть) покрытие считается по полным ID."""

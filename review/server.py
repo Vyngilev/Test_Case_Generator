@@ -6,7 +6,7 @@ v2: статусы ревью хранятся по case_key (стабильно
 """
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
-import json, copy, os, re, sys, threading, webbrowser, hashlib, time
+import json, copy, os, re, shutil, sys, threading, webbrowser, hashlib, time
 ROOT=Path(__file__).resolve().parents[1]
 JOBS_ROOT=ROOT/'jobs'
 JOBS_INDEX=JOBS_ROOT/'index.json'
@@ -76,6 +76,23 @@ def create_job(job,title):
     write(base/'output/review_state.json',{'reviews':{}});write(base/'work/discrepancies.json',{'items':[]})
     idx=load(JOBS_INDEX,{'jobs':{}});idx.setdefault('jobs',{})[job]={'title':title,'created_at':now_iso()};write(JOBS_INDEX,idx)
     set_active_job(job);return {'id':job,'title':title}
+
+def delete_job(job):
+    """Remove a feature workspace from the Dashboard. Nothing is erased: jobs/<ID>/ is moved to
+    jobs/_trash/<ID>-<timestamp>/ (not listed: the name does not match JOB_ID_RE) and can be restored by moving it back.
+    The legacy workspace (root work/ + output/) is never deleted here."""
+    job=str(job or '').strip()
+    if job=='legacy': raise ValueError('The legacy workspace cannot be deleted')
+    if not JOB_ID_RE.fullmatch(job): raise ValueError('Invalid feature ID')
+    base=JOBS_ROOT/job
+    if not base.is_dir(): raise ValueError('Feature workspace not found')
+    trash=JOBS_ROOT/'_trash'/f"{job}-{time.strftime('%Y%m%d_%H%M%S')}"
+    trash.parent.mkdir(parents=True,exist_ok=True)
+    shutil.move(str(base),str(trash))
+    idx=load(JOBS_INDEX,{'jobs':{}})
+    if job in idx.get('jobs',{}): idx['jobs'].pop(job);write(JOBS_INDEX,idx)
+    if ACTIVE_JOB==job: set_active_job('legacy')
+    return trash
 
 # --- Состояние сервера и авто-остановка по бездействию ---
 # QA_REVIEW_IDLE_MIN — минут бездействия до остановки (0 = никогда); за WARN_BEFORE_S до остановки
@@ -390,6 +407,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/job_create':
                 job=create_job(str(payload.get('id','')).strip(),payload.get('title'))
                 return self.reply({'ok':True,'job':job,'active_job':ACTIVE_JOB,'jobs':jobs_data()})
+            if self.path=='/api/job_delete':
+                trash=delete_job(payload.get('id'))
+                return self.reply({'ok':True,'trash':str(trash.relative_to(ROOT)),'active_job':ACTIVE_JOB,'jobs':jobs_data()})
             if self.path=='/api/job_select':
                 job=str(payload.get('id','')).strip()
                 set_active_job(job)

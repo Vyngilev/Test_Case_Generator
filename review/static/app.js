@@ -946,7 +946,11 @@
           '<span class="project-stat pending">Pending <b>' + (j.pending || 0) + '</b></span>' +
           (j.in_qase ? '<span class="project-stat qase">In Qase <b>' + j.in_qase + '</b></span>' : '') +
           (j.export === 'ready' ? '<span class="project-stat json">✓ JSON ready</span>' : j.export === 'stale' ? '<span class="project-stat stale">JSON outdated</span>' : '') + '</span>';
-        return '<button class="project-link" data-act="project-open" data-job="' + esc(j.id) + '"><span class="project-name">' + esc(j.title || j.id) + '</span>' + stat + '</button>';
+        const name = j.title || j.id;
+        const del = j.legacy
+          ? '<button class="project-del" disabled title="The legacy workspace (work/ + output/) cannot be deleted here" aria-label="Legacy workspace cannot be deleted">' + TRASH_ICO + '</button>'
+          : '<button class="project-del" data-act="project-delete" data-job="' + esc(j.id) + '" title="Delete feature" aria-label="Delete feature ' + esc(name) + '">' + TRASH_ICO + '</button>';
+        return '<div class="project-row"><button class="project-link" data-act="project-open" data-job="' + esc(j.id) + '"><span class="project-name">' + esc(name) + '</span>' + stat + '</button>' + del + '</div>';
       }).join('') ||
         '<div class="empty">No features yet.</div>';
       $('top-project').hidden = true;
@@ -979,6 +983,7 @@
       case 'menu': toggleMenu(); break;
       case 'projects-home': S.home = true; persistUi(); render(); break;
       case 'project-open': await switchJob(t.dataset.job, true); break;
+      case 'project-delete': await deleteJob(t.dataset.job); break;
       case 'select': selectCase(+t.dataset.i); break;
       case 'open-case': await selectCase(+t.dataset.i); break;
       case 'tab': setTab(t.dataset.tab); break;
@@ -1157,6 +1162,26 @@
   async function reloadData() {
     try { if (dirty()) await autosave(); await reload(); S.loadError = ''; render(); toast('Data reloaded.'); }
     catch (e) { toast('Reload failed: ' + e.message, 'error'); }
+  }
+  // Удаление фичи: только после подтверждения. Сервер переносит jobs/<ID>/ в jobs/_trash/ — данные можно вернуть.
+  const TRASH_ICO = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>';
+  async function deleteJob(id) {
+    const j = ((S.data && S.data.jobs) || []).find(x => x.id === id);
+    if (!j || j.legacy || S.busy) return;
+    const decided = (j.approved || 0) + (j.needs_fix || 0);
+    const msg = 'Delete feature “' + (j.title || j.id) + '” (' + j.id + ')?\n\n' +
+      (j.cases || 0) + ' test cases' + (decided ? ', ' + decided + ' with QA decisions' : '') + (j.export === 'ready' ? ', Qase JSON ready' : '') + '.\n' +
+      'The feature disappears from the Dashboard. Its folder is moved to jobs/_trash/ and can be restored from there.\n\nAre you sure?';
+    if (!confirm(msg)) return;
+    S.busy = true;
+    try {
+      if (id === (S.data && S.data.active_job)) { clearTimeout(autoTimer); await flushAll(); }
+      const r = await api('job_delete', { id });
+      S.ws = {}; S.drafts = {}; S.autosaved = {}; S.selected = 0; S.save = { state: 'idle' };
+      await reload(); S.home = true; persistUi(); render();
+      toast('Feature ' + id + ' deleted. Folder moved to ' + r.trash + '.');
+    } catch (e) { toast('Could not delete feature: ' + e.message, 'error', 8000); }
+    finally { S.busy = false; }
   }
   async function switchJob(id, openProject) {
     if (!id) return;

@@ -961,3 +961,9 @@ body.compact .navbar .overview,body.compact .nb-sep{display:none}
 @media (max-width:1100px){.oq-tbl .c-oid{width:70px}.oq-tbl .c-osrc{width:170px}.oq-tbl .c-otype{width:120px}.oq-tbl .c-osev{width:90px}.oq-tbl .c-oown{width:90px}.oq-tbl .c-ost{width:100px}}
 /* Features: название слева — до двух строк, дальше многоточие; плашки статусов справа в одну строку */
 @media (min-width:761px){.project-stats{flex-wrap:nowrap;flex-shrink:0}}
+/* Features: кнопка удаления справа от карточки */
+.project-row{display:flex;align-items:center;gap:12px}.project-row .project-link{flex:1;min-width:0}
+.project-del{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border:1px solid var(--border);border-radius:var(--r2);background:var(--surface);color:var(--text-2);cursor:pointer}
+.project-del:hover,.project-del:focus-visible{border-color:var(--error);color:var(--error);background:var(--error-weak);outline:0}
+.project-del:disabled{opacity:.35;cursor:not-allowed;background:var(--surface);color:var(--text-2);border-color:var(--border)}
+.project-list{max-width:820px}
