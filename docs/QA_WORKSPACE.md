@@ -251,3 +251,13 @@ API и JSON-контракты не менялись: V2 затрагивает 
 - Исправлено: при 1024 px счётчик «N/T reviewed · P%» заходил под кнопку «← Previous».
 - UI smoke: разобраны 6 старых падений (устаревшие проверки и предусловия, не дефекты продукта) и 3 падения при 1024 px (проверки рассчитаны только на 3-колоночный режим); итог 81/0 на 1440×900, 1280×800, 1024×768.
 - Скриншоты: `docs/screenshots/rr-v2-stage5/` (синтетическая задача SYN-90001 и копия BA-45957).
+
+## V5: Feature card + Case properties (2026-12-04)
+Только `review/static/app.js` (`renderOverview`, шапка кейса в `renderMain`, синхронизация чипов в `renderList`) и `review/static/app.css` (блок «V5 redesign» в конце). API, JSON-контракты, `server.py`, `logic.js`, Import to Qase и Requirements Review не менялись. Откат: `git revert` коммита «Dashboard V5».
+
+| Область | Стало |
+|---|---|
+| Обзор фичи | Карточка: иконка, `# <название>`, «N test cases», чипы Approved / Pending / Needs Fix (клик = фильтр списка), справа Import to Qase / JSON ready / Download JSON. Подписи чипов скрываются ≤1500 px, чипы целиком ≤1366 px (счётчики остаются в нижней панели) |
+| Шапка кейса (View) | Поле Title, бейдж решения QA, сетка свойств Status · Priority · Type · Level · Layer · Automation · Case Kind · Platform, теги чипами |
+| Шапка кейса (Edit) | Без изменений: поля Qase и теги редактируются в `qaseFieldsEdit` / `tagsEdit` |
+| Список | Выбранный кейс — акцентная рамка |

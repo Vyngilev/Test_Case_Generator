@@ -371,9 +371,16 @@
     const w = n => (c.total ? (n / c.total) * 100 : 0).toFixed(2) + '%';
     const stat = (cls, label, n) => '<div class="sm-stat ' + cls + '"><small>' + label + '</small><b>' + n + '</b></div>';
     // Счётчики Total / Approved / Needs Fix / Pending и Review progress — в нижней панели (Single-row Footer); здесь не дублируются
+    // V5: карточка фичи — иконка, название, число кейсов и счётчики статусов (кликабельны: фильтруют список).
+    const f = S.filters.status;
+    const chip = (v, label, n, ico) => '<button class="fc-chip ' + v + '" data-act="stat-filter" data-v="' + v + '" aria-pressed="' + (f === v) + '" title="' + label + ': ' + n + ' — show only ' + label + ' test cases" aria-label="' + label + ' ' + n + '"><span class="fc-ico" aria-hidden="true">' + ico + '</span><span class="fc-l">' + label + '</span> <b>' + n + '</b></button>';
     $('overview').innerHTML =
+      '<span class="fc-logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 2 2 7l10 5 10-5-10-5Z" fill="currentColor" opacity=".95"/><path d="m2 12 10 5 10-5M2 17l10 5 10-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>' +
       '<div class="sm-title"><h1 title="' + esc([title, meta.subtitle].filter(Boolean).join(' / ')) + '">' + esc(title) + '</h1>' +
         '<div class="sm-ids">' + (ids.length ? ids.map(esc).join(' · ') : '<span class="muted">No BA / US IDs in data</span>') + '</div></div>' +
+      '<div class="fc-stats" role="group" aria-label="Review status">' +
+        '<button class="fc-total" data-act="stat-filter" data-v="all" aria-pressed="' + (f === 'all') + '" title="Show all test cases">' + plural(c.total, 'test case') + '</button>' +
+        chip('approved', 'Approved', c.approved, '✓') + chip('pending', 'Pending', c.pending, '◌') + chip('needs_fix', 'Needs Fix', c.needs_fix, '!') + '</div>' +
       '<div class="sm-export" id="export-box">' + exportHtml(c, ex) + '</div>';
     $('tab-cases-count').textContent = c.total;
     $('tab-questions-count').textContent = questions().length;
@@ -418,6 +425,7 @@
   // ---------------- Render: list ----------------
   function renderList() {
     const cs = cases(), order = L.filterCases(cs, reviews(), S.filters, baData());
+    document.querySelectorAll('#overview [data-act=stat-filter]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.filters.status)); // счётчики карточки фичи
     $('list-count').textContent = cs.length ? 'Showing ' + order.length + ' of ' + cs.length : '';
     $('clear-filters').hidden = !(S.filters.q || S.filters.status !== 'all' || S.filters.priority !== 'all' || (S.filters.ba || 'all') !== 'all');
     if (!cs.length) { $('case-list').innerHTML = '<div class="empty">No test cases yet.<br>Create <code>output/draft/cases.json</code> with Claude Code and click ↻.</div>'; return; }
@@ -588,18 +596,20 @@
     if (!c0) { view.innerHTML = '<div class="empty">No test cases yet. Create <code>output/draft/cases.json</code> with Claude Code.</div>'; renderActions(); return; }
     const w = work(i), c = w.case, st = statusOf(i), edit = S.mode === 'edit';
     const pr = String(c.priority || '').toLowerCase(), n = stepCount(c), level = L.levelOf(c);
-    const meta = (k, v, cls) => v ? '<span class="pill ' + (cls || 'outline') + '" title="' + k + '"><span class="pk">' + k + '</span>' + esc(v) + '</span>' : '';
+    // V5: свойства кейса в View — сетка полей (редактируются в Edit через qaseFieldsEdit). Пустое значение — «Not set».
+    const prop = (k, v, dot) => '<div class="prop"><span class="prop-k">' + k + '</span><span class="prop-v">' + (dot && v ? '<span class="dot ' + dot + '" aria-hidden="true"></span>' : '') + (v ? esc(v) : '<span class="muted">Not set</span>') + '</span></div>';
     const head =
       '<div class="case-head" id="sec-overview">' +
         '<div class="eyebrow"><span>TC ' + (i + 1) + ' of ' + cases().length + '</span><span aria-hidden="true">·</span><code>' + esc(c.case_key || '') + '</code></div>' +
-        (edit ? '<label class="lbl" for="e-title">Title</label><textarea class="textarea auto" id="e-title" data-f="title" rows="1">' + esc(c.title) + '</textarea>'
-              : '<h1 class="case-title">' + esc(c.title || '(untitled)') + '</h1>') +
-        '<div class="meta"><span class="pill ' + st + '" title="QA decision">' + L.STATUS_LABEL[st] + '</span>' +
-          (edit ? '' : (pr && pr !== 'undefined' ? '<span class="pill prio-' + esc(pr) + '" title="Priority">' + esc(cap(pr)) + ' priority</span>' : '<span class="pill outline" title="Priority">Priority not set</span>') +
-            meta('Level', level) + meta('Layer', c.layer ? qLabel('layer', c.layer) : 'Not set') + meta('Type', c.type ? qLabel('type', c.type) : '') +
-            meta('Status', c.status ? qLabel('status', c.status) : '') + meta('Automation', 'Manual') + meta('Case Kind', L.caseKindOf(c, F().case_kind)) + meta('Platform', L.customOf(c, F().platform))) +
-        '</div>' +
-        (!edit && (c.tags || []).filter(t => t !== level).length ? '<div class="tags" title="Tags">' + (c.tags || []).filter(t => t !== level).map(t => '<span class="tag">' + esc(t) + '</span>').join('') + '</div>' : '') +
+        '<div class="ch-title"><label class="lbl"' + (edit ? ' for="e-title"' : '') + '>Title</label>' +
+        (edit ? '<textarea class="textarea auto" id="e-title" data-f="title" rows="1">' + esc(c.title) + '</textarea>'
+              : '<h1 class="case-title">' + esc(c.title || '(untitled)') + '</h1>') + '</div>' +
+        '<div class="meta"><span class="pill ' + st + '" title="QA decision">' + L.STATUS_LABEL[st] + '</span></div>' +
+        (edit ? '' : '<div class="props">' +
+          prop('Status', c.status ? qLabel('status', c.status) : '', 's-draft') + prop('Priority', pr && pr !== 'undefined' ? cap(pr) : '', 'p-' + esc(pr)) +
+          prop('Type', c.type ? qLabel('type', c.type) : '', 't-type') + prop('Level', level, 'l-level') + prop('Layer', c.layer ? qLabel('layer', c.layer) : '', 'y-layer') +
+          prop('Automation', 'Manual', '') + prop('Case Kind', L.caseKindOf(c, F().case_kind), '') + prop('Platform', L.customOf(c, F().platform), '') + '</div>') +
+        (!edit && (c.tags || []).filter(t => t !== level).length ? '<div class="ch-tags"><span class="lbl">Tags</span><div class="tags" title="Tags">' + (c.tags || []).filter(t => t !== level).map(t => '<span class="tag">' + esc(t) + '</span>').join('') + '</div></div>' : '') +
       '</div>';
     let body = '';
     if (edit) {
