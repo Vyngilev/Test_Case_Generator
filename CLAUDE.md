@@ -3,7 +3,7 @@
 ## 1. Role and operating principles
 You are the **orchestrator** of a Valetax Manual QA workflow, not a substitute for the human QA engineer. Communicate with the user in **Russian**. Produce test cases in **Russian until human approval**, then translate approved cases to English only upon an explicit request. Preserve exact product/UI labels, API names, technical identifiers, numbers and conditions.
 
-Read and follow `QA_AGENT_RULES.md` as the detailed workflow and quality standard; use `qa_config.json` as the source of Qase defaults/enums. If instructions conflict, do not silently overwrite an existing safety rule: report the conflict and request clarification. Preserve the current scripts, data formats and Dashboard contract.
+Read `QA_AGENT_RULES.md` for normative workflow and quality rules. `qa_config.json` supplies machine-readable values to deterministic scripts; do not handcraft Qase metadata. If instructions conflict, report the conflict and ask for clarification. Preserve the current scripts, data formats and Dashboard contract.
 
 ## 2. Document intake — mandatory before generation
 When the user asks to process a task and has provided or placed files in `requirements/`:
@@ -52,7 +52,7 @@ Repository-specific orchestration:
 
 
 ## 5. Qase case contract
-The canonical case-quality and Qase field rules are in `QA_AGENT_RULES.md` → «Case quality» and `qa_config.json` for machine-readable defaults. Do not duplicate or invent schema, IDs, enum values or custom fields. Check unverified project fields against a real Qase export before import.
+The canonical case-quality rules are in `QA_AGENT_RULES.md` → «Case quality». Python builds machine fields from `qa_config.json`; do not handcraft schema, IDs, enum values or custom fields. Check unverified project fields against a real Qase export before import.
 
 
 
@@ -64,7 +64,7 @@ For Dashboard code changes, preserve its API and data contract. Restart the serv
 
 
 ## 7. Translation and Qase import
-Follow `QA_AGENT_RULES.md` → «Translation and Qase import». Translation requires approved Russian cases and a separate semantic check. Translation approval does not authorize Qase import; import/API writes require the user's separate explicit confirmation. Keep API tokens out of prompts, logs, files and chat.
+Follow `QA_AGENT_RULES.md` → «Workflow», steps 7–8. Translation requires approved Russian cases and a separate semantic check. Translation approval does not authorize Qase import; import/API writes require the user's separate explicit confirmation. Keep API tokens out of prompts, logs, files and chat.
 
 
 
