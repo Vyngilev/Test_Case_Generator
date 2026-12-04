@@ -49,24 +49,43 @@ Repository-specific orchestration:
 - Delegate generation to `.claude/agents/test-case-generator.md` and independent review to `.claude/agents/test-case-reviewer.md`. The Test Case Plan is reviewed before full case generation. Apply at most one targeted correction round; unresolved findings go to human review.
 - Preserve the existing compact case schema and Dashboard contract. Python scripts build and validate Qase output.
 
-
-
 ## 5. Qase case contract
 The canonical case-quality rules are in `QA_AGENT_RULES.md` → «Case quality». Python builds machine fields from `qa_config.json`; do not handcraft schema, IDs, enum values or custom fields. Check unverified project fields against a real Qase export before import.
-
-
 
 ## 6. Dashboard and human approval
 Follow the human-approval and Human Approval Gate rules in `QA_AGENT_RULES.md`. Only a human may Approve / Needs Fix. A saved review pause or draft is not approval; never edit review-state files to bypass a decision. Keep AI recommendations separate from QA decisions.
 
 For Dashboard code changes, preserve its API and data contract. Restart the server after backend changes. Test UI work only against a scratch copy, never against live review data. Follow `docs/QA_WORKSPACE.md` for rollback and stage-specific constraints.
 
+### Dashboard server reminders
+While `output/draft/cases.json` contains cases, before finishing **each** reply check whether the Dashboard is running:
+```bash
+curl -s -m 2 http://127.0.0.1:8765/api/status
+```
+If the status endpoint does not respond, end the reply with this start block:
 
+**Для запуска сервера нажмите Run и перейдите по ссылке: http://127.0.0.1:8765**
+
+```bash
+cd <absolute path of the current checkout> && python3 review/server.py
+```
+
+Do not start the server yourself in place of showing this block unless the user asks. If the server responds, do not show the start block in routine replies.
+
+When reporting finished cases, or when asked how to start or stop the Dashboard, show a Dashboard block selected from the status check:
+- Not running: use the start block above.
+- Running: show:
+
+**Dashboard запущен: http://127.0.0.1:8765 — чтобы остановить сервер, нажмите Run**
+
+```bash
+curl -s -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8765/api/shutdown
+```
+
+Add: «Перед остановкой несохранённые правки лучше сохранить в Dashboard (Save changes или ■ Stop server в шапке — он сохраняет правки сам); черновики автосохраняются примерно через 1 с после ввода. Решения QA остановка не меняет.» Never run the stop command yourself unless the user asks; it stops the user's review session.
 
 ## 7. Translation and Qase import
 Follow `QA_AGENT_RULES.md` → «Workflow», steps 7–8. Translation requires approved Russian cases and a separate semantic check. Translation approval does not authorize Qase import; import/API writes require the user's separate explicit confirmation. Keep API tokens out of prompts, logs, files and chat.
-
-
 
 ## 8. Efficiency and safety
 - Keep Sonnet/default models and the compact generator output approach defined in the existing agent configuration; use deterministic Python for metadata and validation.
