@@ -1,4 +1,10 @@
-# Valetax QA Agent — rules (single source of truth, v2)
+# Valetax QA Agent — workflow and quality rules (v2)
+
+## Rule ownership
+- This file is the normative source for agent workflow, requirements analysis, case quality, human approval and import safeguards.
+- `qa_config.json` holds machine-readable defaults, Qase field metadata and several limits/enums used by scripts. Some Requirements Review allowlists are still mirrored in Python, server and browser code; check all of them before changing those values.
+- `CLAUDE.md` is the entry point and holds task-orchestration and Valetax/Azure intake details. Keep the full case contract here rather than copying it into `CLAUDE.md`.
+- Runtime code may contain UI fallbacks or validation constants. When changing a value, check its config, server, browser and tests so the behavior stays aligned.
 
 ## Workflow (orchestrated by the main session)
 - **Requirements Review Only:** complete linked-source intake and Requirements Analysis, write schema-v2 issue candidates, then run `python3 scripts/requirements_review.py --input <run.json> [--job FEATURE-ID]`. Stop before Test Case Plan and case generation. This uses the same analysis as the full workflow; do not analyze the requirements twice.
@@ -90,9 +96,11 @@ Requirements Review holds only questions about **expected product behavior** tha
 - **status** is `draft` (Wiki «Test Case Status Model»: new cases start as Draft; Ready after review and Deprecated are set by people in Qase, never by the agent).
 - **layer** by actual scope, at the **lowest suitable layer**: `functional` — one feature's behavior in the UI (forms, validation, tables, filters, navigation, popups, field states, role-based access in UI); `e2e` — complete cross-module/main business flows only (see «Case granularity»); `api` — backend behavior without UI, when the requirement defines it (value still needs Qase confirmation); `unit` — DEV layer, never generated (lint ERROR). Do not test through E2E what a functional/API case covers; avoid duplicate coverage across layers.
 - **tags** (all mandatory; names follow Wiki /QA/QA Process Guidelines — the Wiki has no separate test-case tag rule, so only names it defines are used): Python adds level (`Smoke`/`Critical Path`/`Extended`, Classification and Priority Model) → layer (`Functional`/`E2E`/`API`, Test Layers Model) → work item ID (top-level `work_item`; a case of another story of the same feature may set its own `work_item`, e.g. Mobile story). The generator writes: one **feature tag** = the feature name exactly as in the source (the same for all cases of the story/feature, e.g. `Compromised accounts`; usually equals the title's `<Feature>`) and optionally an **area tag** from `qa_config.json` → `area_tags` (`Manager Area`, `Member Area`, `Support Area`, `Mobile`). Forbidden (lint ERROR): free lowercase slug tags (`sign-in`, `email-retry`), duplicates of level/layer tags in any case, Qase type names (`smoke`, `regression`).
-- **automation**: always Manual (`is-not-automated`); never «To be automated».
+
 - **Qase `id`**: new cases never get an `id` (Qase assigns it; an invented id would overwrite another case on «Replace matching» import). Cases loaded for editing via `dashboard_adapter.py from-qase` keep key `QASE-<id>`; `dashboard_adapter.py approved` restores that original `id` so the import updates them instead of duplicating. `qase_format.py`/`validate_qase_cases.py` reject any other `id`. «Replace matching» overwrites steps and drops step attachments.
 - **Case Kind = Checklist**: Qase custom field on every case; Python adds it (`qa_config.json` → `qase_defaults.custom_fields`), never in the compact format.
+- **Milestone**: leave unset (`null`); do not add it automatically.
+- **Dashboard Edit mode fields**: QA may change Status, Priority, Type, Level, Layer, Case Kind, Platform and tags. Automation status is fixed to Manual. Any case-field change invalidates the previous approval and requires a new human decision.
 - **Platform** (Qase custom field id 4, filter for regression runs; 2026-12-04): top-level `platform` in the compact file = the feature's platforms — `all-web-mobile` (web + mobile app), `web`, `mobile`; a case that checks only one platform sets its own `platform`. `build_qase.py` turns it into the custom field (`All (Web + Mobile)` / `Web` / `Mobile`); lint fails without it; the QA reviewer can change it in the Dashboard. Import skips the field for a Qase project where Platform is not enabled (now only VALETAX has it).
 - **Automation status = Manual** always (Qase `isManual` = 0; QA decision 2026-12-04): export and import force it, the Dashboard does not offer another value.
 

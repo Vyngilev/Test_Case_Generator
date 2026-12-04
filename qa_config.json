@@ -1,5 +1,5 @@
 {
-  "_comment": "Единый источник метаданных и лимитов. Читают только Python-скрипты; агентам этот файл читать не нужно.",
+  "_comment": "Машиночитаемые Qase defaults, поля и часть лимитов/enums. Нормативные правила агента находятся в QA_AGENT_RULES.md. Часть Requirements Review allowlists дублируется в Python, сервере и browser-коде; сверяйте их вместе при изменении значений.",
   "language_before_approval": "ru",
   "enums": {
     "priority": [
