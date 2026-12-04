@@ -2,7 +2,7 @@
 
 ## Rule ownership
 - This file is the normative source for agent workflow, requirements analysis, case quality, human approval and import safeguards.
-- `qa_config.json` is the machine-readable source for Python defaults, enums, field metadata and limits. The agent does not need to read it directly.
+- `qa_config.json` holds machine-readable defaults, Qase field metadata and several limits/enums used by scripts. Some Requirements Review allowlists are still mirrored in Python, server and browser code; check all of them before changing those values.
 - `CLAUDE.md` is the entry point and holds task-orchestration and Valetax/Azure intake details. Keep the full case contract here rather than copying it into `CLAUDE.md`.
 - Runtime code may contain UI fallbacks or validation constants. When changing a value, check its config, server, browser and tests so the behavior stays aligned.
 
