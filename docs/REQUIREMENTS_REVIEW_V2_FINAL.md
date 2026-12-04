@@ -50,7 +50,7 @@ Python 152/152 · Node 40/40 · UI Smoke 81/81 (1440 / 1280 / 1024) · Synthetic
 ```bash
 python3 review/server.py            # http://127.0.0.1:8765
 QA_REVIEW_PORT=8766 python3 review/server.py   # копия / тест
-python3 -m unittest discover -s review/tests && node --test review/tests/
+python3 -m unittest discover -s review/tests && node --test review/tests/*.test.mjs
 ```
 
 ## 8. Как пользоваться Requirements Review
