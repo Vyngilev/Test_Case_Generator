@@ -62,6 +62,17 @@ def lint_sources(registry, ac_doc, coverage):
     return errs
 
 
+def review_run_warnings(doc, case_keys):
+    """Test cases exist, but no Requirements Review run was merged (no `analysis` block in discrepancies.json).
+    WARN, not ERROR: older workspaces predate the block. An empty items list after a real run is fine."""
+    if not case_keys or doc is None:  # missing file is reported by lint_discrepancies
+        return []
+    if isinstance(doc, dict) and isinstance(doc.get('analysis'), dict) and doc['analysis']:
+        return []
+    return ['Requirements Review: кейсы есть, но прогон Requirements Review не выполнялся (в discrepancies.json нет блока analysis) — '
+            'запусти requirements_review.py с файлом прогона; open_questions кейсов не заменяют анализ требований']
+
+
 def lint_discrepancies(doc, ac_doc, req_text, case_keys):
     """Реестр Requirements Review work/discrepancies.json (схема v2): структура, решения закрытых вопросов,
     обе стороны расхождения, дословность цитат User Story/AC. Записи схемы v1 (kind/summary) — WARN."""
@@ -299,7 +310,7 @@ if __name__ == '__main__':
     disc = load(PATHS['discrepancies']) if PATHS['discrepancies'].exists() else None
     d_errs, d_warns = lint_discrepancies(disc, ac_doc, req, case_keys)
     errs += d_errs
-    warns += d_warns
+    warns += d_warns + review_run_warnings(disc, case_keys)
     PATHS['lint'].parent.mkdir(parents=True, exist_ok=True)
     PATHS['lint'].write_text(report(errs, warns, len(compact.get('cases') or [])), encoding='utf-8')
     print(f'{rel(PATHS["lint"])}: ERROR {len(errs)}, WARN {len(warns)}')

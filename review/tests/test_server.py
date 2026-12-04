@@ -114,6 +114,19 @@ class TestRequirements(ServerCase):
         self.assertTrue(by['US2-AC-03']['conflict']); self.assertFalse(by['US2-AC-02']['conflict'])
         self.assertIn('Вне scope', by['US2-AC-02']['reason'])
 
+    def test_source_coverage_from_registry(self):
+        self.assertEqual(self.get('/api/data')['source_coverage'], [], 'no registry → empty list')
+        self.write('work/source_registry.json', {'story': 'US-2', 'sources': [
+            {'id': 'S01', 'ref': 'azure_work_item:2', 'type': 'azure_work_item', 'status': 'READ', 'relevance': 'relevant', 'note': '', 'blocks': None, 'depth': 0, 'found_in': [{'file': 'x'}]},
+            {'id': 'S04', 'ref': 'https://www.figma.com/design/x', 'type': 'figma_design', 'status': 'SOURCE_UNAVAILABLE', 'relevance': 'relevant', 'note': 'QA: не влияет на AC', 'blocks': ['NONE'], 'depth': 0},
+            'bad row']})
+        cov = self.get('/api/data')['source_coverage']
+        self.assertEqual([s['id'] for s in cov], ['S01', 'S04'])
+        self.assertEqual(set(cov[0]), {'id', 'type', 'ref', 'status', 'relevance', 'note', 'blocks', 'depth'}, 'found_in and other internals are not sent')
+        self.assertEqual(cov[1]['blocks'], ['NONE'])
+        self.write('work/source_registry.json', ['not', 'a', 'dict'])
+        self.assertEqual(self.get('/api/data')['source_coverage'], [])
+
 
 class TestReviewContract(ServerCase):
     def test_approve_requires_valid_case(self):

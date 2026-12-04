@@ -463,8 +463,11 @@
     if (typeof src === 'string') return { kind: sourceKinds(src)[0] || 'unknown', label: src, ref: '', quote: '' };
     return { kind: src.kind || src.type || 'unknown', label: src.label || src.title || SOURCE_LABEL[src.kind || src.type] || 'Source', ref: src.ref || src.reference || src.url || '', url: src.url || '', quote: src.quote || src.text || '', values: Array.isArray(src.values) ? src.values : [], visual_description: src.visual_description || '', version: src.version || src.date || '', content_hash: src.content_hash || '' };
   }
+  /** Requirements Review list = explicit registry items (work/discrepancies.json) + CONFLICT / NEEDS_CLARIFICATION notes
+   *  from ac.json.uncovered. Test-case open_questions are NOT findings: they stay in their test cases (Questions pill).
+   *  `cases` is kept in the signature for callers; it is no longer read here. */
   function discrepancies(cases, items, explicitDoc) {
-    const legacy = openQuestions(cases, items), explicit = Array.isArray(explicitDoc) ? explicitDoc : ((explicitDoc && explicitDoc.items) || []);
+    const legacy = openQuestions([], items), explicit = Array.isArray(explicitDoc) ? explicitDoc : ((explicitDoc && explicitDoc.items) || []);
     const out = [], byId = new Map();
     const push = d => { const id = String(d.id || 'D' + (out.length + 1)); if (byId.has(id)) return; const x = Object.assign({}, d, { id }); byId.set(id, x); out.push(x); };
     explicit.forEach((d, i) => {
@@ -478,16 +481,38 @@
     // Stage 5: пометка CONFLICT / NEEDS_CLARIFICATION в ac.json.uncovered — не отдельный вопрос, если все её AC уже описаны
     // в явных вопросах work/discrepancies.json (иначе один и тот же AC показывался дважды, второй раз как Discrepancy).
     const coveredAc = new Set(out.flatMap(x => (x.reqs || []).map(r => String(r.id || r.raw || ''))).filter(Boolean));
+    // Type of an ac.json note comes from its own marker: CONFLICT → Discrepancy, NEEDS_CLARIFICATION → Ambiguity.
+    // Severity is not guessed: it stays empty («—») until a Requirements Review run puts the issue into the registry.
+    const conflictIds = new Set((items || []).filter(e => e && e.conflict && /CONFLICT|противореч/i.test(String(e.reason || '')))
+      .map(e => { const m = /CONFLICT\s+([A-Z]{1,3}\d+)/.exec(String(e.reason || '')); return m ? m[1] : e.id; }));
     legacy.forEach(g => {
       if (byId.has(g.id)) return;
-      if (g.kinds.length === 1 && g.kinds[0] === 'requirement' && g.reqs.length && g.reqs.every(r => coveredAc.has(String(r.id || r.raw || '')))) return;
+      if (g.reqs.length && g.reqs.every(r => coveredAc.has(String(r.id || r.raw || '')))) return;
       const text = g.texts.join(' '), kinds = sourceKinds(text + ' ' + g.evidence.join(' '));
-      const kind = discrepancyKind(text, kinds, g.kinds.includes('requirement') ? 'conflict' : null);
+      const type = conflictIds.has(g.id) ? 'discrepancy' : 'ambiguity', kind = type === 'discrepancy' ? 'conflict' : 'clarification';
       const sources = kinds.map(k => ({ kind: k, label: SOURCE_LABEL[k], ref: g.evidence.filter(e => sourceKinds(e).includes(k)).join(', '), quote: '' }));
-      const type = kind === 'conflict' ? 'discrepancy' : 'ambiguity';
-      push(Object.assign({}, g, { question: g.texts[0] || '', context: '', kind, type: discrepancyType(kinds, null, kind), issue_type: type, typeLabel: ISSUE_TYPE_LABEL[type], severity: kind === 'conflict' ? 'major' : 'minor', blocks_development: false, status: 'new', owner_roles: [], owner: '', decision: '', impact: [], possible_options: [], sources, explicit: false }));
+      push(Object.assign({}, g, { question: g.texts[0] || '', context: '', kind, type: discrepancyType(kinds, null, kind), issue_type: type, typeLabel: ISSUE_TYPE_LABEL[type], severity: '', blocks_development: false, status: 'new', owner_roles: [], owner: '', decision: '', impact: [], possible_options: [], sources, origin: 'ac_json', explicit: false }));
     });
     return out;
+  }
+  /** Issue referenced in free text by its exact ID: «REQ-001» must not match «REQ-0010» or «XREQ-001». */
+  function findIssueRef(list, text) {
+    const s = String(text || '');
+    return (list || []).find(x => { const id = String((x && x.id) || ''); if (!id) return false;
+      return new RegExp('(^|[^A-Za-z0-9_-])' + id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z0-9_])').test(s); }) || null;
+  }
+  /** State of the last Requirements Review run (discrepancies.json → analysis). ran=false: no run was merged for this feature. */
+  function reviewRun(doc) {
+    const a = (doc && !Array.isArray(doc) && doc.analysis && typeof doc.analysis === 'object') ? doc.analysis : null;
+    const items = Array.isArray(doc) ? doc : ((doc && doc.items) || []);
+    if (!a) return { ran: false, at: '', status: '', count: items.length };
+    return { ran: true, at: String(a.analyzed_at || ''), status: String(a.status || ''), count: items.length, limitations: Array.isArray(a.limitations) ? a.limitations : [] };
+  }
+  /** Source coverage (work/source_registry.json → /api/data.source_coverage): counts and the sources that limit the analysis. */
+  const COVERAGE_GROUP = { READ: 'read', SOURCE_UNAVAILABLE: 'unavailable', SKIPPED_IRRELEVANT: 'skipped', SKIPPED_DEPTH_LIMIT: 'skipped' };
+  function sourceCoverage(list) {
+    const rows = (list || []).filter(s => s && typeof s === 'object'), by = g => rows.filter(s => (COVERAGE_GROUP[s.status] || 'other') === g);
+    return { total: rows.length, read: by('read').length, unavailable: by('unavailable'), skipped: by('skipped').length, other: by('other') };
   }
   function filterDiscrepancies(list, f) {
     f = f || {}; const q = norm(f.q), kind = f.kind || 'all';
@@ -496,7 +521,10 @@
   }
   /** Кнопки-фильтры Requirements Review. Сохранённый в браузере фильтр, которого нет среди кнопок (например, из старой версии
    *  интерфейса), сбрасывается на Open — иначе список фильтровался бы незаметно, без подсвеченной кнопки. */
-  const REQ_FILTERS = [['all', 'All'], ['open', 'Open'], ['blocking', 'Blocking'], ['resolved', 'Resolved'], ['accepted_risk', 'Accepted Risk'], ['rejected', 'Rejected'], ['reconfirm', 'Needs reconfirmation'], ['tests_pending', 'Cases not updated'], ['discrepancy', 'Discrepancy'], ['missing_requirement', 'Missing Requirement'], ['ambiguity', 'Ambiguity'], ['untestable_requirement', 'Untestable']];
+  // Two groups in the UI (Status / Type); one saved key `kind`, so filters saved by older versions still resolve.
+  const REQ_STATUS_FILTERS = [['all', 'All'], ['open', 'Open'], ['blocking', 'Blocking'], ['resolved', 'Resolved'], ['accepted_risk', 'Accepted Risk'], ['rejected', 'Rejected'], ['reconfirm', 'Needs reconfirmation'], ['tests_pending', 'Cases not updated']];
+  const REQ_TYPE_FILTERS = [['discrepancy', 'Discrepancy'], ['missing_requirement', 'Missing Requirement'], ['ambiguity', 'Ambiguity'], ['untestable_requirement', 'Untestable']];
+  const REQ_FILTERS = REQ_STATUS_FILTERS.concat(REQ_TYPE_FILTERS);
   function reqFilter(saved) {
     const f = saved && typeof saved === 'object' ? saved : {};
     return { q: typeof f.q === 'string' ? f.q : '', kind: REQ_FILTERS.some(([k]) => k === f.kind) ? f.kind : 'open' };
@@ -739,7 +767,7 @@
   return { esc, ckey, clone, norm, STATUSES, STATUS_LABEL, PRIORITIES, INVALIDATED_MSG, AI_STATUSES, statusOf, counts, matchesQuery,
     filterCases, neighbor, normalizeCase, stable, sameCase, hash, caseHash, validCase, moveItem, emptyStep, storyOf, deriveMeta,
     acKey, fmtTime,
-    stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, REQ_FILTERS, reqFilter, requirementsSummary, refinementMarkdown, questionMessage, markValues, highlightParts, affectedCases, issueStories, testUpdateView, TEST_UPDATE_LABEL, BA_STEP_LABEL, decisionHistory, validResolution, SOURCE_LABEL, REQ_TYPES, REQ_STATUS, CLOSED_REQ_STATUS, ISSUE_TYPE_LABEL, exportView, translationView, qaseImportView, commentExpanded,
+    stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, REQ_FILTERS, REQ_STATUS_FILTERS, REQ_TYPE_FILTERS, findIssueRef, reviewRun, sourceCoverage, reqFilter, requirementsSummary, refinementMarkdown, questionMessage, markValues, highlightParts, affectedCases, issueStories, testUpdateView, TEST_UPDATE_LABEL, BA_STEP_LABEL, decisionHistory, validResolution, SOURCE_LABEL, REQ_TYPES, REQ_STATUS, CLOSED_REQ_STATUS, ISSUE_TYPE_LABEL, exportView, translationView, qaseImportView, commentExpanded,
     fieldOptions, optionLabel, reservedTags, freeTags, setLevel, setLayer, addTags, removeTag, caseKindOf, setCaseKind, customOf, setCustom, tagWarnings, DEFAULT_FIELDS, fieldsOr, suiteOf, withSuiteHeaders,
     BA_FILTERS, baView, baMatches, textDiff, stepsDiff, caseDiff, baDiffView,
     QF_COMMENT_MAX, QF_PHASE, QF_TITLE, QF_SHORT, QF_UNAPPLIED, qaFixCheck, qaFixError, qaFixView, qaFixRetryInfo, qaFixMarker, qaFixSummary, gateSummary };

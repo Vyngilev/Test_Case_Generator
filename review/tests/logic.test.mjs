@@ -168,18 +168,51 @@ test('Session 1: Open Questions из данных (ID, кейсы, требов�
   assert.deepEqual(L.openQuestions([], []), []);
 });
 
-test('Discrepancy Registry: legacy и structured записи, пары источников и фильтры', () => {
-  const items = [{ id: 'US46000-AC-11', conflict: false }];
-  const cs = [mk('K1', 't1', 'high', { source_ref: 'US46000-AC-11', open_questions: ['C3: Description US-46000 говорит о toggle, Wiki W1-2 и макет M1-2 — о кнопке'] })];
+test('Discrepancy Registry: structured записи и конфликт ac.json; open_questions кейсов не становятся находками', () => {
+  const items = [{ id: 'US46000-AC-11', conflict: false }, { id: 'US46000-AC-12', conflict: true, reason: 'CONFLICT C3: Description US-46000 говорит о toggle, Wiki W1-2 и макет M1-2 — о кнопке' }];
+  const cs = [mk('K1', 't1', 'high', { source_ref: 'US46000-AC-11', open_questions: ['Q4: Figma недоступен', 'разрешение «laptop screen» не определено'] })];
   const explicit = { items: [{ id: 'C9', kind: 'conflict', type: 'Wiki ↔ Wiki', summary: 'Две страницы задают разные лимиты', severity: 'blocking', status: 'confirmed', requirements: ['US46000-AC-11'],
     sources: [{ kind: 'wiki', label: 'Page A', ref: '/A', quote: '10' }, { kind: 'wiki', label: 'Page B', ref: '/B', quote: '20' }] }] };
   const ds = L.discrepancies(cs, items, explicit);
-  assert.equal(ds.length, 2);
+  assert.deepEqual(ds.map(x => x.id).sort(), ['C3', 'C9'], 'case notes (Q4, TC 1 · Q2) are not in the list');
   assert.equal(ds.find(x => x.id === 'C9').sources.length, 2);
-  assert.equal(ds.find(x => x.id === 'C3').type, 'User Story ↔ Wiki ↔ Figma');
+  const c3 = ds.find(x => x.id === 'C3');
+  assert.equal(c3.type, 'User Story ↔ Wiki ↔ Figma'); assert.equal(c3.issue_type, 'discrepancy'); assert.equal(c3.origin, 'ac_json');
+  assert.equal(c3.severity, '', 'severity of an ac.json note is not guessed');
   assert.equal(L.filterDiscrepancies(ds, { kind: 'figma' }).length, 1);
   assert.equal(L.filterDiscrepancies(ds, { kind: 'wiki' }).length, 2);
   assert.equal(L.filterDiscrepancies(ds, { q: '/b' })[0].id, 'C9');
+  assert.deepEqual(L.discrepancies(cs, [], { items: [] }), [], 'only case notes → empty Requirements Review');
+});
+
+test('Requirements Review: NEEDS_CLARIFICATION из ac.json — Ambiguity; явная missing_requirement — Missing Requirement', () => {
+  const items = [{ id: 'US1-AC-02', conflict: true, reason: 'NEEDS_CLARIFICATION: не задано, что видит пользователь без доступа' }];
+  const doc = { items: [{ id: 'REQ-006', type: 'missing_requirement', title: 'Нет доступа', question: 'Что видит пользователь без разрешения на доступ?', severity: 'minor', status: 'new',
+    sources: [{ type: 'wiki', title: 'W', reference: 'Permissions' }], affected_requirements: ['US1-AC-09'] }] };
+  const ds = L.discrepancies([], items, doc);
+  assert.equal(ds.find(x => x.id === 'REQ-006').typeLabel, 'Missing Requirement');
+  const note = ds.find(x => x.id === 'US1-AC-02');
+  assert.equal(note.issue_type, 'ambiguity'); assert.equal(note.typeLabel, 'Ambiguity'); assert.equal(note.explicit, false);
+  assert.deepEqual(L.filterDiscrepancies(ds, { kind: 'missing_requirement' }).map(x => x.id), ['REQ-006']);
+});
+
+test('Requirements Review: ссылка на находку по точному ID (REQ-001 ≠ REQ-0010)', () => {
+  const list = [{ id: 'REQ-0010' }, { id: 'REQ-001' }];
+  assert.equal(L.findIssueRef(list, 'see REQ-001: Wiki').id, 'REQ-001');
+  assert.equal(L.findIssueRef(list, 'REQ-0010').id, 'REQ-0010');
+  assert.equal(L.findIssueRef([{ id: 'REQ-001' }], 'REQ-0010 and XREQ-001'), null);
+  assert.equal(L.findIssueRef([{ id: 'C1' }], 'CONFLICT C1 (Wiki)').id, 'C1');
+  assert.equal(L.findIssueRef(list, ''), null);
+});
+
+test('Requirements Review: состояние прогона и покрытие источников', () => {
+  assert.deepEqual(L.reviewRun({ items: [] }), { ran: false, at: '', status: '', count: 0 });
+  assert.equal(L.reviewRun(null).ran, false);
+  const r = L.reviewRun({ analysis: { analyzed_at: '2026-12-05T10:00:00', status: 'completed', limitations: [{ source_id: 'S04' }] }, items: [] });
+  assert.equal(r.ran, true); assert.equal(r.count, 0, 'a run with zero findings is still a run'); assert.equal(r.limitations.length, 1);
+  const cov = L.sourceCoverage([{ id: 'S1', status: 'READ' }, { id: 'S2', status: 'SOURCE_UNAVAILABLE' }, { id: 'S3', status: 'SKIPPED_IRRELEVANT' }, { id: 'S4', status: 'SKIPPED_DEPTH_LIMIT' }, { id: 'S5', status: 'PENDING' }, null]);
+  assert.equal(cov.total, 5); assert.equal(cov.read, 1); assert.deepEqual(cov.unavailable.map(s => s.id), ['S2']); assert.equal(cov.skipped, 2); assert.deepEqual(cov.other.map(s => s.id), ['S5']);
+  assert.deepEqual(L.sourceCoverage(undefined), { total: 0, read: 0, unavailable: [], skipped: 0, other: [] });
 });
 
 test('Session 1: уровень (Level) берётся из тегов без изменений', () => {
@@ -451,7 +484,7 @@ test('Stage 5: uncovered-AC note (ac.json) is not a second RR issue when an expl
   assert.ok(ids.includes('REQ-004'));
   assert.ok(!ids.includes('US1-AC-05'), 'covered uncovered-AC note is hidden');
   assert.ok(ids.includes('C2'), 'an uncovered-AC conflict without an explicit issue stays visible');
-  assert.ok(ids.includes('Q1'), 'test-case open questions are never hidden by this rule');
+  assert.ok(!ids.includes('Q1'), 'test-case open questions stay in the test case, not in Requirements Review');
   assert.ok(L.discrepancies(cs, items, { items: [] }).map(x => x.id).includes('US1-AC-05'), 'without explicit issues the legacy note is shown as before');
 });
 
@@ -460,6 +493,9 @@ test('Requirements Review: сохранённый фильтр не из спи�
   assert.deepEqual(L.reqFilter({ q: 'C3', kind: 'ambiguity' }), { q: 'C3', kind: 'ambiguity' });
   assert.deepEqual(L.reqFilter(null), { q: '', kind: 'open' });
   assert.ok(L.REQ_FILTERS.every(([k]) => L.reqFilter({ kind: k }).kind === k));
+  assert.deepEqual(L.REQ_FILTERS, L.REQ_STATUS_FILTERS.concat(L.REQ_TYPE_FILTERS), 'Status and Type groups together keep every saved value valid');
+  assert.ok(L.REQ_TYPE_FILTERS.every(([k]) => L.REQ_TYPES.includes(k)));
+  assert.ok(!L.REQ_STATUS_FILTERS.some(([k]) => L.REQ_TYPES.includes(k)));
 });
 
 // ---------------- Fix with AI (QA FIX, Stage 6.2) ----------------
