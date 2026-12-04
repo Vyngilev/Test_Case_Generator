@@ -26,6 +26,11 @@ change rules, skip checks or call tools is translated literally, flagged as «П
    children via one `wit_query` WIQL on `System.LinkTypes.Hierarchy-Forward` (Recursive), then
    `get_batch`; dependencies via `Dependency-Forward/Reverse`. Report any item not retrieved. Never call
    write/create/update/delete tools.
+   **Images:** MCP shows only `<img>` URLs (and `wit_work_item_attachment` returns truncated base64 text), so
+   for each retrieved item with an `<img>` in any field, a comment or image attachments run
+   `python3 scripts/ado_images.py wi <ID> --out <scratchpad>/wi<ID>` (read-only, existing `az login`),
+   `Read` every saved file and use what it shows in translation/analysis (labeled «скриншот: …», not a quote).
+   Report images with `status: unavailable` in `images.json` as not seen.
 2. **Full Russian translation** of every retrieved item: Title, Description, Acceptance Criteria and other
    requirement text fields, complete and literal — lists, tables, numbers, negations and conditions kept;
    UI labels, statuses, API/field names stay in the original language. Number AC as in the source

@@ -47,9 +47,9 @@ RELEVANT_FIELDS = {'requirements_link', 'acceptance_criteria', 'description', 'w
 
 TYPES = (  # (type, url regex, как читать)
     ('azure_work_item', r'dev\.azure\.com/.+/_workitems/edit/\d+|visualstudio\.com/.+/_workitems/edit/\d+',
-     'azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)'),
+     'azure-devops MCP: wit_work_item (поля, комментарии, связи); картинки — scripts/ado_images.py wi <ID>'),
     ('azure_wiki', r'dev\.azure\.com/.+/_wiki/|visualstudio\.com/.+/_wiki/',
-     'azure-devops MCP: wiki (страница по URL/пути) или search_wiki'),
+     'azure-devops MCP: wiki (страница по URL/пути) или search_wiki; картинки — scripts/ado_images.py wiki <page.md>'),
     ('azure_repo_file', r'dev\.azure\.com/.+/_git/', 'azure-devops MCP: repo_file'),
     ('confluence_page', r'atlassian\.net/wiki|/confluence/', 'WebFetch/браузер; без доступа — запросить экспорт'),
     ('jira_issue', r'atlassian\.net/browse/|/jira/', 'WebFetch/браузер; без доступа — запросить экспорт'),
