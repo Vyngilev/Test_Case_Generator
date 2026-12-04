@@ -11,7 +11,8 @@ AC = {'items': [{'id': 'AC-11', 'quote': 'Ссылка действует 24 ч�
 
 
 def item(**kw):
-    d = {'id': 'REQ-001', 'type': 'discrepancy', 'question': 'Какой срок действия ссылки верный?', 'severity': 'major', 'status': 'new',
+    d = {'id': 'REQ-001', 'type': 'discrepancy', 'title': 'Срок действия ссылки сброса пароля',
+         'question': 'В AC ссылка действует 24 часа, в Wiki — 1 час. Какой срок действия ссылки необходимо реализовать?', 'severity': 'major', 'status': 'new',
          'owner_roles': ['BA'], 'affected_requirements': ['AC-11'], 'affected_test_cases': ['TC-1'],
          'sources': [{'type': 'acceptance_criteria', 'title': 'US AC-11', 'reference': 'AC-11', 'quote': 'Ссылка действует 24 часа.'},
                      {'type': 'wiki', 'title': 'Reset Password', 'reference': '/Wiki/Reset', 'quote': 'Ссылка действует 1 час'}]}
@@ -70,6 +71,17 @@ class TestLintDiscrepancies(unittest.TestCase):
     def test_bad_shape(self):
         errs, _ = lint_cases.lint_discrepancies({'items': 'x'}, AC, REQ, set())
         self.assertEqual(len(errs), 1)
+
+
+    def test_quality_of_old_open_records_is_a_warning(self):
+        errs, warns = run([item(title='', question='Как получить тестовые данные для проверки ссылки сброса пароля?')])
+        self.assertEqual(errs, [])
+        self.assertTrue(any('title is required' in w for w in warns))
+        self.assertTrue(any('not a requirements question' in w for w in warns))
+
+    def test_closed_records_are_not_nagged(self):
+        errs, warns = run([item(title='', status='resolved', decision='24 часа')])
+        self.assertEqual((errs, warns), ([], []))
 
 
 if __name__ == '__main__':

@@ -10,6 +10,8 @@ from _common import PATHS, load, save, rel, iter_qase_cases, english_lines
 
 
 def extract():
+    from _gate_check import require_current_export
+    require_current_export('translate.py extract', need_ru_json=True)  # Stage 5: не переводить устаревший / заблокированный JSON
     doc = load(PATHS['qase_approved_ru'])
     out = {}
     for n, (_, c) in enumerate(iter_qase_cases(doc), 1):
@@ -21,6 +23,8 @@ def extract():
 
 
 def merge():
+    from _gate_check import require_current_export
+    require_current_export('translate.py merge', need_ru_json=True)
     import subprocess
     subprocess.run([sys.executable, str(__import__('pathlib').Path(__file__).with_name('translation_quality.py'))], check=True)
     doc = load(PATHS['qase_approved_ru'])

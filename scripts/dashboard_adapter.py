@@ -16,6 +16,8 @@ ORDER = CONFIG['qase_case_field_order']
 
 
 def approved():
+    from _gate_check import require_current_export
+    require_current_export('dashboard_adapter.py approved')  # Human Approval Gate и актуальность approved_cases.json (Stage 5)
     doc = load(PATHS['dashboard_approved'])
     draft = load(PATHS['dashboard_draft'], default={})
     suite_path = doc.get('suite_path') or draft.get('suite_path') or ['Approved']

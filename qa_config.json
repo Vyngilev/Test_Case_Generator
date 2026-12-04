@@ -131,7 +131,21 @@
     "closed_status_requires_decision": ["resolved", "accepted_risk", "rejected"],
     "owner_roles": ["BA", "PO", "Designer", "DEV", "QA"],
     "source_type": ["story", "acceptance_criteria", "feature", "business_analysis", "wiki", "figma", "api", "document", "implementation"],
-    "story_source_types": ["story", "acceptance_criteria"]
+    "story_source_types": ["story", "acceptance_criteria"],
+    "_comment_v2_quality": "Requirements Review quality (QA_AGENT_RULES.md). new_issue_types — типы новых вопросов агента (остальные type остаются только для старых записей). not_requirement_patterns — признаки вопросов организации тестирования и замечаний к кейсам: requirements_review.py отклоняет такой новый вопрос, lint_cases.py — WARN. question_min_words — вопрос к BA должен быть фразой, а не набором ID.",
+    "new_issue_types": ["discrepancy", "missing_requirement", "ambiguity", "untestable_requirement"],
+    "not_requirement_patterns": [
+      "тестов\\w*\\s+(данн|окружени|стенд|аккаунт|учётн|учетн|пользовател|сред)",
+      "(как|каким образом)\\s+(\\w+\\s+)?(воспроизвести|протестировать|смоделировать|эмулировать|симулировать|сымитировать)",
+      "(отправить|выполнить|сделать)\\s+(два|2|несколько)\\s+(\\w+\\s+)?запрос",
+      "race condition",
+      "\\b(test data|test environment|test account|how to (reproduce|test))\\b",
+      "(пайплайн|pipeline|деплой|\\bdeploy|ci/cd)",
+      "доступ\\w*\\s+к\\s+(стенд|окружени|сред|лог|бд\\b|баз\\w*\\s+данн)",
+      "согласовать\\s+с\\s+(dev\\b|разработчик)",
+      "\\b(тест-?)?кейс(а|е|у|ы|ов|ам|ах|ами)?\\b"
+    ],
+    "question_min_words": 6
   },
   "limits": {
     "max_cases_per_generator_call": 15,

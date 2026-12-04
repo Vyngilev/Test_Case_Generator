@@ -40,14 +40,153 @@
   }
 
   /** Индексы кейсов (в исходном порядке), подходящих под поиск и фильтры. */
-  function filterCases(cases, reviews, f) {
+  function filterCases(cases, reviews, f, ba) {
     f = f || {};
-    const status = f.status || 'all', priority = f.priority || 'all';
+    const status = f.status || 'all', priority = f.priority || 'all', bf = f.ba || 'all';
     return cases.map((_, i) => i).filter(i =>
       matchesQuery(cases[i], i, f.q) &&
       (status === 'all' || statusOf(reviews, i) === status) &&
-      (priority === 'all' || String(cases[i].priority || '').toLowerCase() === priority));
+      (priority === 'all' || String(cases[i].priority || '').toLowerCase() === priority) &&
+      (bf === 'all' || baMatches(baView(ba, cases[i], i, statusOf(reviews, i)), bf)));
   }
+
+  // ---------------- Stage 4: BA marker, фильтр BA Changes, Diff (без AI, только сохранённые снимки) ----------------
+  const BA_FILTERS = { any: 'BA changes', updated: 'BA: updated', new: 'BA: new', unapproved: 'BA: awaiting QA approval', removal: 'BA: removal proposed' };
+  /** BA marker кейса из /api/data → ba_changes (output/ba_updates.json). null — кейс BA Update не трогал. */
+  function baView(ba, c, i, status) {
+    const info = ba && ba[ckey(c, i)];
+    if (!info) return null;
+    const content = (info.events || []).filter(e => e.kind === 'updated' || e.kind === 'created');
+    const kind = info.kind === 'new' ? 'new' : content.length ? 'updated' : 'removal';
+    const rem = (info.events || []).filter(e => e.kind === 'remove_proposal'), lastRem = rem[rem.length - 1];
+    const label = kind === 'new' ? 'New' : kind === 'updated' ? 'Updated' : info.pending_removal ? 'Removal proposed' : lastRem && lastRem.status === 'kept' ? 'Kept (removal declined)' : 'Removal decided';
+    return { kind, label, issue: info.latest.issue, version: info.latest.decision_version, status: status || 'pending', changes: content.length,
+      removal: info.pending_removal || null, base: info.base || null, events: info.events || [], fingerprint: info.fingerprint, qaseId: info.qase_id };
+  }
+  function baMatches(v, f) {
+    if (!v) return false;
+    if (f === 'any') return true;
+    if (f === 'updated' || f === 'new') return v.kind === f;
+    if (f === 'unapproved') return v.kind !== 'removal' && v.status !== 'approved';
+    if (f === 'removal') return !!v.removal;
+    return true;
+  }
+
+  const DIFF_TEXT = [['title', 'Title'], ['description', 'Description'], ['preconditions', 'Preconditions'], ['postconditions', 'Postconditions']];
+  const DIFF_SCALAR = [['priority', 'Priority'], ['severity', 'Severity'], ['status', 'Status'], ['type', 'Type'], ['layer', 'Layer'], ['behavior', 'Behavior'],
+    ['automation', 'Automation'], ['is_flaky', 'Flaky'], ['milestone', 'Milestone'], ['steps_type', 'Steps type'], ['source_ref', 'Source / AC']];
+  const DIFF_LIST = [['tags', 'Tags'], ['open_questions', 'Open questions']];
+  const DIFF_SKIP = new Set(['case_key', 'ai_review', 'reviewer_notes', 'steps', 'custom_fields', 'suite', 'position'].concat(DIFF_TEXT.map(x => x[0]), DIFF_SCALAR.map(x => x[0]), DIFF_LIST.map(x => x[0])));
+  const blank = v => v === undefined || v === null || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length);
+  const show = v => (blank(v) ? '' : typeof v === 'string' ? v : stable(v));
+  /** Пословный diff двух текстов (LCS). parts: [{t:'same'|'add'|'del', s}]. Очень длинные тексты — целиком del + add. */
+  function textDiff(a, b) {
+    a = String(a ?? ''); b = String(b ?? '');
+    if (a === b) return [{ t: 'same', s: a }];
+    const A = a.match(/\s+|[^\s]+/g) || [], B = b.match(/\s+|[^\s]+/g) || [];
+    if (A.length * B.length > 250000) return [...(a ? [{ t: 'del', s: a }] : []), ...(b ? [{ t: 'add', s: b }] : [])];
+    const n = A.length, m = B.length, T = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+    for (let x = n - 1; x >= 0; x--) for (let y = m - 1; y >= 0; y--) T[x][y] = A[x] === B[y] ? T[x + 1][y + 1] + 1 : Math.max(T[x + 1][y], T[x][y + 1]);
+    const out = [], push = (t, s) => { const l = out[out.length - 1]; if (l && l.t === t) l.s += s; else out.push({ t, s }); };
+    let x = 0, y = 0;
+    while (x < n && y < m) { if (A[x] === B[y]) { push('same', A[x]); x++; y++; } else if (T[x + 1][y] >= T[x][y + 1]) push('del', A[x++]); else push('add', B[y++]); }
+    while (x < n) push('del', A[x++]); while (y < m) push('add', B[y++]);
+    return out;
+  }
+  function fieldChange(field, label, a, b, text) {
+    const kind = stable(blank(a) ? null : a) === stable(blank(b) ? null : b) ? 'same' : blank(a) ? 'added' : blank(b) ? 'removed' : 'changed';
+    const r = { field, label, kind, before: show(a), after: show(b) };
+    if (text && kind === 'changed') r.parts = textDiff(r.before, r.after);
+    return r;
+  }
+  function listChange(field, label, a, b) {
+    a = (Array.isArray(a) ? a : []).map(String); b = (Array.isArray(b) ? b : []).map(String);
+    const added = b.filter(x => !a.includes(x)), removed = a.filter(x => !b.includes(x));
+    const kind = !added.length && !removed.length ? (stable(a) === stable(b) ? 'same' : 'changed') : !a.length ? 'added' : !b.length ? 'removed' : 'changed';
+    return { field, label, kind, before: a.join(', '), after: b.join(', '), added, removed, items: b.map(x => ({ s: x, t: added.includes(x) ? 'add' : 'same' })).concat(removed.map(x => ({ s: x, t: 'del' }))) };
+  }
+  const cfMap = c => { const m = {}; (Array.isArray(c && c.custom_fields) ? c.custom_fields : []).forEach(f => { if (f && f.id != null) m[f.id] = f; }); return m; };
+  const stepKey = s => stable({ a: String((s && s.action) ?? ''), d: String((s && s.data) ?? ''), e: String((s && s.expected_result) ?? '') });
+  const STEP_PARTS = [['action', 'Action'], ['data', 'Test data'], ['expected_result', 'Expected result']];
+  const words = s => new Set(String(s ?? '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
+  function similarity(a, b) {
+    const A = words([a.action, a.data, a.expected_result].join(' ')), B = words([b.action, b.data, b.expected_result].join(' '));
+    if (!A.size && !B.size) return 1;
+    let inter = 0; A.forEach(w => { if (B.has(w)) inter++; });
+    return inter / (A.size + B.size - inter);
+  }
+  /** Diff шагов: same / moved (тот же шаг на другом месте) / changed (похожий шаг с правками) / added / removed.
+   *  Порядок — как в новой версии; удалённые шаги стоят на месте, где были. */
+  function stepsDiff(before, after) {
+    before = Array.isArray(before) ? before : []; after = Array.isArray(after) ? after : [];
+    const kb = before.map(stepKey), ka = after.map(stepKey), n = kb.length, m = ka.length;
+    const pairA = new Array(m).fill(-1), exact = new Array(m).fill(false), usedB = new Array(n).fill(false);
+    // 1) одинаковые шаги (ближайший по позиции), 2) похожие шаги с правками
+    for (let y = 0; y < m; y++) { let best = -1; for (let x = 0; x < n; x++) if (!usedB[x] && kb[x] === ka[y] && (best < 0 || Math.abs(x - y) < Math.abs(best - y))) best = x; if (best >= 0) { pairA[y] = best; exact[y] = true; usedB[best] = true; } }
+    const cand = [];
+    for (let y = 0; y < m; y++) if (pairA[y] < 0) for (let x = 0; x < n; x++) if (!usedB[x]) { const sc = similarity(before[x], after[y]) - Math.abs(x - y) * 0.01; if (sc >= 0.35) cand.push([sc, x, y]); }
+    cand.sort((p, q) => q[0] - p[0]).forEach(([, x, y]) => { if (pairA[y] < 0 && !usedB[x]) { pairA[y] = x; usedB[x] = true; } });
+    // 3) порядок: пары, входящие в наибольшую возрастающую подпоследовательность, стоят на месте; остальные — перемещены
+    const ys = []; for (let y = 0; y < m; y++) if (pairA[y] >= 0) ys.push(y);
+    const len = ys.map(() => 1), cost = ys.map(y => Math.abs(pairA[y] - y)), prev = ys.map(() => -1);
+    ys.forEach((y, a) => { for (let b = 0; b < a; b++) if (pairA[ys[b]] < pairA[y]) { const L2 = len[b] + 1, C2 = cost[b] + Math.abs(pairA[y] - y); if (L2 > len[a] || (L2 === len[a] && C2 < cost[a])) { len[a] = L2; cost[a] = C2; prev[a] = b; } } });
+    let best = -1; ys.forEach((_, a) => { if (best < 0 || len[a] > len[best] || (len[a] === len[best] && cost[a] < cost[best])) best = a; });
+    const inOrder = new Set(); for (let a = best; a >= 0; a = prev[a]) inOrder.add(ys[a]);
+    const out = [], emitted = new Array(n).fill(false);
+    const flushRemoved = upTo => { for (let x = 0; x < upTo; x++) if (!usedB[x] && !emitted[x]) { emitted[x] = true; out.push({ kind: 'removed', from: x + 1, to: null, before: before[x], after: null }); } };
+    for (let y = 0; y < m; y++) {
+      const x = pairA[y];
+      if (x < 0) { out.push({ kind: 'added', from: null, to: y + 1, before: null, after: after[y] }); continue; }
+      if (inOrder.has(y)) flushRemoved(x);
+      const moved = !inOrder.has(y);
+      const r = { kind: exact[y] ? (moved ? 'moved' : 'same') : 'changed', from: x + 1, to: y + 1, before: before[x], after: after[y] };
+      if (!exact[y]) { r.parts = {}; STEP_PARTS.forEach(([f]) => { if (String(before[x][f] ?? '') !== String(after[y][f] ?? '')) r.parts[f] = textDiff(before[x][f], after[y][f]); }); if (moved) r.moved = true; }
+      out.push(r);
+    }
+    flushRemoved(n);
+    return out;
+  }
+  /** Детерминированный diff двух версий кейса (draft-формат Dashboard). fields — все поддерживаемые поля с kind;
+   *  steps — stepsDiff; changed — число изменённых полей + шагов. Неизвестные поля сравниваются как значения. */
+  function caseDiff(before, after, fields) {
+    before = before || {}; after = after || {};
+    const out = [];
+    DIFF_TEXT.forEach(([f, l]) => out.push(fieldChange(f, l, before[f], after[f], true)));
+    DIFF_SCALAR.forEach(([f, l]) => out.push(fieldChange(f, l, before[f], after[f], f === 'source_ref')));
+    out.push(fieldChange('suite', 'Suite', suiteOf(before), suiteOf(after)));
+    const cb = cfMap(before), ca = cfMap(after), F = fieldsOr(fields);
+    const cfLabel = id => (F.platform && F.platform.id == id ? 'Platform' : F.case_kind && F.case_kind.id == id ? 'Case Kind' : ((ca[id] || cb[id]).title || 'Custom field ' + id));
+    Object.keys(Object.assign({}, cb, ca)).sort().forEach(id => out.push(fieldChange('custom_fields.' + id, cfLabel(id), cb[id] && cb[id].value, ca[id] && ca[id].value)));
+    DIFF_LIST.forEach(([f, l]) => out.push(listChange(f, l, before[f], after[f])));
+    Object.keys(Object.assign({}, before, after)).filter(k => !DIFF_SKIP.has(k)).sort().forEach(k => out.push(fieldChange(k, k, before[k], after[k])));
+    const steps = stepsDiff(before.steps, after.steps);
+    const changedFields = out.filter(x => x.kind !== 'same').length, changedSteps = steps.filter(x => x.kind !== 'same').length;
+    return { fields: out, steps, changedFields, changedSteps, changed: changedFields + changedSteps };
+  }
+  /** Что сравнивать в карточке BA: mode 'summary' — база (последняя согласованная версия, иначе «до» первого изменения) → текущий кейс;
+   *  число — конкретное событие истории (before → after). Возвращает {state, title, diff?}; state: diff | new | missing. */
+  function baDiffView(v, current, mode, fields) {
+    if (!v) return null;
+    const content = v.events.filter(e => e.kind === 'updated' || e.kind === 'created');
+    if (mode === 'summary' || mode == null) {
+      const b = v.base;
+      if (!b) return { state: 'none', title: 'No content changes by BA Update' };
+      if (b.kind === 'new') return { state: 'new', title: 'New test case — created by BA Update ' + b.issue + ' v' + b.decision_version + '. There is no previous version to compare.' };
+      if (b.kind === 'missing' || !b.case) return { state: 'missing', title: 'The previous version is not stored, so no diff can be shown. Review the full test case.' };
+      const t = b.kind === 'approved' ? 'Current vs the last QA-approved version (before ' + b.issue + ' v' + b.decision_version + ')'
+        : b.kind === 'unapproved' ? 'Current vs the version before ' + b.issue + ' v' + b.decision_version + ' (it was not approved by QA then; no approved version is stored)'
+        : 'Current vs the version before ' + b.issue + ' v' + b.decision_version + ' (whether QA had approved it is not recorded)';
+      return { state: 'diff', title: t, diff: caseDiff(b.case, current, fields), base: b };
+    }
+    const e = content[mode];
+    if (!e) return { state: 'missing', title: 'This change is not in the history any more.' };
+    if (e.kind === 'created') return { state: 'new', title: 'Created by ' + e.issue + ' v' + e.decision_version + ' — no previous version.', event: e };
+    if (!e.before) return { state: 'missing', title: 'The version before ' + e.issue + ' v' + e.decision_version + ' is not stored, so no diff can be shown.', event: e };
+    const last = mode === content.length - 1, after = e.after || (last ? current : null);
+    if (!after) return { state: 'missing', title: 'The version after ' + e.issue + ' v' + e.decision_version + ' is not stored, so no diff can be shown.', event: e };
+    return { state: 'diff', title: e.issue + ' v' + e.decision_version + ': before → after this update' + (!e.after && last ? ' (after = current test case)' : ''), diff: caseDiff(e.before, after, fields), event: e };
+  }
+
 
   /** Соседний кейс в отфильтрованном порядке; если текущий не в списке — ближайший по индексу. */
   function neighbor(order, current, dir) {
@@ -232,7 +371,7 @@
   function normalizeSource(src) {
     if (!src) return null;
     if (typeof src === 'string') return { kind: sourceKinds(src)[0] || 'unknown', label: src, ref: '', quote: '' };
-    return { kind: src.kind || src.type || 'unknown', label: src.label || src.title || SOURCE_LABEL[src.kind || src.type] || 'Source', ref: src.ref || src.reference || src.url || '', url: src.url || '', quote: src.quote || src.text || '', visual_description: src.visual_description || '', version: src.version || src.date || '', content_hash: src.content_hash || '' };
+    return { kind: src.kind || src.type || 'unknown', label: src.label || src.title || SOURCE_LABEL[src.kind || src.type] || 'Source', ref: src.ref || src.reference || src.url || '', url: src.url || '', quote: src.quote || src.text || '', values: Array.isArray(src.values) ? src.values : [], visual_description: src.visual_description || '', version: src.version || src.date || '', content_hash: src.content_hash || '' };
   }
   function discrepancies(cases, items, explicitDoc) {
     const legacy = openQuestions(cases, items), explicit = Array.isArray(explicitDoc) ? explicitDoc : ((explicitDoc && explicitDoc.items) || []);
@@ -244,10 +383,14 @@
       const kinds = [...new Set(sources.map(s => s.kind).concat(sourceKinds(text)))];
       const legacyKind = discrepancyKind(text, kinds, d.kind), type = REQ_TYPES.includes(d.type) ? d.type : (legacyKind === 'conflict' ? 'discrepancy' : legacyKind === 'missing' ? 'missing_requirement' : 'ambiguity');
       push({ id: d.id || 'REQ-' + String(i + 1).padStart(3, '0'), fingerprint: d.fingerprint || '', texts: [text].filter(Boolean), question: text, title: d.title || '', context: d.context || d.description || '', kind: legacyKind, type, issue_type: type, typeLabel: ISSUE_TYPE_LABEL[type] || discrepancyType(kinds, d.type, legacyKind), category: d.category || '', severity: d.severity || (d.blocks || d.blocks_development ? 'blocking' : 'major'), blocks_development: !!(d.blocks || d.blocks_development), status: REQ_STATUS.includes(d.status) ? d.status : 'new',
-        owner_roles: d.owner_roles || (d.owner ? [d.owner] : []), owner: (d.owner_roles || []).join(', ') || d.owner || '', decision: d.decision || '', decided_by: d.decided_by || '', impact: Array.isArray(d.impact) ? d.impact : (d.impact ? [d.impact] : []), possible_options: d.possible_options || [], sources, cases: d.affected_test_cases || d.cases || [], reqs: (d.affected_requirements || d.requirements || d.reqs || []).map(r => typeof r === 'string' ? { id: r, raw: r } : r), evidence: d.evidence || [], first_seen_at: d.first_seen_at || '', last_seen_at: d.last_seen_at || '', analysis_run_id: d.analysis_run_id || '', history: d.history || [], explicit: true });
+        owner_roles: d.owner_roles || (d.owner ? [d.owner] : []), owner: (d.owner_roles || []).join(', ') || d.owner || '', decision: d.decision || '', decided_by: d.decided_by || '', impact: Array.isArray(d.impact) ? d.impact : (d.impact ? [d.impact] : []), possible_options: d.possible_options || [], sources, cases: d.affected_test_cases || d.cases || [], reqs: (d.affected_requirements || d.requirements || d.reqs || []).map(r => typeof r === 'string' ? { id: r, raw: r } : r), evidence: d.evidence || [], first_seen_at: d.first_seen_at || '', last_seen_at: d.last_seen_at || '', analysis_run_id: d.analysis_run_id || '', history: d.history || [], decision_ref: d.decision_ref || '', decision_version: d.decision_version || 0, decided_at: d.decided_at || '', needs_reconfirmation: !!d.needs_reconfirmation, test_update: d.test_update || null, legacy_type: d.legacy_type || '', explicit: true });
     });
+    // Stage 5: пометка CONFLICT / NEEDS_CLARIFICATION в ac.json.uncovered — не отдельный вопрос, если все её AC уже описаны
+    // в явных вопросах work/discrepancies.json (иначе один и тот же AC показывался дважды, второй раз как Discrepancy).
+    const coveredAc = new Set(out.flatMap(x => (x.reqs || []).map(r => String(r.id || r.raw || ''))).filter(Boolean));
     legacy.forEach(g => {
       if (byId.has(g.id)) return;
+      if (g.kinds.length === 1 && g.kinds[0] === 'requirement' && g.reqs.length && g.reqs.every(r => coveredAc.has(String(r.id || r.raw || '')))) return;
       const text = g.texts.join(' '), kinds = sourceKinds(text + ' ' + g.evidence.join(' '));
       const kind = discrepancyKind(text, kinds, g.kinds.includes('requirement') ? 'conflict' : null);
       const sources = kinds.map(k => ({ kind: k, label: SOURCE_LABEL[k], ref: g.evidence.filter(e => sourceKinds(e).includes(k)).join(', '), quote: '' }));
@@ -258,7 +401,7 @@
   }
   function filterDiscrepancies(list, f) {
     f = f || {}; const q = norm(f.q), kind = f.kind || 'all';
-    return (list || []).filter(d => (kind === 'all' || (kind === 'open' && !CLOSED_REQ_STATUS.includes(d.status)) || (kind === 'blocking' && (d.blocks_development || d.severity === 'blocking')) || d.kind === kind || d.type === kind || d.issue_type === kind || d.status === kind || d.severity === kind || (d.owner_roles || []).includes(kind) || (d.sources || []).some(s => s.kind === kind)) &&
+    return (list || []).filter(d => (kind === 'all' || (kind === 'open' && !CLOSED_REQ_STATUS.includes(d.status)) || (kind === 'reconfirm' && d.needs_reconfirmation) || (kind === 'tests_pending' && testUpdateView(d).pending) || (kind === 'blocking' ? (!CLOSED_REQ_STATUS.includes(d.status) && (d.blocks_development || d.severity === 'blocking')) : ( d.kind === kind || d.type === kind || d.issue_type === kind || d.status === kind || d.severity === kind || (d.owner_roles || []).includes(kind) || (d.sources || []).some(s => s.kind === kind)))) &&
       (!q || [d.id, d.type, d.status, d.severity, d.owner, d.decision].concat(d.texts || [], (d.sources || []).flatMap(s => [s.label, s.ref, s.quote]), (d.reqs || []).map(r => r.id || r.raw)).some(v => norm(v).includes(q))));
   }
   function requirementsSummary(list) {
@@ -267,13 +410,120 @@
       blocking: unique.filter(x => !CLOSED_REQ_STATUS.includes(x.status) && (x.blocks_development || x.severity === 'blocking')).length,
       resolved: unique.filter(x => x.status === 'resolved').length };
   }
-  function refinementMarkdown(meta, list) {
-    const open = (list || []).filter(x => !CLOSED_REQ_STATUS.includes(x.status));
-    const lines = ['# Requirements Review — Refinement Questions', '', '- Feature: ' + (meta.title || '—'), '- User Stories: ' + ((meta.stories || []).join(', ') || '—'), '- Analysis date: ' + (meta.date || '—'), '- Preliminary readiness: ' + (meta.readiness || (open.some(x => x.blocks_development || x.severity === 'blocking') ? 'Not Ready' : 'Analysis Incomplete')), ''];
-    const groups = [['Blocking Questions', x => x.blocks_development || x.severity === 'blocking'], ['Business Logic', x => /business/i.test(x.category + ' ' + x.impact.join(' '))], ['Security', x => /security|auth/i.test(x.category + ' ' + x.impact.join(' '))], ['Integrations', x => /integration|api/i.test(x.category + ' ' + x.impact.join(' '))], ['Validation', x => /validation|testability/i.test(x.category + ' ' + x.impact.join(' '))], ['UI/UX', x => /ui|ux|design/i.test(x.category + ' ' + x.impact.join(' '))], ['Scope & Dependencies', x => ['scope_clarification','dependency'].includes(x.issue_type || x.type)], ['Other Questions', () => true]];
-    const used = new Set(); groups.forEach(([name, match]) => { const rows = open.filter(x => !used.has(x.id) && match(x)); if (!rows.length) return; lines.push('## ' + name, ''); rows.forEach(x => { used.add(x.id); const typ=x.issue_type || x.type; lines.push('### ' + x.id + ' — ' + (x.question || x.title || 'Question'), '', '- Type: ' + (ISSUE_TYPE_LABEL[typ] || typ), '- Severity: ' + x.severity, '- Owner: ' + ((x.owner_roles || []).join(' / ') || '—'), '- Sources: ' + ((x.sources || []).map(s => s.label || SOURCE_LABEL[s.kind] || s.kind).join('; ') || '—')); if (x.context) lines.push('- Context: ' + x.context); if ((x.impact || []).length) lines.push('- Impact: ' + x.impact.join('; ')); (x.sources || []).filter(s => s.quote || s.visual_description).forEach(s => lines.push('  - Evidence (' + (s.label || s.kind) + '): ' + (s.quote || s.visual_description))); lines.push(''); }); });
+
+  // ---------------- Requirements Review card (V2 Stage 2) ----------------
+  /** Сегменты текста с выделенными противоречащими значениями (values источника). Только разбиение — экранирование в UI. */
+  function highlightParts(text, values) {
+    const s = String(text || ''), low = s.toLowerCase(), marks = [];
+    (values || []).map(v => String(v || '').trim()).filter(Boolean).sort((a, b) => b.length - a.length).forEach(v => {
+      let from = 0, i;
+      while ((i = low.indexOf(v.toLowerCase(), from)) >= 0) {
+        if (!marks.some(m => i < m[1] && i + v.length > m[0])) marks.push([i, i + v.length]);
+        from = i + v.length;
+      }
+    });
+    marks.sort((a, b) => a[0] - b[0]);
+    const out = []; let pos = 0;
+    marks.forEach(([a, b]) => { if (a > pos) out.push({ t: s.slice(pos, a), hit: false }); out.push({ t: s.slice(a, b), hit: true }); pos = b; });
+    if (pos < s.length || !out.length) out.push({ t: s.slice(pos), hit: false });
+    return out.filter(x => x.t);
+  }
+  /** Связанные тест-кейсы только по существующим связям: affected_test_cases (ключи), ссылки legacy-вопроса на кейсы,
+   *  AC из affected_requirements в source_ref кейса (полный ID). Новые связи не придумываются. */
+  function affectedCases(issue, cases, reviews) {
+    const out = [], seen = new Set(), list = cases || [];
+    const add = (i, via) => { if (i < 0 || i >= list.length || seen.has(i)) return; seen.add(i); const c = list[i] || {};
+      out.push({ index: i, key: ckey(c, i), title: c.title || '', status: statusOf(reviews || {}, i), via }); };
+    (issue.cases || []).forEach(x => {
+      if (x && typeof x === 'object' && Number.isInteger(x.index)) add(x.index, 'question');
+      else { const i = list.findIndex((c, n) => ckey(c, n) === String(x)); if (i >= 0) add(i, 'linked'); }
+    });
+    const ids = (issue.reqs || []).map(r => r.id || r.raw).filter(Boolean);
+    if (ids.length) list.forEach((c, i) => {
+      const refs = String((c && c.source_ref) || '').split(/[;,\s]+/).map(t => t.replace(/:$/, ''));
+      if (ids.some(id => refs.includes(id))) add(i, 'AC');
+    });
+    return out;
+  }
+  /** User Story ID вопроса — из ID требований (US46000-AC-11 → US-46000). */
+  function issueStories(issue) {
+    return [...new Set((issue.reqs || []).map(r => storyOf(r.id || r.raw)).filter(Boolean))].sort();
+  }
+  const TEST_UPDATE_LABEL = { not_started: 'Not applied to test cases', updating: 'Updating test cases…', updated: 'Test cases updated', no_changes: 'No test changes needed', failed: 'Test case update failed' };
+  const BA_STEP_LABEL = { preparing: 'Preparing context', generating: 'AI Generator is updating test cases', validating: 'Python validation and lint', reviewing: 'AI Reviewer is checking changed cases', saving: 'Saving changes' };
+  /** Состояние актуализации кейсов по решению (отдельно от статуса вопроса). pending — блокирует экспорт.
+   *  aiNoChanges — AI не нашёл, что менять, и ждёт подтверждения QA; run — итог последнего запуска Apply & Update. */
+  function testUpdateView(issue) {
+    const tu = (issue && issue.test_update) || null;
+    if (!tu || !issue || issue.status !== 'resolved') return { state: 'none', label: '', pending: false, running: false, aiNoChanges: false, blocked: false, run: null, errors: [], changed: [], created: [], removals: [], notes: [], platformMissing: [] };
+    const st = TEST_UPDATE_LABEL[tu.state] ? tu.state : 'not_started', run = tu.last_run || null;
+    const aiNoChanges = st === 'not_started' && !!run && run.outcome === 'no_changes' && (run.decision_version == null || run.decision_version === issue.decision_version);
+    const label = aiNoChanges ? 'AI: no test changes needed — confirm' : TEST_UPDATE_LABEL[st];
+    return { state: st, label, pending: ['not_started', 'updating', 'failed'].includes(st), by: tu.by || '', step: tu.step || '', stepLabel: BA_STEP_LABEL[tu.step] || '',
+      // blocked — проверка перед AI (нет Platform): AI не вызывался, решение сохранено
+      blocked: st !== 'updating' && st !== 'updated' && st !== 'no_changes' && !!run && run.outcome === 'blocked' && (run.decision_version == null || run.decision_version === issue.decision_version),
+      platformMissing: (run && run.outcome === 'blocked' && run.platform_missing) || [],
+      notes: (st === 'updated' && run && run.reviewer && run.reviewer.notes) || [],
+      running: st === 'updating', aiNoChanges, run, errors: (run && run.outcome === 'blocked' ? run.errors : tu.errors || (run && run.errors)) || [],
+      changed: (st === 'updated' && run && run.changed) || [], created: (st === 'updated' && run && run.created) || [], removals: (st === 'updated' && run && run.remove_proposals) || [] };
+  }
+  /** Предыдущие версии решения из history (from → to), новые первыми. */
+  function decisionHistory(issue) {
+    return ((issue && issue.history) || []).filter(h => h && h.changes && (h.changes.decision || h.changes.decision_ref))
+      .map(h => ({ at: h.at || '', from: (h.changes.decision || {}).from ?? null, to: (h.changes.decision || {}).to ?? null,
+        ref_from: (h.changes.decision_ref || {}).from ?? null, ref_to: (h.changes.decision_ref || {}).to ?? null,
+        version: ((h.changes.decision_version || {}).to) ?? null })).reverse();
+  }
+  /** Пустое решение (или только пробелы) сохранить нельзя. */
+  const validResolution = text => !!String(text ?? '').trim();
+  /** Выделить конкретные противоречащие значения (values источника) внутри цитаты: **значение**. */
+  function markValues(text, values) {
+    let out = String(text || '');
+    (values || []).filter(v => String(v || '').trim()).sort((a, b) => String(b).length - String(a).length).forEach(v => {
+      const i = out.toLowerCase().indexOf(String(v).toLowerCase());
+      if (i >= 0 && !/\*\*$/.test(out.slice(0, i))) out = out.slice(0, i) + '**' + out.slice(i, i + String(v).length) + '**' + out.slice(i + String(v).length);
+    });
+    return out;
+  }
+  /** Copy Question: готовое сообщение аналитику. Только то, что нужно для решения: что говорит каждый источник
+   *  (цитата или явно помеченное описание дизайна, ссылка), в чём разница, вопрос, влияние и варианты.
+   *  Без severity / owner / status, fingerprint, путей к файлам и вопросов организации тестирования. */
+  function questionMessage(x, meta) {
+    meta = meta || {};
+    const head = [x.id, meta.title].filter(Boolean).join(' · ') + (x.title ? ' — ' + x.title : '');
+    const lines = ['**' + head + '**', ''];
+    (x.sources || []).forEach(s => {
+      const name = [SOURCE_LABEL[s.kind] || s.kind || 'Source', s.label && s.label !== SOURCE_LABEL[s.kind] ? s.label : '', s.ref && s.ref !== s.url ? s.ref : '']
+        .filter(Boolean).join(' · ') + (s.version ? ' (' + s.version + ')' : '');
+      if (s.quote) lines.push('• ' + name + ': «' + markValues(String(s.quote).trim(), s.values) + '»');
+      else if (s.visual_description) lines.push('• ' + name + ' (описание макета): ' + markValues(s.visual_description, s.values));
+      else lines.push('• ' + name);
+      if (s.url) lines.push('  ' + s.url);
+    });
+    if ((x.sources || []).length) lines.push('');
+    if (x.context) lines.push(({ missing_requirement: 'Чего не хватает: ', ambiguity: 'Что неоднозначно: ', untestable_requirement: 'Почему нельзя проверить: ' }[x.issue_type || x.type] || 'Разница: ') + x.context);
+    lines.push('Вопрос: ' + (x.question || x.title || ''));
+    // Варианты, которые уже названы в тексте вопроса, не повторяются.
+    const opts = (x.possible_options || []).filter(o => String(o || '').trim() && !norm(x.question).includes(norm(o)));
+    if (opts.length) lines.push('Возможные варианты (можно предложить другой): ' + opts.join(' / '));
+    if ((x.impact || []).length) lines.push('Влияние: ' + x.impact.join('; '));
     return lines.join('\n');
   }
+  /** Export Questions: открытые вопросы для аналитиков — блокирующие первыми, каждый в формате Copy Question. */
+  function refinementMarkdown(meta, list) {
+    meta = meta || {};
+    const open = (list || []).filter(x => !CLOSED_REQ_STATUS.includes(x.status));
+    const lines = ['# Requirements Review — вопросы к аналитикам', '', '- Feature: ' + (meta.title || '—'), '- User Stories: ' + ((meta.stories || []).join(', ') || '—'), '- Дата: ' + (meta.date || '—'), ''];
+    const block = open.filter(x => x.blocks_development), rest = open.filter(x => !x.blocks_development);
+    [['Блокируют разработку', block], ['Остальные вопросы', rest]].forEach(([name, rows]) => {
+      if (!rows.length) return;
+      lines.push('## ' + name, '');
+      rows.forEach(x => lines.push(questionMessage(x, { title: '' }), '', '---', ''));
+    });
+    if (!open.length) lines.push('Открытых вопросов нет.');
+    return lines.join('\n');
+  }
+
 
   /** Adaptive Review Block: поле QA Comment раскрыто всегда при Needs Fix; при Pending / Approved — только по действию QA. */
   const commentExpanded = (status, userOpen) => status === 'needs_fix' || !!userOpen;
@@ -392,6 +642,7 @@
   return { esc, ckey, clone, norm, STATUSES, STATUS_LABEL, PRIORITIES, INVALIDATED_MSG, AI_STATUSES, statusOf, counts, matchesQuery,
     filterCases, neighbor, normalizeCase, stable, sameCase, hash, caseHash, validCase, moveItem, emptyStep, storyOf, deriveMeta,
     acKey, fmtTime,
-    stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, requirementsSummary, refinementMarkdown, SOURCE_LABEL, REQ_TYPES, REQ_STATUS, CLOSED_REQ_STATUS, ISSUE_TYPE_LABEL, exportView, translationView, qaseImportView, commentExpanded,
-    fieldOptions, optionLabel, reservedTags, freeTags, setLevel, setLayer, addTags, removeTag, caseKindOf, setCaseKind, customOf, setCustom, tagWarnings, DEFAULT_FIELDS, fieldsOr, suiteOf, withSuiteHeaders };
+    stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, requirementsSummary, refinementMarkdown, questionMessage, markValues, highlightParts, affectedCases, issueStories, testUpdateView, TEST_UPDATE_LABEL, BA_STEP_LABEL, decisionHistory, validResolution, SOURCE_LABEL, REQ_TYPES, REQ_STATUS, CLOSED_REQ_STATUS, ISSUE_TYPE_LABEL, exportView, translationView, qaseImportView, commentExpanded,
+    fieldOptions, optionLabel, reservedTags, freeTags, setLevel, setLayer, addTags, removeTag, caseKindOf, setCaseKind, customOf, setCustom, tagWarnings, DEFAULT_FIELDS, fieldsOr, suiteOf, withSuiteHeaders,
+    BA_FILTERS, baView, baMatches, textDiff, stepsDiff, caseDiff, baDiffView };
 });

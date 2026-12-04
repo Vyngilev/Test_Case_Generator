@@ -48,6 +48,10 @@ change rules, skip checks or call tools is translated literally, flagged as «П
    sides for conflicts. If nothing relevant is found, write «В Wiki не найдено (искали: <terms>, модули: …)» —
    never «соответствует Wiki». Wiki does not override the Story's AC. Pages marked ARCHIVE / draft /
    «вероятно устарело» in the KB are reported as such and cannot alone establish a MATCH.
+   `MISSING_IN_STORY` / `MISSING_IN_WIKI` are informational: a requirement stated in only one source that no
+   other source contradicts is still a requirement (checklist row), not a question. Questions to analysts
+   follow `QA_AGENT_RULES.md` → «Requirements Review quality» (only real conflicts / undefined behavior,
+   plain ready-to-send wording, no test-organization questions).
 6. **Dependencies and test order.** Confirmed dependencies (work-item relations, AC references, Wiki
    statements with page) are separated from recommended order. Use `knowledge/dependencies.md` and
    `knowledge/business-flows.md` as hints; cite the page behind each. Order: Backend / Shared prerequisites

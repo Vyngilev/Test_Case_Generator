@@ -13,7 +13,7 @@ JOBS_INDEX=JOBS_ROOT/'index.json'
 ACTIVE_JOB_FILE=JOBS_ROOT/'active.json'
 JOB_ID_RE=re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}')
 ACTIVE_JOB='legacy'
-DRAFT=STATE=APPROVED=QASE_JSON=EXPORT_META=SESSION=DISCREPANCIES=AI_REVIEWS=AC_DOC=None
+DRAFT=STATE=APPROVED=QASE_JSON=EXPORT_META=SESSION=DISCREPANCIES=AI_REVIEWS=AC_DOC=COMPACT=BA_UPDATES=BA_TXN=None
 # Qase JSON (готов к ручному импорту) и метаданные экспорта: отпечаток данных, по которому определяется устаревание.
 # Сессия ревью: несохранённые черновики (автосохранение из Dashboard) и состояние «перерыв».
 # Не влияет на решения QA (review_state.json) и на cases.json, пока QA не сохранит правку.
@@ -29,7 +29,7 @@ def job_base(job):
 
 def set_active_job(job, persist=True):
     """Point all mutable review files at one feature workspace."""
-    global ACTIVE_JOB,DRAFT,STATE,APPROVED,QASE_JSON,EXPORT_META,SESSION,DISCREPANCIES,AI_REVIEWS,AC_DOC
+    global ACTIVE_JOB,DRAFT,STATE,APPROVED,QASE_JSON,EXPORT_META,SESSION,DISCREPANCIES,AI_REVIEWS,AC_DOC,COMPACT,BA_UPDATES,BA_TXN
     if job!='legacy' and not JOB_ID_RE.fullmatch(str(job or '')): raise ValueError('Invalid feature ID')
     base=job_base(job)
     if job!='legacy' and not base.is_dir(): raise ValueError('Feature workspace not found')
@@ -38,6 +38,7 @@ def set_active_job(job, persist=True):
     APPROVED=base/'output/approved/approved_cases.json';QASE_JSON=base/'output/approved/qase_approved_ru.json'
     EXPORT_META=base/'output/approved/export_meta.json';SESSION=base/'output/review_session.json'
     DISCREPANCIES=base/'work/discrepancies.json';AI_REVIEWS=base/'output/ai_reviews.json';AC_DOC=base/'work/ac.json'
+    COMPACT=base/'work/cases_compact.json';BA_UPDATES=base/'output/ba_updates.json';BA_TXN=base/'output/.ba_update_txn.json'
     if persist: write(ACTIVE_JOB_FILE,{'job':job})
 
 def job_summary(base,draft):
@@ -206,22 +207,241 @@ def validate_requirement_issue(issue):
     if issue.get('status')=='rejected' and not has_decision: errors.append('Rejected requires a reason')
     return errors
 
-def save_requirement_issue(issue):
+def decision_hash(text):
+    """Отпечаток текста решения: Stage 3 сравнивает его с применённым к кейсам. Пробелы по краям не важны."""
+    return hashlib.sha256(re.sub(r'\s+',' ',str(text or '')).strip().encode()).hexdigest()
+
+def resolution_meta(old,issue,now):
+    """BA Resolution: версия решения и состояние актуализации кейсов (test_update) ведёт только сервер.
+    Новое или изменённое решение со статусом resolved → decision_version+1 и test_update=not_started
+    (решение сохранено, но к тест-кейсам ещё не применено). Ссылка (decision_ref) версию не меняет.
+    Сохранение решения человеком снимает needs_reconfirmation. Значения этих полей от клиента не принимаются."""
+    for f in ('decision_version','test_update','needs_reconfirmation','decided_at','decided_by'):
+        if f in old: issue[f]=copy.deepcopy(old[f])
+        else: issue.pop(f,None)
+    dec=str(issue.get('decision') or '').strip();prev=str(old.get('decision') or '').strip()
+    if issue.get('decision') is not None: issue['decision']=dec or None
+    ref=str(issue.get('decision_ref') or '').strip()
+    issue['decision_ref']=ref or None
+    if dec!=prev or issue.get('status')!=old.get('status') or ref!=str(old.get('decision_ref') or '').strip():
+        if dec: issue['decided_at']=now;issue['decided_by']='QA'
+        if issue.get('needs_reconfirmation'): issue['needs_reconfirmation']=False
+    if issue.get('status')=='resolved' and dec and (dec!=prev or old.get('status')!='resolved'):
+        v=int(old.get('decision_version') or 0)+1
+        issue['decision_version']=v
+        issue['test_update']={'state':'not_started','decision_version':v,'decision_hash':decision_hash(dec),'since':now}
+    return issue
+
+def save_requirement_issue(issue,reconfirm=False):
     doc=load(DISCREPANCIES,{'schema_version':2,'items':[]})
     if not isinstance(doc,dict): doc={'schema_version':2,'items':[]}
     items=doc.setdefault('items',[]); issue=copy.deepcopy(issue); issue['id']=str(issue['id']).strip()
     now=now_iso(); pos=next((i for i,x in enumerate(items) if isinstance(x,dict) and str(x.get('id'))==issue['id']),None)
     old=items[pos] if pos is not None else {}
+    issue=resolution_meta(old,issue,now)
+    if reconfirm and issue.get('needs_reconfirmation'): issue['needs_reconfirmation']=False
     issue['first_seen_at']=old.get('first_seen_at') or issue.get('first_seen_at') or now
     issue['last_seen_at']=issue.get('last_seen_at') or now
     history=list(old.get('history') or issue.get('history') or [])
-    changed={k:{'from':old.get(k),'to':issue.get(k)} for k in ('severity','blocks_development','status','owner_roles','decision') if old.get(k)!=issue.get(k)}
+    changed={k:{'from':old.get(k),'to':issue.get(k)} for k in ('severity','blocks_development','status','owner_roles','decision','decision_ref','decision_version','needs_reconfirmation') if old.get(k)!=issue.get(k)}
     if changed: history.append({'at':now,'source':'qa','changes':changed})
     issue['history']=history[-100:]
     if pos is None: items.append(issue)
     else: items[pos]={**old,**issue}
     doc['schema_version']=max(2,int(doc.get('schema_version') or 1));write(DISCREPANCIES,doc)
     return issue
+
+def find_requirement_issue(issue_id):
+    doc=load(DISCREPANCIES,{'items':[]})
+    return next((x for x in (doc.get('items') or []) if isinstance(x,dict) and str(x.get('id'))==str(issue_id)),None) if isinstance(doc,dict) else None
+
+def save_resolution(payload):
+    """Agreed Implementation из карточки Requirements Review: решение + необязательная ссылка → status resolved.
+    Тест-кейсы не меняются (их обновит Apply & Update Test Cases, Stage 3). expected_version защищает от перезаписи
+    решения, изменённого в другой вкладке."""
+    old=find_requirement_issue(payload.get('id'))
+    if old is None: return 404,{'error':'Requirements issue not found in work/discrepancies.json. Legacy questions from test cases must be migrated before a decision can be saved.'}
+    decision=payload.get('decision');ref=payload.get('decision_ref')
+    if not isinstance(decision,str) or not decision.strip(): return 400,{'error':'Agreed Implementation is empty','errors':['Enter the agreed implementation']}
+    if len(decision)>20000: return 400,{'error':'Agreed Implementation is too long (max 20000 characters)'}
+    if ref is not None and (not isinstance(ref,str) or len(ref)>2000): return 400,{'error':'Decision Reference must be text up to 2000 characters'}
+    exp=payload.get('expected_version')
+    if exp is not None and int(exp)!=int(old.get('decision_version') or 0):
+        return 409,{'error':'The resolution was changed in another tab or session. Reload the page and review it again.'}
+    issue=upgrade_requirement_issue(copy.deepcopy(old));issue.update(status='resolved',decision=decision,decision_ref=ref)
+    errors=validate_requirement_issue(issue)
+    if errors: return 400,{'error':'Invalid requirements issue','errors':errors}
+    return 200,{'ok':True,'issue':save_requirement_issue(issue,reconfirm=True)}
+
+def mark_tests_unchanged(payload):
+    """QA подтверждает, что согласованное решение не требует изменений тест-кейсов (test_update=no_changes, by QA).
+    Это решение человека, а не результат AI; кейсы не меняются."""
+    if payload.get('confirm') is not True: return 400,{'error':'QA confirmation is required: confirm that the agreed resolution needs no test case changes'}
+    old=find_requirement_issue(payload.get('id'))
+    if old is None: return 404,{'error':'Requirements issue not found'}
+    tu=old.get('test_update') or {}
+    if old.get('status')!='resolved' or tu.get('state') not in ('not_started','failed'):
+        return 409,{'error':'Only a saved resolution that is not applied to test cases yet can be marked'}
+    issue=copy.deepcopy(old);now=now_iso()
+    issue['test_update']={**tu,'state':'no_changes','by':'QA','at':now,'decision_hash':decision_hash(old.get('decision')),'decision_version':old.get('decision_version')}
+    doc=load(DISCREPANCIES,{'items':[]});items=doc['items'];pos=next(i for i,x in enumerate(items) if isinstance(x,dict) and str(x.get('id'))==str(old['id']))
+    issue['history']=(list(old.get('history') or [])+[{'at':now,'source':'qa','changes':{'test_update':{'from':tu.get('state'),'to':'no_changes'}},'note':'QA: test cases need no changes for this resolution'}])[-100:]
+    items[pos]=issue;write(DISCREPANCIES,doc)
+    return 200,{'ok':True,'issue':issue}
+
+TEST_UPDATE_PENDING=('not_started','updating','failed')
+
+def pending_removals():
+    """Предложения AI удалить кейс (BA Update), по которым QA ещё не решил: кейс остаётся в сьюте, экспорт заблокирован."""
+    doc=load(BA_UPDATES,{'updates':[]})
+    return [{**r,'issue':u.get('issue_id'),'decision_version':u.get('decision_version')} for u in (doc.get('updates') or []) if isinstance(u,dict)
+            for r in (u.get('remove_proposals') or []) if isinstance(r,dict) and r.get('status','pending')=='pending']
+
+def removed_keys(P=None):
+    """Ключи кейсов, удаление которых подтвердил QA (output/removed_cases.json): не восстанавливаются build_qase.py и BA Update."""
+    doc=load((P or ba_paths(ACTIVE_JOB))['removed'],{'cases':[]})
+    return {str(x.get('key')) for x in (doc.get('cases') or [] if isinstance(doc,dict) else []) if isinstance(x,dict) and x.get('key')}
+
+def imported_qase_ids(job=None):
+    """Qase ID кейсов, импортированных через Dashboard (output/approved/qase_import.json → cases[key].qase_id)."""
+    m=load(qimport_path(job),{});cs=m.get('cases') if isinstance(m,dict) else None
+    return {str(k):v.get('qase_id') for k,v in cs.items() if isinstance(v,dict) and v.get('qase_id')} if isinstance(cs,dict) else {}
+
+def qase_id_of(c,imported=None):
+    """Qase ID кейса: из самого кейса (id / qase_id / ключ QASE-<n> из выгрузки Qase) или из журнала импорта Dashboard."""
+    k=str(c.get('case_key') or '')
+    direct=c.get('id') or c.get('qase_id') or (int(k[5:]) if k.startswith('QASE-') and k[5:].isdigit() else None)
+    if direct: return direct
+    return (imported_qase_ids() if imported is None else imported).get(k)
+
+def ba_changes(draft):
+    """Stage 4 (только чтение): история BA Update по кейсам из output/ba_updates.json для BA marker, фильтра и Diff.
+    Ничего не пишет и не входит в fingerprint кейса. base — с чем сравнивать текущий кейс: «до» последнего BA-изменения,
+    которое застало согласованную QA версию (approved), иначе «до» первого BA-изменения; у нового кейса base.kind='new'."""
+    doc=load(BA_UPDATES,{'updates':[]});cases=draft.get('cases') or [];cur={ckey(c,i):c for i,c in enumerate(cases)}
+    disc={str(x.get('id')):x for x in (load(DISCREPANCIES,{'items':[]}).get('items') or []) if isinstance(x,dict)}
+    evs={}
+    for u in (doc.get('updates') or []) if isinstance(doc,dict) else []:
+        if not isinstance(u,dict): continue
+        iid=str(u.get('issue_id') or '');ver=u.get('decision_version');iss=disc.get(iid) or {};rv=u.get('reviewer') or {}
+        dec=u.get('decision') if u.get('decision') is not None else (iss.get('decision') if iss.get('decision_version')==ver else None)
+        common={'issue':iid,'issue_title':iss.get('title') or iss.get('question') or '','decision_version':ver,'decision':dec,
+                'decision_ref':u.get('decision_ref') if u.get('decision') is not None else (iss.get('decision_ref') if iss.get('decision_version')==ver else None),
+                'run_id':u.get('run_id'),'applied_at':u.get('applied_at'),'reviewer':{'verdict':rv.get('verdict'),'summary':rv.get('summary')}}
+        notes=lambda k:[n for n in rv.get('notes') or [] if isinstance(n,dict) and str(n.get('key'))==k]
+        for ch in u.get('changed') or []:
+            if not isinstance(ch,dict): continue
+            k=str(ch.get('key'));evs.setdefault(k,[]).append({**common,'kind':'updated','reason':ch.get('reason'),'before':ch.get('before'),'before_approved':ch.get('before_approved'),
+                                                              'after':ch.get('after'),'after_fingerprint':ch.get('after_fingerprint'),'notes':notes(k)})
+        for cr in u.get('created') or []:
+            if not isinstance(cr,dict): continue
+            k=str(cr.get('key'));evs.setdefault(k,[]).append({**common,'kind':'created','reason':cr.get('reason'),'after':cr.get('case'),'after_fingerprint':cr.get('after_fingerprint'),'notes':notes(k)})
+        for rp in u.get('remove_proposals') or []:
+            if not isinstance(rp,dict): continue
+            k=str(rp.get('key'));evs.setdefault(k,[]).append({**common,'kind':'remove_proposal','reason':rp.get('reason'),'status':rp.get('status','pending'),
+                                                              'decided_at':rp.get('decided_at'),'decided_by':rp.get('decided_by'),'comment':rp.get('comment')})
+    out={};imported=imported_qase_ids() if evs else {}
+    for k,ev in evs.items():
+        content=[e for e in ev if e['kind'] in ('updated','created')]
+        for n,e in enumerate(content):  # старые записи без after: «после» = «до» следующего изменения
+            if e.get('after') is None and n+1<len(content) and content[n+1].get('before') is not None: e['after']=content[n+1]['before'];e['after_from']='next_before'
+        base=None
+        for e in content:
+            if e['kind']=='created': base={'kind':'new','issue':e['issue'],'decision_version':e['decision_version']}
+            elif base is None or e.get('before_approved') is True:
+                b=e.get('before')
+                base={'kind':'missing' if b is None else ('approved' if e.get('before_approved') else 'unapproved' if e.get('before_approved') is False else 'unknown'),
+                      'case':b,'issue':e['issue'],'decision_version':e['decision_version'],'applied_at':e.get('applied_at')}
+        last=content[-1] if content else None;pend=next((e for e in ev if e['kind']=='remove_proposal' and e['status']=='pending'),None)
+        out[k]={'key':k,'exists':k in cur,'kind':'new' if any(e['kind']=='created' for e in content) else 'updated' if content else 'removal',
+                'latest':{'issue':(last or ev[-1])['issue'],'decision_version':(last or ev[-1])['decision_version']},'base':base,'events':ev,
+                'pending_removal':pend,'fingerprint':case_fingerprint(cur[k]) if k in cur else None,'qase_id':qase_id_of(cur[k],imported) if k in cur else None}
+    return out
+
+def ba_unapproved():
+    """Изменённые и новые кейсы BA Update без согласования QA (Human Approval Gate): AI Reviewer PASS не заменяет Approve."""
+    draft=load(DRAFT,{'cases':[]});state=load(STATE,{'reviews':{}});rv=state.get('reviews') or {};out=[]
+    pos={ckey(c,i):c for i,c in enumerate(draft.get('cases') or [])}
+    for k,info in ba_changes(draft).items():
+        if not info['exists'] or info['kind']=='removal': continue
+        if effective_review(pos[k],rv.get(k) or {}).get('status')!='approved':
+            l=info['latest'];out.append(f"{k}: {'new test case' if info['kind']=='new' else 'test case changed'} by BA Update ({l['issue']} v{l['decision_version']}) awaits QA approval")
+    return out
+
+def ba_removal(payload):
+    """Stage 4: решение QA по предложению удаления (одно, не массово). confirm — кейс уходит из активного набора
+    (cases.json + cases_compact.json + review_state.json + ai_reviews.json) в output/removed_cases.json со снимком, Qase ID,
+    причиной и историей; в Qase ничего не удаляется. keep — кейс и его Approval не меняются, предложение закрыто.
+    Одна транзакция (txn_write) под _data_lock; устаревшая вкладка (другой fingerprint) или несохранённые правки → 409."""
+    key=str(payload.get('key') or '');action=payload.get('action');iid=str(payload.get('issue') or '');ver=payload.get('decision_version')
+    if action not in ('confirm','keep'): return 400,{'error':'action must be confirm or keep'}
+    if payload.get('confirm') is not True: return 400,{'error':'Explicit QA confirmation is required'}
+    comment=str(payload.get('comment') or '').strip()[:2000];P=ba_paths(ACTIVE_JOB)
+    with _data_lock:
+        if _ba['running']: return 409,{'error':'A BA Update is running — wait until it finishes, then decide.'}
+        bdoc=load(P['ba'],{'updates':[]});prop=upd=None
+        for u in bdoc.get('updates') or []:
+            if isinstance(u,dict) and str(u.get('issue_id'))==iid and u.get('decision_version')==ver:
+                for r in u.get('remove_proposals') or []:
+                    if isinstance(r,dict) and str(r.get('key'))==key and r.get('status','pending')=='pending': prop,upd=r,u
+        if prop is None: return 409,{'error':'This removal proposal was already decided or no longer exists. Reload the page.'}
+        draft=load(P['draft'],{'cases':[]});cases=draft.get('cases') or [];keys=[ckey(c,i) for i,c in enumerate(cases)]
+        case=cases[keys.index(key)] if key in keys else None
+        if case is not None and payload.get('fingerprint')!=case_fingerprint(case):
+            return 409,{'error':'The test case changed since this page was loaded. Reload and check it again.'}
+        if key in (load(P['session'],{'drafts':{}}).get('drafts') or {}):
+            return 409,{'error':f'{key} has unsaved Dashboard edits — save or discard them first.'}
+        now=now_iso();hist=(ba_changes(draft).get(key) or {}).get('events') or []
+        prop.update(status='confirmed' if action=='confirm' else 'kept',decided_at=now,decided_by='QA',comment=comment)
+        doc=load(P['disc'],{'items':[]})
+        for x in doc.get('items') or []:
+            if isinstance(x,dict) and str(x.get('id'))==iid:
+                x['history']=(list(x.get('history') or [])+[{'at':now,'source':'qa','changes':{'removal':{'key':key,'to':prop['status']}},
+                    'note':f"QA {'confirmed removal of' if action=='confirm' else 'kept'} {key} (BA Update v{ver})"+(f': {comment}' if comment else '')}])[-100:]
+        files=[(P['ba'],bdoc),(P['disc'],doc)]
+        if action=='confirm':
+            if case is None: return 409,{'error':f'{key} is not in the active test cases any more. Reload the page.'}
+            state=load(P['state'],{'reviews':{}});rec=(state.get('reviews') or {}).pop(key,None)
+            ai=load(P['ai'],{});ai=ai if isinstance(ai,dict) else {};ai_rec=ai.pop(key,None)
+            compact=load(P['compact'],None);ccase=None
+            if isinstance(compact,dict):
+                ccase=next((x for x in compact.get('cases') or [] if isinstance(x,dict) and x.get('key')==key),None)
+                compact={**compact,'cases':[x for x in compact.get('cases') or [] if not (isinstance(x,dict) and x.get('key')==key)]}
+            arch=load(P['removed'],{'cases':[]});arch=arch if isinstance(arch,dict) else {'cases':[]};arch.setdefault('cases',[])
+            arch['cases'].append({'key':key,'qase_id':qase_id_of(case),'removed_at':now,'removed_by':'QA','reason':prop.get('reason'),'issue':iid,'decision_version':ver,
+                                  'run_id':upd.get('run_id'),'qa_comment':comment,'case':case,'compact_case':ccase,'review':rec,'ai_review':ai_rec,'ba_history':hist,
+                                  'note':'Removed from the local active set only; the case in Qase (if any) was not changed.'})
+            files+=[(P['draft'],{**draft,'cases':[c for k,c in zip(keys,cases) if k!=key]}),(P['state'],state),(P['ai'],ai),(P['removed'],arch)]
+            if isinstance(compact,dict): files.append((P['compact'],compact))
+        try: txn_write(P,files,'removal-'+time.strftime('%Y%m%d%H%M%S'))
+        except Exception as e: return 500,{'error':'Not saved: writing the files failed ('+str(e)[:200]+'); nothing was changed.'}
+        drop_draft(key)
+    return 200,{'ok':True,'key':key,'status':prop['status']}
+
+def requirements_gate():
+    """Human Approval Gate для Requirements Review. Блокирует любой экспорт в Qase (JSON, скачивание, перевод, импорт):
+    согласованное решение, ещё не применённое к тест-кейсам (test_update not_started / updating / failed или другой хэш решения);
+    вопрос, источники которого изменились по смыслу и решение не переподтверждено (needs_reconfirmation);
+    нерассмотренное предложение AI удалить кейс. Записи без test_update (до V2) не блокируют."""
+    doc=load(DISCREPANCIES,{'items':[]});reasons=[]
+    for x in (doc.get('items') or []) if isinstance(doc,dict) else []:
+        if not isinstance(x,dict): continue
+        if x.get('needs_reconfirmation'):
+            reasons.append(f"{x.get('id')}: sources changed after the agreed resolution, reconfirm it with BA")
+        if x.get('status')!='resolved': continue
+        tu=x.get('test_update') or {}
+        if tu.get('state')=='updating':
+            reasons.append(f"{x.get('id')}: test cases are being updated for resolution v{x.get('decision_version') or 1}")
+        elif tu.get('state') in TEST_UPDATE_PENDING or (tu and tu.get('decision_hash')!=decision_hash(x.get('decision'))):
+            reasons.append(f"{x.get('id')}: agreed resolution v{x.get('decision_version') or 1} is not applied to test cases yet")
+    for r in pending_removals():
+        reasons.append(f"{r.get('key')}: removal proposed by BA Update ({r.get('issue')} v{r.get('decision_version')}) awaits a QA decision")
+    reasons+=ba_unapproved()
+    return {'blocked':bool(reasons),'reasons':reasons}
+
+def gate_error():
+    g=requirements_gate()
+    return ('Export is blocked by Requirements Review — '+'; '.join(g['reasons'][:5])+('…' if len(g['reasons'])>5 else '')+'. Resolve these items in Requirements Review first.') if g['blocked'] else None
 
 # Restore the last selected feature. A missing/deleted workspace safely falls back to legacy data.
 _initial_job=os.environ.get('QA_JOB') or load(ACTIVE_JOB_FILE,{}).get('job','legacy')
@@ -235,6 +455,22 @@ def case_fingerprint(case):
     """Human approval is valid only for the exact reviewed case content."""
     content = {k:v for k,v in case.items() if k not in ('case_key','ai_review','reviewer_notes')}
     return hashlib.sha256(json.dumps(content,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+
+STALE_MSG='This test case was changed after you opened it (in another tab, by BA Update or by a removal). Nothing was saved. Reload the test case and check the current version; your unsaved edits stay in this browser.'
+
+def stale_check(payload,case,i,state=None):
+    """Stage 5: защита от устаревшей вкладки. Клиент присылает версию кейса, которую видел QA: key (case_key),
+    fingerprint / base_fingerprint (case_fingerprint той версии) и, для решения, seen_status. Несовпадение → текст ошибки
+    (HTTP 409), иначе None. Поля необязательны: скрипты без них работают как раньше; Dashboard присылает их всегда."""
+    k=payload.get('key')
+    if k is not None and str(k)!=ckey(case,i): return 'The list of test cases changed (another tab removed or added a case). Nothing was saved. Reload the page.'
+    fp=payload.get('fingerprint',payload.get('base_fingerprint'))
+    if fp is not None and fp!=case_fingerprint(case): return STALE_MSG
+    seen=payload.get('seen_status')
+    if seen is not None and state is not None:
+        cur=effective_review(case,(state.get('reviews') or {}).get(ckey(case,i)) or {}).get('status','pending')
+        if seen!=cur: return f'The QA decision of this test case was changed in another tab (now {cur}). Nothing was saved. Reload the test case.'
+    return None
 
 LEGACY_EDITED_COMMENT = 'Edited — needs review'  # старый автотекст; теперь вместо него флаг edited
 
@@ -326,6 +562,8 @@ def build_qase_export():
     meta={'fingerprint':fp,'generated_at':now_iso(),'count':len(approved),'total':total,'partial':len(approved)<total,'path':str(QASE_JSON.relative_to(ROOT)),'valid':False,'errors':[]}
     def fail(errors):
         meta['errors']=errors[:50];write(EXPORT_META,meta);return {'ok':False,'export':export_status(draft,state),'errors':meta['errors']}
+    if gate_error():  # бизнес-ограничение, а не ошибка сборки: export_meta (готовый/устаревший JSON) не трогаем
+        return {'ok':False,'blocked':True,'export':export_status(draft,state),'errors':[gate_error()]}
     if not approved: return fail(['No approved test cases'])
     if invalid: return fail(['Structural validation failed: '+x for x in invalid])
     write(APPROVED,{'project':draft.get('project',''),'suite_path':draft.get('suite_path',[]),'cases':[c for _,c in approved]})
@@ -376,25 +614,34 @@ def translation_status(draft,state,job=None):
         return {'state':'ready' if ok else 'stale',**info}
     return {'state':'failed' if fresh else 'stale',**info}
 
-def _claude_translate(chunk):
-    """Один вызов CLI: JSON на вход, JSON на выход. Без инструментов и MCP, во временном каталоге (без CLAUDE.md проекта)."""
+def _claude_call(system,instruction,payload,timeout,model):
+    """Один вызов локального Claude Code CLI: JSON на вход, текст ответа на выход. Без инструментов и MCP, во временном каталоге
+    (без CLAUDE.md проекта и без сохранения сессии). Используется переводом и BA Update."""
     import subprocess,tempfile
     exe=claude_bin()
-    if not exe: raise RuntimeError('Claude Code CLI (claude) not found. Install Claude Code or translate in chat: ask Claude to translate the approved cases.')
-    with tempfile.TemporaryDirectory(prefix='qa-translate-') as tmp:
-        r=subprocess.run([exe,'-p','--model',os.environ.get('QA_TRANSLATE_MODEL','sonnet'),'--tools','','--strict-mcp-config','--no-session-persistence',
-                          '--output-format','json','--system-prompt',TRANSLATE_PROMPT.read_text(encoding='utf-8'),'Translate this JSON:'],
-                         input=json.dumps(chunk,ensure_ascii=False),cwd=tmp,capture_output=True,text=True,timeout=TRANSLATE_TIMEOUT_S)
+    if not exe: raise RuntimeError('Claude Code CLI (claude) not found. Install Claude Code or run this step in chat with Claude.')
+    with tempfile.TemporaryDirectory(prefix='qa-cli-') as tmp:
+        r=subprocess.run([exe,'-p','--model',model,'--tools','','--strict-mcp-config','--no-session-persistence',
+                          '--output-format','json','--system-prompt',system,instruction],
+                         input=json.dumps(payload,ensure_ascii=False),cwd=tmp,capture_output=True,text=True,timeout=timeout)
     try: res=json.loads(r.stdout)
     except json.JSONDecodeError: raise RuntimeError('Claude Code CLI failed: '+((r.stderr or r.stdout).strip()[-500:] or f'exit code {r.returncode}'))
     text=str(res.get('result') or '')
     if res.get('is_error') or r.returncode:
         if re.search(r'authenticat|log ?in|oauth|api key',text,re.I):
-            raise RuntimeError('Claude Code CLI is not signed in ('+text[:200]+'). Open Terminal, run claude and sign in with /login, then click Import to Qase again.')
+            raise RuntimeError('Claude Code CLI is not signed in ('+text[:200]+'). Open Terminal, run claude and sign in with /login, then try again.')
         raise RuntimeError('Claude Code CLI error: '+text[:500])
+    return text
+
+def _json_object(text,what):
     m=re.search(r'\{.*\}',text,re.S)
-    if not m: raise RuntimeError('Translation is not JSON: '+text[:300])
-    out=json.loads(m.group(0))
+    if not m: raise RuntimeError(what+' is not JSON: '+text[:300])
+    try: return json.loads(m.group(0))
+    except json.JSONDecodeError as e: raise RuntimeError(f'{what} is not valid JSON ({e.msg}): '+text[:300])
+
+def _claude_translate(chunk):
+    out=_json_object(_claude_call(TRANSLATE_PROMPT.read_text(encoding='utf-8'),'Translate this JSON:',chunk,TRANSLATE_TIMEOUT_S,
+                                  os.environ.get('QA_TRANSLATE_MODEL','sonnet')),'Translation')
     if not isinstance(out,dict) or set(out)!=set(chunk): raise RuntimeError('Translation returned different case numbers')
     return out
 
@@ -430,6 +677,7 @@ def _translate_worker(job,fp,started):
 def start_translation():
     """Только когда ВСЕ кейсы Approved. RU Qase JSON пересобирается, если он не актуален."""
     if _translate['running'] or _qimport['running']: return {'ok':False,'error':'Translation or Qase import is already running'}
+    if gate_error(): return {'ok':False,'error':gate_error()}
     draft=load(DRAFT,{'cases':[]});state=load(STATE,{'reviews':{}});rv=state.get('reviews',{})
     cs=draft.get('cases',[]);appr=sum(effective_review(c,rv.get(ckey(c,i),{})).get('status')=='approved' for i,c in enumerate(cs))
     if not cs or appr!=len(cs): return {'ok':False,'error':f'Approve all test cases first: {appr} of {len(cs)} approved'}
@@ -441,6 +689,462 @@ def start_translation():
     write(translate_paths(job)['meta'],{'state':'running','fingerprint':export_fingerprint(draft,state),'started_at':started,'step':'starting','errors':[]})
     threading.Thread(target=_translate_worker,args=(job,export_fingerprint(draft,state),started),daemon=True).start()
     return {'ok':True,'translation':translation_status(draft,state,job)}
+
+# ---------------- BA Update: Apply & Update Test Cases (Requirements Review V2, Stage 3) ----------------
+# Кнопка в карточке вопроса → фоновая задача (одна на сервер): решение BA → test-case-generator (режим BA UPDATE, вызов CLI без
+# инструментов) → Python-проверки и lint_cases.lint() только для изменённых/новых кейсов → test-case-reviewer (без инструментов) →
+# проверка конфликтов → атомарная запись cases.json + cases_compact.json + review_state.json + ba_updates.json + discrepancies.json.
+# Любая ошибка — кейсы не меняются, test_update=failed с причиной, Retry Update. В Qase ничего не отправляется.
+BA_TIMEOUT_S=int(os.environ.get('QA_BA_TIMEOUT_S','900'))
+BA_MODEL=os.environ.get('QA_BA_MODEL','sonnet')
+BA_RULE_SECTIONS=('Business rules','Case granularity','Suite structure','Case quality')
+BA_KEY_RE=re.compile(r'[A-Z][A-Z0-9]*(?:-[A-Z0-9]+){1,5}')
+BA_CASE_FIELDS={'key','ac','title','description','preconditions','postconditions','priority','level','layer','tags','open_questions','steps','suite','platform','work_item'}
+PLATFORM_SLUGS={o.get('slug') for o in (load(ROOT/'qa_config.json',{}).get('review_fields') or {}).get('platform',[]) if o.get('slug')}
+_ba={'running':None}          # {'job','issue','run_id'} — одна задача BA Update на сервер
+_data_lock=threading.RLock()  # запись кейсов/решений из Dashboard и фиксация BA Update не пересекаются
+
+def ba_paths(job):
+    b=job_base(job)
+    return {'draft':b/'output/draft/cases.json','compact':b/'work/cases_compact.json','state':b/'output/review_state.json','session':b/'output/review_session.json',
+            'disc':b/'work/discrepancies.json','ba':b/'output/ba_updates.json','txn':b/'output/.ba_update_txn.json','ac':b/'work/ac.json','ai':b/'output/ai_reviews.json',
+            'removed':b/'output/removed_cases.json'}
+
+def ac_tokens(ref):
+    return {t.rstrip(':') for t in re.split(r'[;,\s]+',str(ref or '')) if t}
+
+def linked_case_keys(issue,cases):
+    """Отправная точка анализа — только существующие связи: affected_test_cases и точные ID AC в source_ref кейса."""
+    keys=[ckey(c,i) for i,c in enumerate(cases)];out=[]
+    for x in issue.get('affected_test_cases') or []:
+        k=str(x.get('key') if isinstance(x,dict) else x)
+        if k in keys and k not in out: out.append(k)
+    reqs=set(issue.get('affected_requirements') or [])
+    for i,c in enumerate(cases):
+        if reqs & ac_tokens(c.get('source_ref')) and keys[i] not in out: out.append(keys[i])
+    return out
+
+def platform_gaps(compact,cases):
+    """D1: до вызова AI — у фичи должна быть Platform (корень cases_compact.json) или Platform у каждого кейса
+    (compact или поле Platform в Dashboard). Иначе новый кейс получить Platform не из чего — AI не вызывается.
+    Возвращает ключи кейсов без Platform ([] — всё в порядке)."""
+    if (compact or {}).get('platform'): return []
+    plat_id=(load(ROOT/'qa_config.json',{}).get('platform_field') or {}).get('id',4)
+    with_draft={ckey(c,i) for i,c in enumerate(cases) if any(isinstance(f,dict) and f.get('id')==plat_id and f.get('value') for f in c.get('custom_fields') or [])}
+    return [x.get('key') for x in (compact or {}).get('cases') or [] if isinstance(x,dict) and not x.get('platform') and x.get('key') not in with_draft]
+
+BA_STOP={w[:6] for w in ('который','которая','которые','должен','должна','должно','нужно','можно','после','перед','только','также','если','этот','этой','этого','этом',
+    'когда','чтобы','будет','будут','всегда','сразу','через','клиент','клиента','менеджер','кейса','кейсы','проверить','проверка','открыть','нажать','страница',
+    'отображается','ожидаемый','результат','шаг','шаги','with','that','this','from','have','after','before','should','must','will','when','client','test','case')}
+def _stems(text):
+    return {w[:6] for w in re.findall(r'[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё0-9-]{3,}',str(text or '').lower())}-BA_STOP
+
+def impact_candidates(issue,current,linked,related,ba_doc,limit=5):
+    """D3: дополнительные потенциально затронутые кейсы без прямой связи issue → AC → кейс (детерминированно, без AI):
+    общие AC с источниками вопроса, кейсы, изменённые по связанным решениям BA, и совпадение терминов вопроса/решения
+    с текстом кейса (термины, встречающиеся почти во всех кейсах, не учитываются). Генератор получает их целиком."""
+    refs={t for s in issue.get('sources') or [] if isinstance(s,dict) for t in ac_tokens(s.get('reference'))}
+    ac_set=set(issue.get('affected_requirements') or [])|{t for t in refs if re.search(r'AC-\d+$',t)}
+    rel_ids={r.get('id') for r in related}
+    by_rel={c['key'] for u in (ba_doc or {}).get('updates') or [] if u.get('issue_id') in rel_ids for c in (u.get('changed') or [])+(u.get('created') or [])}
+    q=' '.join(str(x or '') for x in (issue.get('title'),issue.get('question'),issue.get('context'),issue.get('decision')))
+    q+=' '+' '.join(str(s.get('quote') or '')+' '+' '.join(map(str,s.get('values') or [])) for s in issue.get('sources') or [] if isinstance(s,dict))
+    qs=_stems(q);texts={k:_stems(' '.join([c.get('title') or '',c.get('description') or '',c.get('preconditions') or '']+[' '.join(map(str,st)) for st in c.get('steps') or []])) for k,c in current.items()}
+    n=max(len(texts),1);common={w for w in qs if sum(w in t for t in texts.values())>max(2,n*0.6)}
+    out=[]
+    for k,c in current.items():
+        if k in linked: continue
+        ac=sorted(ac_set&set(c.get('ac') or []));hits=sorted((qs&texts[k])-common);why=[]
+        if ac: why.append('shares '+', '.join(ac))
+        if k in by_rel: why.append('changed by a related BA decision')
+        if len(hits)>=3: why.append('mentions '+', '.join(hits[:6]))
+        if why: out.append((3*len(ac)+3*(k in by_rel)+len(hits),k,'; '.join(why)))
+    return [{'key':k,'reason':why} for _,k,why in sorted(out,key=lambda x:(-x[0],x[1]))[:limit]]
+
+def ba_rules_excerpt():
+    text=(ROOT/'QA_AGENT_RULES.md').read_text(encoding='utf-8')
+    return '\n\n'.join(part.strip() for part in re.split(r'(?m)^(?=## )',text) if any(part.startswith('## '+h) for h in BA_RULE_SECTIONS))
+
+def ba_agent_prompt(name,mode):
+    """Системный промпт = существующий агент (.claude/agents/<name>.md) + выдержка QA_AGENT_RULES.md. Новых агентов нет."""
+    body=re.sub(r'\A---.*?---\s*','',(ROOT/f'.claude/agents/{name}.md').read_text(encoding='utf-8'),flags=re.S)
+    return (f'MODE: {mode}. Tool-less call: you cannot read files, run scripts or contact any service (Qase included); everything you need '
+            'is in the input JSON. Follow the «BA UPDATE» section of the instructions below and reply with exactly one JSON object, no prose.\n\n'
+            +body+'\n\n# QA_AGENT_RULES.md (excerpt)\n\n'+ba_rules_excerpt())
+
+def ba_script(cmd,payload,job):
+    import subprocess
+    env=os.environ.copy()
+    if job=='legacy': env.pop('QA_JOB',None)
+    else: env['QA_JOB']=job
+    r=subprocess.run([sys.executable,'scripts/ba_update.py',cmd],input=json.dumps(payload,ensure_ascii=False),cwd=ROOT,env=env,capture_output=True,text=True,timeout=180)
+    if r.returncode: raise RuntimeError(f'ba_update.py {cmd} failed: '+(r.stderr or r.stdout).strip()[-800:])
+    return json.loads(r.stdout)
+
+def _file_hash(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
+
+def related_issues(doc,issue,ac_ids,keys):
+    """Другие вопросы Requirements Review по тем же AC / кейсам: согласованные решения нельзя нарушать, открытые — нельзя молча решать."""
+    out=[]
+    for x in doc.get('items') or []:
+        if not isinstance(x,dict) or x.get('id')==issue.get('id'): continue
+        if set(x.get('affected_requirements') or []) & ac_ids or {str(k) for k in x.get('affected_test_cases') or [] if not isinstance(k,dict)} & keys:
+            out.append({k:x.get(k) for k in ('id','type','title','question','status','decision','decision_version')})
+    return out
+
+def ba_signature(items):
+    return sorted((x['id'],x.get('status'),x.get('decision_version'),decision_hash(x.get('decision'))) for x in items)
+
+def compact_for_save(case,key):
+    """Ручная правка QA → новый work/cases_compact.json (те же правила, что у BA Update: ba_update.py to_compact).
+    (200, compact) — правка переносится без потерь; (200, None) — compact нет (старый формат), сохраняется только draft;
+    иначе ошибка: ничего не пишется, введённые данные остаются в форме Dashboard."""
+    if not COMPACT.exists(): return 200,None
+    compact=load(COMPACT,None)
+    if not isinstance(compact,dict) or not isinstance(compact.get('cases'),list):
+        return 409,{'error':'Not saved: work/cases_compact.json is not readable, so the edit cannot be kept in both files. Your edits stay in the form.'}
+    if key not in {x.get('key') for x in compact['cases'] if isinstance(x,dict)}:
+        return 409,{'error':f'Not saved: {key} is not in work/cases_compact.json, so build_qase.py would lose the edit. Your edits stay in the form.'}
+    try: conv=ba_script('to_compact',{'cases':[case],'compact':compact},ACTIVE_JOB)
+    except Exception as e: return 500,{'error':'Not saved: the edit could not be converted for work/cases_compact.json ('+str(e)[:300]+'). Your edits stay in the form.'}
+    lossy=(conv.get('lossy') or {}).get(key)
+    if lossy:
+        return 422,{'error':'Not saved: these fields cannot be stored in work/cases_compact.json without loss: '+', '.join(lossy[:8])+'. Your edits stay in the form; change or revert these fields and save again.','lossy':lossy}
+    new=conv['cases'][0]
+    return 200,{**compact,'cases':[new if isinstance(x,dict) and x.get('key')==key else x for x in compact['cases']]}
+
+def txn_write(P,files,run_id):
+    """Согласованная запись нескольких файлов: всё готовится во временных файлах, оригиналы копируются, журнал фиксирует операцию.
+    Сбой посередине → откат к оригиналам (txn_rollback), в т.ч. после перезапуска сервера по оставшемуся журналу."""
+    journal={'run_id':run_id,'started_at':now_iso(),'files':[]}
+    for path,value in files:
+        path.parent.mkdir(parents=True,exist_ok=True)
+        tmp=path.with_name(path.name+'.ba-new');tmp.write_text(json.dumps(value,ensure_ascii=False,indent=2),encoding='utf-8')
+        bak=path.with_name(path.name+'.ba-bak') if path.exists() else None
+        if bak: shutil.copy2(path,bak)
+        journal['files'].append({'path':str(path),'tmp':str(tmp),'backup':str(bak) if bak else None})
+    write(P['txn'],journal)
+    hook=os.environ.get('QA_BA_TEST_FAIL_AT','')  # только для автотестов: имитация сбоя записи / падения процесса
+    try:
+        for n,f in enumerate(journal['files']):
+            if hook==f'replace:{n}': raise OSError('Simulated write failure')
+            if hook==f'crash:{n}': os._exit(3)
+            os.replace(f['tmp'],f['path'])
+    except Exception:
+        txn_rollback(P);raise
+    for f in journal['files']:
+        if f['backup']: Path(f['backup']).unlink(missing_ok=True)
+    P['txn'].unlink(missing_ok=True)
+
+def txn_rollback(P):
+    journal=load(P['txn'],None)
+    if not journal: return False
+    for f in journal.get('files') or []:
+        path=Path(f['path'])
+        if f.get('backup') and Path(f['backup']).exists(): os.replace(f['backup'],path)
+        elif not f.get('backup'): path.unlink(missing_ok=True)
+        Path(f['tmp']).unlink(missing_ok=True)
+    P['txn'].unlink(missing_ok=True)
+    return True
+
+def ba_set_update(P,iid,run_id,**fields):
+    """Меняет test_update только своего запуска (run_id): если решение пересохранили во время обновления, состояние новой версии
+    не перезаписывается — запуск отмечается в last_run и истории."""
+    with _data_lock:
+        doc=load(P['disc'],{'items':[]});x=next((i for i in doc.get('items') or [] if isinstance(i,dict) and str(i.get('id'))==str(iid)),None)
+        if x is None: return None
+        tu=dict(x.get('test_update') or {})
+        if tu.get('run_id')==run_id: tu.update(fields)
+        else: tu['last_run']=fields.get('last_run') or tu.get('last_run')
+        x['test_update']=tu
+        if fields.get('history_note'):
+            tu.pop('history_note',None)
+            x['history']=(list(x.get('history') or [])+[{'at':now_iso(),'source':'ba_update','changes':{'test_update':{'from':'updating','to':tu.get('state')}},'note':fields['history_note']}])[-100:]
+        write(P['disc'],doc);return x
+
+def recover_ba_updates(job=None):
+    """После перезапуска Dashboard: незавершённая запись откатывается по журналу, обновление не остаётся в updating навсегда."""
+    job=job or ACTIVE_JOB;P=ba_paths(job)
+    with _data_lock:
+        rolled=txn_rollback(P) if P['txn'].exists() else False
+        run=_ba['running']
+        doc=load(P['disc'],{'items':[]});changed=False
+        for x in doc.get('items') or [] if isinstance(doc,dict) else []:
+            tu=(x.get('test_update') or {}) if isinstance(x,dict) else {}
+            if tu.get('state')=='updating' and not (run and run['job']==job and run['run_id']==tu.get('run_id')):
+                msg='Update was interrupted (Dashboard restarted or the process stopped). Test cases were not changed. Click Retry Update.'
+                tu.update(state='failed',finished_at=now_iso(),errors=[msg],last_run={**(tu.get('last_run') or {}),'outcome':'failed','errors':[msg],'finished_at':now_iso()})
+                x['history']=(list(x.get('history') or [])+[{'at':now_iso(),'source':'ba_update','changes':{'test_update':{'from':'updating','to':'failed'}},'note':msg+(' Partial write rolled back.' if rolled else '')}])[-100:]
+                changed=True
+        if changed: write(P['disc'],doc)
+
+def ba_validate_generation(out,current,version,lossy,linked,allowed=None,platforms=None):
+    """Детерминированная проверка ответа генератора (до ревьюера и до записи). current — все кейсы в компактном виде.
+    allowed — кейсы, полное содержимое которых генератор получил: менять / предлагать к удалению можно только их; прочие
+    ключи возвращаются в needs (сервер один раз передаёт их целиком и повторяет вызов). platforms — (Platform фичи,
+    Platform существующих кейсов): у фичи без Platform новый кейс обязан взять одну из Platform существующих кейсов."""
+    errs=[];needs=[];allowed=set(current) if allowed is None else set(allowed)
+    if not isinstance(out,dict): return None,['Generator answer is not a JSON object'],[]
+    outcome=out.get('outcome');rationale=str(out.get('rationale') or '').strip()
+    for r in out.get('needs_context') or []:
+        k=str((r.get('key') if isinstance(r,dict) else r) or '')
+        if k in current and k not in allowed and k not in needs: needs.append(k)
+    if outcome=='needs_context' and needs: return None,[],needs
+    if outcome not in ('changes','no_changes'): errs.append('outcome must be changes or no_changes')
+    if not rationale: errs.append('rationale is required')
+    if out.get('decision_version')!=version: errs.append(f'decision_version {out.get("decision_version")!r} does not match the current resolution v{version}')
+    upd=out.get('updated') or [];new=out.get('created') or [];rem=out.get('remove_proposals') or []
+    if not all(isinstance(v,list) for v in (upd,new,rem)): return None,errs+['updated / created / remove_proposals must be lists'],needs
+    if outcome=='no_changes' and (upd or new or rem): errs.append('no_changes must not contain updated, created or remove_proposals')
+    res={'updated':[],'created':[],'remove_proposals':[],'rationale':rationale,'outcome':outcome};seen=set()
+    def check_case(c,key,what):
+        e=[]
+        if not isinstance(c,dict): return [f'{what}: case must be an object']
+        extra=set(c)-BA_CASE_FIELDS
+        if extra: e.append(f'{what}: fields not allowed in a compact case: {", ".join(sorted(extra))} (Qase ID, status and Qase fields are set by Python and QA)')
+        if c.get('key')!=key: e.append(f'{what}: case key must stay {key}')
+        if not isinstance(c.get('steps'),list) or not c['steps'] or not all(isinstance(st,list) and len(st)==3 for st in c['steps']): e.append(f'{what}: steps must be [action, data, expected_result]')
+        return e
+    for u in upd:
+        k=str((u or {}).get('key') or '')
+        if k not in current: errs.append(f'updated: unknown test case {k or "(no key)"} — new cases go to created'); continue
+        if k not in allowed:
+            if k not in needs: needs.append(k)
+            continue
+        if k in seen: errs.append(f'{k}: listed twice'); continue
+        seen.add(k)
+        if not str(u.get('reason') or '').strip(): errs.append(f'{k}: reason is required for every changed case')
+        if k in lossy: errs.append(f'{k}: has Dashboard-only fields ({", ".join(lossy[k][:5])}) that the compact format cannot keep — update it manually')
+        e=check_case(u.get('case'),k,k);errs+=e
+        if not e and json.dumps(u['case'],sort_keys=True,ensure_ascii=False)!=json.dumps(current[k],sort_keys=True,ensure_ascii=False):
+            res['updated'].append({'key':k,'reason':str(u['reason']).strip(),'case':u['case'],'linked':k in linked})
+    for n in new:
+        c=(n or {}).get('case') if isinstance(n,dict) else None;k=str((c or {}).get('key') or '') if isinstance(c,dict) else ''
+        if not BA_KEY_RE.fullmatch(k) or k.startswith('QASE-'): errs.append(f'created: key {k or "(none)"} must look like FEATURE-AREA-NNN and must not be a Qase ID'); continue
+        if k in current or k in seen: errs.append(f'created: key {k} already exists'); continue
+        seen.add(k)
+        if not str(n.get('reason') or '').strip(): errs.append(f'{k}: reason is required for a new case')
+        e=check_case(c,k,k)
+        if not e and platforms is not None:
+            root,have=platforms;p=c.get('platform')
+            if p and p not in PLATFORM_SLUGS: e.append(f'{k}: platform {p!r} must be one of {", ".join(sorted(PLATFORM_SLUGS))}')
+            elif not root and not p: e.append(f'{k}: the feature has no Platform — a new case must set platform to one of the existing cases\' platforms ({", ".join(sorted(have)) or "none"})')
+            elif not root and p not in have: e.append(f'{k}: platform {p!r} is not used by any existing case of this feature ({", ".join(sorted(have))}) — not invented')
+        errs+=e
+        if not e: res['created'].append({'key':k,'reason':str(n['reason']).strip(),'case':c})
+    for r in rem:
+        k=str((r or {}).get('key') or '') if isinstance(r,dict) else ''
+        if k not in current: errs.append(f'remove_proposals: unknown test case {k or "(no key)"}'); continue
+        if k not in allowed:
+            if k not in needs: needs.append(k)
+            continue
+        if k in seen: errs.append(f'{k}: cannot be changed and proposed for removal at once'); continue
+        if not str(r.get('reason') or '').strip(): errs.append(f'{k}: reason is required for a removal proposal'); continue
+        seen.add(k);res['remove_proposals'].append({'key':k,'reason':str(r['reason']).strip(),'status':'pending'})
+    if outcome=='changes' and not (res['updated'] or res['created'] or res['remove_proposals']) and not errs and not needs:
+        res['outcome']='no_changes'  # генератор вернул кейсы без изменений
+    return res,errs,needs
+
+def _ba_worker(job,iid,run_id):
+    P=ba_paths(job);step={'v':'preparing'}
+    def progress(name): step['v']=name;ba_set_update(P,iid,run_id,step=name);touch()
+    def fail(errors,**extra):
+        msg=[str(e)[:1500] for e in errors][:30]
+        last={'run_id':run_id,'outcome':'failed','step':step['v'],'errors':msg,'finished_at':now_iso(),**extra}
+        ba_set_update(P,iid,run_id,state='failed',finished_at=now_iso(),errors=msg,last_run=last,history_note=f'BA Update failed at {step["v"]}: '+'; '.join(msg)[:400]+' Test cases were not changed.')
+        print(f'✗ BA Update {iid}: '+'; '.join(msg)[:300],flush=True)
+    try:
+        # 1. Снимок данных и контекст
+        draft=load(P['draft'],{'cases':[]});compact=load(P['compact'],None);state=load(P['state'],{'reviews':{}})
+        doc=load(P['disc'],{'items':[]});ac_doc=load(P['ac'],{'items':[]})
+        if not compact: return fail(['work/cases_compact.json not found: BA Update keeps cases.json and cases_compact.json in sync'])
+        issue=next((x for x in doc.get('items') or [] if isinstance(x,dict) and str(x.get('id'))==iid),None)
+        if not issue: return fail(['Requirements issue not found'])
+        version=issue.get('decision_version');dhash=decision_hash(issue.get('decision'))
+        cases=draft.get('cases') or [];keys=[ckey(c,i) for i,c in enumerate(cases)];by_key=dict(zip(keys,cases))
+        snap={k:case_fingerprint(c) for k,c in by_key.items()}
+        linked=linked_case_keys(issue,cases)
+        conv=ba_script('to_compact',{'cases':cases,'compact':compact},job)
+        current={c['key']:c for c in conv['cases']};lossy=conv.get('lossy') or {}
+        ac_scope=set(issue.get('affected_requirements') or []).union(*[set(current[k].get('ac') or []) for k in linked]) if linked else set(issue.get('affected_requirements') or [])
+        related=related_issues(doc,issue,ac_scope,set(linked));rel_sig=ba_signature(related)
+        feature={'suite_path':compact.get('suite_path'),'work_item':compact.get('work_item'),'platform':compact.get('platform')}
+        acs=[{k:a.get(k) for k in ('id','quote','kind')} for a in ac_doc.get('items',[])[:300] if isinstance(a,dict)]
+        iss={k:issue.get(k) for k in ('id','type','title','question','context','sources','affected_requirements','impact')}
+        dec={'text':issue.get('decision'),'version':version,'reference':issue.get('decision_ref')}
+        # Impact analysis (D3): прямые связи + кандидаты по AC источников, связанным решениям BA и тексту; их генератор получает целиком
+        cands=impact_candidates({**issue,'decision':issue.get('decision')},current,set(linked),related,load(P['ba'],{'updates':[]}))
+        platforms=(compact.get('platform'),{x.get('platform') for x in current.values() if x.get('platform')})
+        def gen_input(cands):
+            full=set(linked)|{x['key'] for x in cands}
+            return {'mode':'BA_UPDATE','feature':feature,'issue':iss,'decision':dec,'linked_cases':[current[k] for k in linked],
+                    'candidate_cases':[{'reason':x['reason'],'case':current[x['key']]} for x in cands],
+                    'other_cases':[{f:current[k].get(f) for f in ('key','title','ac','level','suite','platform')} for k in keys if k not in full],
+                    'acceptance_criteria':acs,'related_issues':related},full
+        # 2. Generator (не больше двух вызовов: второй — только если ему нужно полное содержимое ещё каких-то кейсов)
+        for attempt in (1,2):
+            gen_in,full=gen_input(cands)
+            progress('generating')
+            out=_json_object(_claude_call(ba_agent_prompt('test-case-generator','BA_UPDATE_GENERATOR'),'BA UPDATE: update the test cases for this agreed resolution. Input JSON:',
+                                          gen_in,BA_TIMEOUT_S,BA_MODEL),'Generator answer')
+            progress('validating')
+            res,errs,needs=ba_validate_generation(out,current,version,lossy,linked,full,platforms)
+            if not needs: break
+            if attempt==2:
+                return fail([f'Generator wants to change {", ".join(needs)} without having its full content, so nothing was written. Retry Update; '
+                             'if it repeats, link these test cases to the question (affected test cases) and apply again.'])
+            cands=cands+[{'key':k,'reason':'requested by the AI Generator'} for k in needs if k not in full]
+        if errs: return fail(['Generator answer rejected: '+e for e in errs])
+        if res['outcome']=='no_changes':
+            last={'run_id':run_id,'outcome':'no_changes','rationale':res['rationale'],'finished_at':now_iso(),'linked':linked,'decision_version':version}
+            ba_set_update(P,iid,run_id,state='not_started',finished_at=now_iso(),errors=[],last_run=last,
+                          history_note='BA Update: AI found no test case changes needed — waiting for QA confirmation.')
+            print(f'✓ BA Update {iid}: изменений не требуется (ждёт подтверждения QA).',flush=True);return
+        changed={u['key']:u for u in res['updated']};created={n['key']:n for n in res['created']}
+        cand={**compact,'cases':[]};base={**compact,'cases':[]}
+        for c in compact.get('cases') or []:
+            k=c.get('key');base['cases'].append(current.get(k,c) if k in changed else c)
+            cand['cases'].append(changed[k]['case'] if k in changed else c)
+        missing=[k for k in changed if k not in {c.get('key') for c in compact.get('cases') or []}]
+        for k in missing: base['cases'].append(current[k]);cand['cases'].append(changed[k]['case'])
+        cand['cases']+=[n['case'] for n in res['created']]
+        lint=ba_script('lint',{'base':base,'cand':cand,'only':list(changed)+list(created)},job)
+        if lint['new_errors']: return fail(['Lint (lint_cases.py --only): '+e for e in lint['new_errors']])
+        # 3. Reviewer — только изменённые и новые кейсы
+        rev={'verdict':'PASS','summary':'Only removal proposals: the test cases themselves are not changed.','findings':[]}
+        if changed or created:
+            progress('reviewing')
+            rev_in={'mode':'BA_UPDATE_REVIEW','feature':feature,'issue':iss,'decision':dec,
+                    'changes':[{'key':k,'reason':u['reason'],'before':current[k],'after':u['case']} for k,u in changed.items()],
+                    'created':[{'reason':n['reason'],'case':n['case']} for n in res['created']],'remove_proposals':res['remove_proposals'],
+                    'other_cases':[{f:current[k].get(f) for f in ('key','title','ac','level','suite')} for k in keys if k not in changed],
+                    'acceptance_criteria':acs,'related_issues':related}
+            rev=_json_object(_claude_call(ba_agent_prompt('test-case-reviewer','BA_UPDATE_REVIEWER'),'BA UPDATE REVIEW: check only these changed and new test cases. Input JSON:',
+                                          rev_in,BA_TIMEOUT_S,BA_MODEL),'Reviewer answer')
+            if not isinstance(rev,dict) or rev.get('verdict') not in ('PASS','NEEDS_FIX','NEEDS_CLARIFICATION'):
+                return fail(['Reviewer answer has no valid verdict (PASS / NEEDS_FIX / NEEDS_CLARIFICATION)'])
+            fs=[x for x in rev.get('findings') or [] if isinstance(x,dict)]
+            blocking=[x for x in fs if x.get('blocking') is not False];notes=[x for x in fs if x.get('blocking') is False]
+            # D2: блокируют только замечания по самому изменению; замечания вне scope BA Update (blocking: false) сохраняются как заметки
+            if (rev['verdict']!='PASS' and (blocking or not fs)) or (rev['verdict']=='PASS' and blocking):
+                f=[f"{x.get('key','')}: {x.get('comment','')}".strip(': ') for x in blocking]
+                return fail([f"Reviewer verdict {rev['verdict']}: {rev.get('summary') or ''}".strip()]+f+([f'Not blocking: {len(notes)} note(s) outside this update'] if notes else []),
+                            reviewer={'verdict':rev['verdict'],'summary':rev.get('summary'),'findings':fs[:30]})
+            rev={**rev,'notes':notes[:30]}
+        # 4. Сборка новых файлов (во временной памяти) и проверка конфликтов перед записью
+        progress('saving')
+        conv=ba_script('to_draft',{'compact':cand,'keys':list(changed)+list(created),'old':{k:by_key[k] for k in changed}},job)['cases']
+        with _data_lock:
+            doc2=load(P['disc'],{'items':[]});issue2=next((x for x in doc2.get('items') or [] if isinstance(x,dict) and str(x.get('id'))==iid),None) or {}
+            draft2=load(P['draft'],{'cases':[]});state2=load(P['state'],{'reviews':{}});sess=load(P['session'],{'drafts':{}})
+            cases2=draft2.get('cases') or [];keys2=[ckey(c,i) for i,c in enumerate(cases2)];by2=dict(zip(keys2,cases2))
+            conflicts=[]
+            if issue2.get('status')!='resolved' or issue2.get('decision_version')!=version or decision_hash(issue2.get('decision'))!=dhash:
+                conflicts.append(f'the agreed resolution changed during the update (now v{issue2.get("decision_version")})')
+            if (issue2.get('test_update') or {}).get('run_id')!=run_id: conflicts.append('another update or decision replaced this run')
+            if ba_signature(related_issues(doc2,issue2 or issue,ac_scope,set(linked)))!=rel_sig: conflicts.append('a related Requirements Review decision changed during the update')
+            for k in set(linked)|set(changed)|{r['key'] for r in res['remove_proposals']}:
+                if k not in by2 or case_fingerprint(by2[k])!=snap.get(k): conflicts.append(f'{k} was edited in Dashboard during the update')
+                if k in (sess.get('drafts') or {}): conflicts.append(f'{k} has unsaved Dashboard edits — save or discard them')
+            for k in created:
+                if k in by2: conflicts.append(f'{k} already exists')
+            # compact перечитывается: правки QA в других кейсах, сохранённые во время обновления, не затираются
+            compact2=load(P['compact'],None) or {};c2={x.get('key'):x for x in compact2.get('cases') or [] if isinstance(x,dict)}
+            c1={x.get('key'):x for x in compact.get('cases') or [] if isinstance(x,dict)}
+            if any(compact2.get(f)!=compact.get(f) for f in ('platform','work_item','suite_path')): conflicts.append('work/cases_compact.json was regenerated during the update')
+            for k in set(changed)|{r['key'] for r in res['remove_proposals']}:
+                if c2.get(k)!=c1.get(k): conflicts.append(f'{k} changed in work/cases_compact.json during the update')
+            gone=removed_keys(P)
+            for k in created:
+                if k in c2: conflicts.append(f'{k} already exists in work/cases_compact.json')
+                if k in gone: conflicts.append(f'{k} was removed earlier (output/removed_cases.json) — a new test case needs a new key')
+            if conflicts: return fail(['Conflict — nothing was written: '+c for c in conflicts])
+            now=now_iso()
+            new_cases=[conv[k] if k in changed else c for k,c in zip(keys2,cases2)]+[conv[k] for k in created]
+            reviews=dict(state2.get('reviews') or {})
+            for k in changed:  # Approval сбрасывается только у изменённых кейсов; новые — Pending (без записи)
+                prev=reviews.get(k) or {}
+                reviews[k]={'status':'pending','comment':prev.get('comment',''),'edited':True,'ba_update':{'issue':iid,'decision_version':version,'run_id':run_id}}
+            bdoc=load(P['ba'],{'updates':[]});bdoc.setdefault('updates',[])
+            # Stage 4: снимки before/after и было ли «до» согласовано QA — база Diff «относительно последней согласованной версии»
+            prev_ok={k:(state2.get('reviews') or {}).get(k,{}).get('status')=='approved' and (state2.get('reviews') or {}).get(k,{}).get('fingerprint')==snap[k] for k in changed}
+            bdoc['updates'].append({'run_id':run_id,'issue_id':iid,'decision_version':version,'decision_hash':dhash,'decision':dec.get('text'),'decision_ref':dec.get('reference'),
+                'applied_at':now,'rationale':res['rationale'],
+                'changed':[{'key':k,'reason':u['reason'],'linked':u['linked'],'before':by_key[k],'before_fingerprint':snap[k],'before_approved':prev_ok[k],
+                            'after':conv[k],'after_fingerprint':case_fingerprint(conv[k])} for k,u in changed.items()],
+                'created':[{'key':k,'reason':n['reason'],'case':conv[k],'after_fingerprint':case_fingerprint(conv[k])} for k,n in created.items()],
+                'remove_proposals':res['remove_proposals'],'reviewer':{'verdict':rev.get('verdict'),'summary':rev.get('summary'),'findings':(rev.get('findings') or [])[:30],'notes':rev.get('notes') or []},
+                'candidates':cands,
+                'lint_warnings':lint['warnings'][:30]})
+            last={'run_id':run_id,'outcome':'updated','decision_version':version,'rationale':res['rationale'],'finished_at':now,'changed':list(changed),'created':list(created),
+                  'remove_proposals':[{'key':r['key'],'reason':r['reason']} for r in res['remove_proposals']],'reviewer':{'verdict':rev.get('verdict'),'summary':rev.get('summary'),'notes':rev.get('notes') or []},'candidates':[x['key'] for x in cands]}
+            tu={**(issue2.get('test_update') or {}),'state':'updated','by':'AI','finished_at':now,'errors':[],'step':'done','decision_version':version,'decision_hash':dhash,'last_run':last}
+            items=[{**x,'test_update':tu,'history':(list(x.get('history') or [])+[{'at':now,'source':'ba_update','changes':{'test_update':{'from':'updating','to':'updated'}},
+                    'note':f'BA Update v{version}: {len(changed)} changed, {len(created)} new, {len(res["remove_proposals"])} removal proposals. Changed cases need QA review.'}])[-100:]}
+                   if isinstance(x,dict) and str(x.get('id'))==iid else x for x in doc2.get('items') or []]
+            comp_new={**compact2,'cases':[changed[x['key']]['case'] if isinstance(x,dict) and x.get('key') in changed else x for x in compact2.get('cases') or []]
+                                          +[changed[k]['case'] for k in changed if k not in c2]+[n['case'] for n in res['created']]}
+            # Прежний AI-вердикт относится к старому содержимому: у изменённых и новых кейсов его заменяет вердикт BA Update Reviewer
+            ai=load(P['ai'],{});ai=ai if isinstance(ai,dict) else {}
+            for k in list(changed)+list(created):
+                ai[k]={'status':'PASS','comment':f'BA Update Reviewer ({iid} v{version}): '+str(rev.get('summary') or 'changes follow the agreed decision'),'evidence':iid,'source':'ba_update'}
+            txn_write(P,[(P['compact'],comp_new),(P['draft'],{**draft2,'cases':new_cases}),(P['state'],{**state2,'reviews':reviews}),(P['ba'],bdoc),(P['disc'],{**doc2,'items':items}),(P['ai'],ai)],run_id)
+        print(f'✓ BA Update {iid} v{version}: изменено {len(changed)}, новых {len(created)}, предложений удаления {len(res["remove_proposals"])}. В Qase ничего не отправлено.',flush=True)
+    except Exception as e:
+        fail([str(e)])
+    finally:
+        if _ba['running'] and _ba['running'].get('run_id')==run_id: _ba['running']=None
+        touch()
+
+def start_ba_update(payload):
+    """Apply & Update Test Cases. Решение из формы сохраняется (если изменилось) — отдельное Save не требуется."""
+    iid=str(payload.get('id') or '')
+    with _data_lock:
+        recover_ba_updates()
+        if _ba['running']: return 409,{'error':f"Another test case update is running ({_ba['running']['issue']}). Wait until it finishes."}
+        if _translate['running'] or _qimport['running']: return 409,{'error':'Translation or Qase import is running. Try again when it finishes.'}
+        old=find_requirement_issue(iid)
+        if old is None: return 404,{'error':'Requirements issue not found in work/discrepancies.json'}
+        dec=payload.get('decision')
+        if isinstance(dec,str) and (dec.strip()!=str(old.get('decision') or '').strip() or old.get('status')!='resolved' or old.get('needs_reconfirmation')
+                                    or str(payload.get('decision_ref') or '').strip()!=str(old.get('decision_ref') or '').strip()):
+            code,r=save_resolution(payload)
+            if code!=200: return code,r
+            old=find_requirement_issue(iid)
+        if old.get('status')!='resolved' or not str(old.get('decision') or '').strip(): return 400,{'error':'Enter the agreed implementation first'}
+        if old.get('needs_reconfirmation'): return 409,{'error':'Sources changed after this resolution: reconfirm it (Edit resolution → Apply) first'}
+        tu=old.get('test_update') or {}
+        if tu.get('state') in ('updated','no_changes') and tu.get('decision_hash')==decision_hash(old.get('decision')):
+            return 200,{'ok':True,'already':True,'issue':old}
+        if not COMPACT.exists(): return 409,{'error':'work/cases_compact.json not found: BA Update keeps cases.json and cases_compact.json in sync'}
+        miss=platform_gaps(load(COMPACT,{}),load(DRAFT,{'cases':[]}).get('cases') or [])
+        if miss:  # D1: до вызова AI. Решение уже сохранено; Platform сама не подставляется
+            v=old.get('decision_version') or 1
+            msg=(f'Platform is not set for this feature: work/cases_compact.json has no feature Platform and {len(miss)} test case(s) have no Platform '
+                 f'({", ".join(miss[:12])}{" …" if len(miss)>12 else ""}). A new test case would get no Platform, so the AI was not called. '
+                 'The agreed resolution is saved. Set Platform for these test cases in Test Cases → Edit → Platform and save, then click Apply again.')
+            doc=load(DISCREPANCIES,{'items':[]})
+            for x in doc.get('items') or []:
+                if isinstance(x,dict) and str(x.get('id'))==iid:
+                    x['test_update']={**(x.get('test_update') or {}),'last_run':{'outcome':'blocked','errors':[msg],'platform_missing':miss,'decision_version':v,'finished_at':now_iso()}}
+            write(DISCREPANCIES,doc)
+            return 409,{'error':msg,'platform_missing':miss,'issue':find_requirement_issue(iid)}
+        for f in ('.claude/agents/test-case-generator.md','.claude/agents/test-case-reviewer.md','QA_AGENT_RULES.md'):
+            if not (ROOT/f).exists(): return 409,{'error':f'{f} not found'}
+        if not claude_bin(): return 409,{'error':'Claude Code CLI (claude) not found. Install Claude Code to run Apply & Update Test Cases.'}
+        run_id=time.strftime('%Y%m%d%H%M%S')+'-'+os.urandom(3).hex();now=now_iso()
+        v=old.get('decision_version') or 1
+        issue=None;doc=load(DISCREPANCIES,{'items':[]})
+        for x in doc.get('items') or []:
+            if isinstance(x,dict) and str(x.get('id'))==iid:
+                x['test_update']={**(x.get('test_update') or {}),'state':'updating','run_id':run_id,'started_at':now,'finished_at':None,'step':'preparing','errors':[],
+                                  'decision_version':v,'decision_hash':decision_hash(x.get('decision')),'since':(x.get('test_update') or {}).get('since') or now}
+                issue=x
+        write(DISCREPANCIES,doc)
+        _ba['running']={'job':ACTIVE_JOB,'issue':iid,'run_id':run_id}
+    threading.Thread(target=_ba_worker,args=(ACTIVE_JOB,iid,run_id),daemon=True).start()
+    return 200,{'ok':True,'issue':issue}
 
 # ---------------- Импорт в Qase (Import to Qase, шаг 2) ----------------
 # Только после перевода (EN ready) и явного подтверждения в модальном окне. Токен — QASE_API_TOKEN (только на сервере).
@@ -530,6 +1234,7 @@ def _qimport_worker(job,plan):
 
 def start_qase_import(payload):
     if _qimport['running'] or _translate['running']: return {'ok':False,'error':'Another translation or import is running'}
+    if gate_error(): return {'ok':False,'error':gate_error()}
     draft=load(DRAFT,{'cases':[]});state=load(STATE,{'reviews':{}})
     tr=translation_status(draft,state)
     if tr['state']!='ready': return {'ok':False,'error':'Translate the approved test cases first (English JSON is not ready or outdated)'}
@@ -572,14 +1277,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self.wfile.write(b)
         elif self.path=='/api/data':
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
+            recover_ba_updates()
             draft=load(DRAFT,{'project':'','cases':[]}); state=load(STATE,{'reviews':{}}); ai=load(AI_REVIEWS,{})
             rv=reviews_by_index(draft,state)
             discrepancies=load(DISCREPANCIES,{'items':[]})
-            self.reply({'draft':draft,'state':{'reviews':rv},'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'requirements':requirements(),'discrepancies':discrepancies,'session':load_session(),'export':export_status(draft,state),'translation':translation_status(draft,state),'qase_import':qimport_status(draft,state),'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
+            self.reply({'draft':draft,'state':{'reviews':rv},'ba_changes':ba_changes(draft),'fingerprints':{str(i):case_fingerprint(c) for i,c in enumerate(draft.get('cases',[]))},'removed_cases':[{f:x.get(f) for f in ('key','qase_id','removed_at','reason','issue','decision_version','qa_comment')}|{'title':(x.get('case') or {}).get('title')} for x in (load(job_base(ACTIVE_JOB)/'output/removed_cases.json',{'cases':[]}).get('cases') or []) if isinstance(x,dict)],'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'requirements':requirements(),'discrepancies':discrepancies,'session':load_session(),'export':export_status(draft,state),'translation':translation_status(draft,state),'qase_import':qimport_status(draft,state),'requirements_gate':requirements_gate(),'ba_update':{'running':_ba['running'],'removals':pending_removals()},'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
         elif self.path=='/api/export/download':
             # Выдаётся только актуальный и валидный Qase JSON; устаревший — 409 (нужно сформировать заново).
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
             st=export_status(load(DRAFT,{'cases':[]}),load(STATE,{'reviews':{}}))
+            if gate_error(): return self.reply({'error':gate_error()},409)
             if st['state']!='ready': return self.reply({'error':'Qase JSON is not ready or outdated — build it again','export':st},409)
             b=QASE_JSON.read_bytes();self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)))
             self.send_header('Content-Disposition','attachment; filename="'+QASE_JSON.name+'"');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b)
@@ -590,6 +1297,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path=='/api/translate/download':
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
             st=translation_status(load(DRAFT,{'cases':[]}),load(STATE,{'reviews':{}}))
+            if gate_error(): return self.reply({'error':gate_error()},409)
             if st['state']!='ready': return self.reply({'error':'English Qase JSON is not ready or outdated — translate again','translation':st},409)
             en=translate_paths(ACTIVE_JOB)['en'];b=en.read_bytes();self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)))
             self.send_header('Content-Disposition','attachment; filename="'+en.name+'"');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b)
@@ -614,6 +1322,10 @@ class Handler(BaseHTTPRequestHandler):
                 print('▶ Сервер снова работает (Start server в Dashboard).',flush=True)
                 return self.reply({'ok':True,**server_status(self.server.server_address[1])})
             if not payload.get('auto'): touch()
+            if self.path in ('/api/save','/api/decision','/api/comment','/api/autosave','/api/requirements_issue','/api/requirements_resolution'):
+                _data_lock.acquire();self._locked=True  # освобождается в finally ниже
+            if self.path in ('/api/job_select','/api/job_delete','/api/job_create') and _ba['running']:
+                return self.reply({'error':'Test cases are being updated (Apply & Update Test Cases). Switch the feature when it finishes.'},409)
             if self.path=='/api/job_create':
                 job=create_job(str(payload.get('id','')).strip(),payload.get('title'))
                 return self.reply({'ok':True,'job':job,'active_job':ACTIVE_JOB,'jobs':jobs_data()})
@@ -633,12 +1345,15 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     c=payload.get('case')
                     if c is not None and not isinstance(c,dict):return self.reply({'error':'Invalid case'},400)
-                    s['drafts'][key]={'case':c,'comment':str(payload.get('comment',''))[:2000],'saved_at':now_iso()}
+                    s['drafts'][key]={'case':c,'comment':str(payload.get('comment',''))[:2000],'saved_at':now_iso(),
+                                      'base_fingerprint':payload.get('base_fingerprint') or (s['drafts'].get(key) or {}).get('base_fingerprint') or case_fingerprint(draft['cases'][i])}
                 write(SESSION,s);return self.reply({'ok':True,'saved_at':now_iso()})
             if self.path=='/api/comment':
                 # Комментарий QA без изменения статуса и fingerprint решения.
                 draft=load(DRAFT,{'cases':[]});i=payload.get('index')
                 if not isinstance(i,int) or not 0<=i<len(draft['cases']):return self.reply({'error':'Invalid index'},400)
+                err=stale_check({'key':payload.get('key')},draft['cases'][i],i)
+                if err: return self.reply({'error':err,'stale':True},409)
                 key=ckey(draft['cases'][i],i);state=load(STATE,{'reviews':{}})
                 rec=state['reviews'].get(key) or {'status':'pending'}
                 rec['comment']=str(payload.get('comment',''))[:2000];state['reviews'][key]=rec;write(STATE,state)
@@ -669,21 +1384,34 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(i,int) or not 0<=i<len(draft['cases']):return self.reply({'error':'Invalid index'},400)
                 c=payload.get('case');
                 if not isinstance(c,dict):return self.reply({'error':'Invalid case'},400)
+                err=stale_check({'key':payload.get('key'),'base_fingerprint':payload.get('base_fingerprint')},draft['cases'][i],i)
+                if err: return self.reply({'error':err,'stale':True},409)
                 c['case_key']=draft['cases'][i].get('case_key',c.get('case_key'))
                 changed=case_fingerprint(c)!=case_fingerprint(draft['cases'][i])
-                draft['cases'][i]=c;write(DRAFT,draft)
                 state=load(STATE,{'reviews':{}});key=ckey(c,i);prev=state['reviews'].get(key) or {}
                 comment=payload.get('comment');comment=str(comment)[:2000] if comment is not None else None
                 if changed: state['reviews'][key]={'status':'pending','comment':comment if comment is not None else '','edited':True}
                 elif comment is not None: state['reviews'][key]={**({'status':'pending'}|prev),'comment':comment}
-                if changed or comment is not None: write(STATE,state)
+                files=[]
+                if changed:
+                    code,res=compact_for_save(c,key)  # правка QA сохраняется и в work/cases_compact.json — build_qase.py её не затрёт
+                    if code!=200: return self.reply(res,code)
+                    draft['cases'][i]=c;files.append((DRAFT,draft))
+                    if res: files.append((COMPACT,res))
+                if changed or comment is not None: files.append((STATE,state))
+                if files:
+                    try: txn_write(ba_paths(ACTIVE_JOB),files,'save-'+time.strftime('%Y%m%d%H%M%S'))  # всё или ничего
+                    except Exception as e: return self.reply({'error':'Not saved: writing the files failed ('+str(e)[:200]+'); nothing was changed. Your edits stay in the form — try Save again.'},500)
                 drop_draft(key)
-                return self.reply({'ok':True,'changed':changed,'validation':valid_case(c)})
+                return self.reply({'ok':True,'changed':changed,'validation':valid_case(c),'fingerprint':case_fingerprint(draft['cases'][i])})
             if self.path=='/api/decision':
                 draft=load(DRAFT,{'cases':[]});i=payload.get('index');status=payload.get('status')
                 if not isinstance(i,int) or not 0<=i<len(draft['cases']) or status not in ('approved','needs_fix','pending'):return self.reply({'error':'Invalid decision'},400)
+                state=load(STATE,{'reviews':{}})
+                err=stale_check(payload,draft['cases'][i],i,state)
+                if err: return self.reply({'error':err,'stale':True},409)
                 if status=='approved' and valid_case(draft['cases'][i]):return self.reply({'error':'Fix validation errors before approval'},400)
-                state=load(STATE,{'reviews':{}});key=ckey(draft['cases'][i],i);prev=state['reviews'].get(key) or {}
+                key=ckey(draft['cases'][i],i);prev=state['reviews'].get(key) or {}
                 rec={'status':status,'comment':str(payload.get('comment',''))[:2000], 'fingerprint':case_fingerprint(draft['cases'][i])}
                 if status!='approved' and (prev.get('edited') or prev.get('comment')==LEGACY_EDITED_COMMENT): rec['edited']=True
                 state['reviews'][key]=rec;write(STATE,state)
@@ -695,7 +1423,20 @@ class Handler(BaseHTTPRequestHandler):
                 issue=upgrade_requirement_issue(payload.get('issue'));errors=validate_requirement_issue(issue)
                 if errors:return self.reply({'error':'Invalid requirements issue','errors':errors},400)
                 return self.reply({'ok':True,'issue':save_requirement_issue(issue)})
+            if self.path=='/api/requirements_resolution':
+                code,r=save_resolution(payload);return self.reply(r,code)
+            if self.path=='/api/requirements_test_update':
+                if payload.get('state')!='no_changes': return self.reply({'error':'Only no_changes can be set from Dashboard'},400)
+                with _data_lock:
+                    if _ba['running'] and _ba['running']['issue']==str(payload.get('id')): return self.reply({'error':'Test cases are being updated for this question'},409)
+                    code,r=mark_tests_unchanged(payload)
+                return self.reply(r,code)
+            if self.path=='/api/ba_removal':
+                code,r=ba_removal(payload);return self.reply(r,code)
+            if self.path=='/api/requirements_apply':
+                code,r=start_ba_update(payload);return self.reply(r,code)
             if self.path=='/api/export':
+                if gate_error(): return self.reply({'error':gate_error()},409)
                 draft=load(DRAFT,{'project':'','cases':[]});state=load(STATE,{'reviews':{}})
                 cases=[c for i,c in enumerate(draft['cases']) if effective_review(c,state.get('reviews',{}).get(ckey(c,i),{})).get('status')=='approved' and not valid_case(c)]
                 if not cases:return self.reply({'error':'No approved valid cases'},400)
@@ -710,6 +1451,8 @@ class Handler(BaseHTTPRequestHandler):
                 r=build_qase_export();return self.reply(r,200 if r['ok'] else 422)
             return self.reply({'error':'Not found'},404)
         except (ValueError,TypeError,json.JSONDecodeError) as e:self.reply({'error':str(e)},400)
+        finally:
+            if getattr(self,'_locked',False): self._locked=False;_data_lock.release()
 
 if __name__=='__main__':
     port=int(os.environ.get('QA_REVIEW_PORT','8765'))

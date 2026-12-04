@@ -14,12 +14,16 @@ v2 заменяет v1: кейсы на русском до human approval, фо
    Комментарий без правки кейса сохраняется без сброса статуса; повторное сохранение без изменений не снимает Approve.
 2. Во втором терминале в этой папке: `claude` → «Сгенерируй тест-кейсы по requirements/<file>.txt».
    Модель сессии и агентов — Sonnet (`.claude/settings.json`, frontmatter агентов). Opus — вручную `/model opus` только для сложных модулей.
-3. Refresh в Dashboard → правка (шаги: добавить ＋, удалить ✕, переместить ↑/↓ или перетащить за ⠿; Preconditions/Postconditions необязательны), Approve / Needs Fix → «Экспортировать Approved JSON».
-4. `python3 scripts/dashboard_adapter.py approved` → `output/approved/qase_approved_ru.json`.
-5. Перевод (только после approval): `python3 scripts/translate.py extract` → Claude переводит `work/translate_in.json` в `work/translate_out.json` → `python3 scripts/translate.py merge` → `python3 scripts/validate_qase_cases.py output/approved/qase_import_en.json` (включает проверку структуры `scripts/qase_format.py` по эталону формата `examples/qase_import_format.json`; экспорты Qase — только образец формата, не содержания).
+3. Refresh в Dashboard → правка (шаги: добавить ＋, удалить ✕, переместить ↑/↓ или перетащить за ⠿; Preconditions/Postconditions необязательны), Approve / Needs Fix. Вопросы к BA — вкладка Requirements Review (см. «Поток»).
+4. Qase JSON: кнопка экспорта в шапке Dashboard (или `python3 scripts/dashboard_adapter.py approved`) → `output/approved/qase_approved_ru.json`. Экспорт, скачивание, перевод и импорт заблокированы, пока Human Approval Gate не пройден.
+5. Перевод (только после approval всех кейсов): кнопка в Dashboard или вручную `python3 scripts/translate.py extract` → Claude переводит `work/translate_in.json` в `work/translate_out.json` → `python3 scripts/translate.py merge` → `python3 scripts/validate_qase_cases.py output/approved/qase_import_en.json` (включает проверку структуры `scripts/qase_format.py` по эталону формата `examples/qase_import_format.json`; экспорты Qase — только образец формата, не содержания). Импорт в Qase — только по отдельному явному решению QA.
 
 ## Поток
-source_links.py (ссылки User Story → чтение → gate) → prepare.py → generator (compact) → lint_cases.py → build_qase.py → reviewer → ≤1 раунд точечных правок + delta re-review → Dashboard → human → adapter → translate → validate.
+source_links.py (ссылки User Story → чтение → gate) → prepare.py → **Requirements Analysis** (согласование scope с QA) → **Requirements Review** (`requirements_review.py`: Discrepancy / Missing Requirement / Ambiguity / Untestable, вопросы к BA) → generator (compact) → lint_cases.py → build_qase.py → reviewer → ≤1 раунд точечных правок → Dashboard: QA Review → **BA Resolution** (Agreed Implementation в карточке вопроса) → **BA Update** («Apply & Update Test Cases») → **Diff** (BA marker, Changes only / Full) → **QA Approval** → **Translation** → **Qase Export** (JSON; импорт — отдельное решение).
+
+Human Approval Gate блокирует экспорт, скачивание, перевод и импорт, пока есть: решение BA, не применённое к кейсам (`not_started` / `updating` / `failed`); `needs_reconfirmation`; нерассмотренное предложение удалить кейс; изменённый или новый BA-кейс без Approve QA. Неодобренные кейсы (Pending / Needs Fix / правка после Approve) не попадают в частичный JSON и блокируют перевод; ранее собранный JSON после любой правки считается устаревшим (409 при скачивании).
+
+Восстановление: ошибка генератора / ревьюера / lint / записи → кейсы не меняются, `test_update=failed` с причиной, кнопка Retry Update; перезапуск сервера во время BA Update → обновление помечается failed («interrupted»), незавершённая запись откатывается по журналу `output/.ba_update_txn.json`; устаревшая вкладка → 409 без сохранения, Dashboard показывает актуальную версию. Подробно: `docs/QA_WORKSPACE.md` → «Requirements Review V2: рабочий процесс».
 
 ## Файлы
 - `QA_AGENT_RULES.md` — единственный источник правил; `CLAUDE.md` импортирует его.
@@ -44,6 +48,10 @@ source_links.py (ссылки User Story → чтение → gate) → prepare.
 
 ## v2.3: Valetax QA Workspace (редизайн Dashboard)
 - Новый интерфейс: View/Edit, 3 колонки, поиск и фильтры, закреплённые действия (Previous · Save changes · Needs Fix · Approve & Next · Next), явные статусы сохранения, отдельные карточки AI recommendation и QA decision. Вкладки: Test Cases и Requirements Review (Requirements Coverage удалена 2026-12-04).
+- Requirements Review V2 (Stage 1, 2026-12-04): правила качества вопросов в `QA_AGENT_RULES.md` → «Requirements Review quality»; `requirements_review.py` отклоняет вопросы без конкретного заголовка, без цитат/описания макета, про организацию тестирования; Copy/Export Questions — готовые сообщения аналитику. Подробности: `docs/QA_WORKSPACE.md`.
+- Requirements Review V2 (Stage 2, 2026-12-04): карточка вопроса (источники, Copy question, Agreed Implementation с версиями и историей, связанные кейсы); сохранённое, но не применённое к кейсам решение блокирует все пути экспорта до обновления кейсов или «No test changes needed». Подробности: `docs/QA_WORKSPACE.md`.
+- Requirements Review V2 (Stage 3, 2026-12-04): «Apply & Update Test Cases» в карточке — AI Generator (BA UPDATE) → Python-валидация и lint → AI Reviewer → транзакционная запись; approval сбрасывается только у изменённых кейсов, удаление — только предложение, Qase не вызывается. Подробности: `docs/QA_WORKSPACE.md`.
+- Requirements Review V2 (Stage 4–5, 2026-12-04): BA marker, фильтр BA Changes, Diff (Changes only / Full, история обновлений), повторное согласование изменённых кейсов, Confirm removal / Keep (архив `output/removed_cases.json` с Qase ID, `build_qase.py` не восстанавливает); защита от согласования устаревшей версии (409); финальная регрессия и приёмка.
 - Код: `review/index.html` + `review/static/{app.css,logic.js,app.js}`. `/api/data.requirements` — AC из `work/ac.json` (без расчёта покрытия) для Requirements Review, Evidence кейса и BA/US ID в шапке.
 - Тесты: `python3 -m unittest discover -s review/tests` и `node --test review/tests/`. Подробности, rollback и ограничения: `docs/QA_WORKSPACE.md`.
 - После обновления перезапустите сервер.

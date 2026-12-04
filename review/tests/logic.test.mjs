@@ -252,7 +252,31 @@ test('Requirements Review: комбинированные фильтры, уни
   assert.equal(L.filterDiscrepancies(xs, { kind: 'BA' })[0].id, 'REQ-001');
   assert.equal(L.filterDiscrepancies(xs, { kind: 'wiki', q: 'переход' })[0].id, 'REQ-001');
   const md = L.refinementMarkdown({ title: 'Auth', stories: ['US-1'], date: '2026-12-03' }, xs);
-  assert.match(md, /Blocking Questions/); assert.match(md, /REQ-001/); assert.doesNotMatch(md, /REQ-002|REQ-003/);
+  assert.match(md, /Блокируют разработку/); assert.match(md, /REQ-001/); assert.doesNotMatch(md, /REQ-002|REQ-003/);
+  assert.doesNotMatch(md, /Severity|Owner|readiness|blocking|discrepancies\.json/i);
+});
+
+test('Requirements Review: Copy Question — готовое сообщение аналитику', () => {
+  const doc = { items: [{ id: 'REQ-006', type: 'discrepancy', title: 'Переход после успешного сброса пароля', severity: 'major', status: 'new', owner_roles: ['BA'],
+    fingerprint: 'fp-secret', context: 'Разные экраны перехода и разное время.',
+    question: 'Какое поведение необходимо реализовать после успешного сброса пароля?', impact: ['Web и Mobile'], possible_options: ['Main Dashboard через 5 секунд', 'Sign In через 10 секунд'],
+    sources: [{ type: 'wiki', title: 'Reset Password', reference: 'W2-5', version: '2026-12-01', url: 'https://wiki/x', quote: 'клиент перенаправляется на Main Dashboard через 5 секунд', values: ['Main Dashboard', '5 секунд'] },
+              { type: 'figma', title: 'Set Password', reference: 'M1-14', visual_description: 'Password changed, Sign In и таймер 00:10', values: ['Sign In', '00:10'] }] }] };
+  const x = L.discrepancies([], [], doc)[0], msg = L.questionMessage(x, { title: 'Compromised accounts' });
+  assert.match(msg, /^\*\*REQ-006 · Compromised accounts — Переход после успешного сброса пароля\*\*/);
+  assert.match(msg, /• Wiki · Reset Password · W2-5 \(2026-12-01\): «клиент перенаправляется на \*\*Main Dashboard\*\* через \*\*5 секунд\*\*»/);
+  assert.match(msg, /https:\/\/wiki\/x/);
+  assert.match(msg, /• Figma · Set Password · M1-14 \(описание макета\): Password changed, \*\*Sign In\*\* и таймер \*\*00:10\*\*/);
+  assert.match(msg, /Разница: Разные экраны/); assert.match(msg, /Вопрос: Какое поведение/);
+  assert.match(msg, /можно предложить другой\): Main Dashboard через 5 секунд \/ Sign In через 10 секунд/); assert.match(msg, /Влияние: Web и Mobile/);
+  assert.doesNotMatch(msg, /major|fp-secret|BA\b|status|new/i);
+  // Цитата без values и источник без цитаты: без пустых строк «Влияние/Разница», без пометок
+  const bare = L.questionMessage(L.discrepancies([], [], { items: [{ id: 'REQ-1', type: 'ambiguity', title: 'T', question: 'Q?', severity: 'minor', sources: [{ type: 'story', title: 'US-1', reference: 'AC-2' }] }] })[0], {});
+  assert.equal(bare, '**REQ-1 — T**\n\n• User Story · US-1 · AC-2\n\nВопрос: Q?');
+  assert.equal(L.markValues('5 секунд и 15 секунд', ['5 секунд']), '**5 секунд** и 15 секунд');
+  // Варианты, уже названные в вопросе, не дублируются
+  const named = L.questionMessage(Object.assign({}, x, { question: 'Main Dashboard через 5 секунд или Sign In через 10 секунд?' }), {});
+  assert.doesNotMatch(named, /Возможные варианты/);
 });
 
 test('Сьюты: заголовки групп в списке кейсов', () => {
@@ -263,4 +287,170 @@ test('Сьюты: заголовки групп в списке кейсов', (
     { suite: 'Member Area', count: 1 }, { i: 3 }]);
   assert.deepEqual(L.withSuiteHeaders(cs, [2]), [{ suite: 'Manager Area / Settings', count: 1 }, { i: 2 }]); // фильтр: счётчик по видимым
   assert.deepEqual(L.withSuiteHeaders([mk('A', 't'), mk('B', 't')], [0, 1]), [{ i: 0 }, { i: 1 }]); // фича без сьютов — без заголовков
+});
+
+// ---------------- Requirements Review V2, Stage 2: card, resolution, linked cases ----------------
+const rq = (over = {}) => L.discrepancies([], [], { items: [Object.assign({ id: 'REQ-001', type: 'discrepancy', title: 'Переход после сброса', question: 'Какой экран показать?', status: 'new', severity: 'major',
+  affected_requirements: ['US46000-AC-11'], sources: [{ type: 'wiki', title: 'Reset', reference: 'W2-5', quote: 'Main Dashboard через 5 секунд', values: ['5 секунд'] },
+    { type: 'figma', title: 'Set Password', reference: 'M1-14', visual_description: 'Sign In, таймер 00:10', values: ['00:10'] }] }, over)] })[0];
+
+test('RR card: sources keep quote vs design description and values; conflicting values highlighted', () => {
+  const d = rq();
+  assert.equal(d.sources[0].quote, 'Main Dashboard через 5 секунд'); assert.equal(d.sources[0].visual_description, '');
+  assert.equal(d.sources[1].quote, ''); assert.equal(d.sources[1].visual_description, 'Sign In, таймер 00:10');
+  assert.deepEqual(L.highlightParts(d.sources[0].quote, d.sources[0].values), [{ t: 'Main Dashboard через ', hit: false }, { t: '5 секунд', hit: true }]);
+  assert.deepEqual(L.highlightParts('abc', ['zz']), [{ t: 'abc', hit: false }]);  // значение не найдено — ничего не выделяется и не придумывается
+  assert.deepEqual(L.highlightParts('5 сек и 5 СЕК', ['5 сек']).filter(p => p.hit).map(p => p.t), ['5 сек', '5 СЕК']);
+  assert.deepEqual(L.issueStories(d), ['US-46000']);
+});
+
+test('RR card: one question copy is a ready message without severity/status', () => {
+  const m = L.questionMessage(rq(), { feature: 'F' });
+  assert.match(m, /REQ-001/); assert.match(m, /Какой экран показать\?/); assert.match(m, /\*\*5 секунд\*\*/);
+  assert.match(L.questionMessage(rq({ type: 'missing_requirement', context: 'Нет языка письма' }), {}), /Чего не хватает: Нет языка письма/);
+  assert.doesNotMatch(m, /major|Severity|Status/i);
+});
+
+test('RR resolution: empty decision invalid; passthrough of decision fields; history newest first', () => {
+  assert.equal(L.validResolution(''), false); assert.equal(L.validResolution(' \n\t'), false); assert.equal(L.validResolution(null), false); assert.equal(L.validResolution('Да'), true);
+  const d = rq({ status: 'resolved', decision: 'B', decision_ref: 'chat/2', decision_version: 2, needs_reconfirmation: true, test_update: { state: 'not_started' },
+    history: [{ at: 't1', changes: { decision: { from: null, to: 'A' }, decision_version: { from: null, to: 1 } } }, { at: 't2', changes: { severity: { from: 'minor', to: 'major' } } },
+      { at: 't3', changes: { decision: { from: 'A', to: 'B' }, decision_ref: { from: null, to: 'chat/2' }, decision_version: { from: 1, to: 2 } } }] });
+  assert.deepEqual([d.decision_ref, d.decision_version, d.needs_reconfirmation], ['chat/2', 2, true]);
+  assert.deepEqual(L.decisionHistory(d).map(h => [h.at, h.from, h.to, h.version]), [['t3', 'A', 'B', 2], ['t1', null, 'A', 1]]);
+});
+
+test('RR test_update view: pending states block, no_changes/updated do not, legacy without state does not', () => {
+  assert.deepEqual(L.testUpdateView(rq({ status: 'resolved', decision: 'X' })), { state: 'none', label: '', pending: false, running: false, aiNoChanges: false, blocked: false, run: null, errors: [], changed: [], created: [], removals: [], notes: [], platformMissing: [] });
+  assert.deepEqual(L.testUpdateView(rq()).changed, []);  // открытый вопрос: карточка строит список кейсов без ошибок
+  assert.equal(L.testUpdateView(rq({ status: 'resolved', test_update: { state: 'not_started' } })).pending, true);
+  assert.equal(L.testUpdateView(rq({ status: 'resolved', test_update: { state: 'failed' } })).pending, true);
+  assert.equal(L.testUpdateView(rq({ status: 'resolved', test_update: { state: 'no_changes', by: 'QA' } })).pending, false);
+  assert.equal(L.testUpdateView(rq({ status: 'resolved', test_update: { state: 'updated' } })).label, 'Test cases updated');
+  assert.equal(L.testUpdateView(rq({ status: 'new', test_update: { state: 'not_started' } })).pending, false);
+  const list = [rq({ status: 'resolved', test_update: { state: 'not_started' } }), Object.assign(rq({ needs_reconfirmation: true }), { id: 'REQ-002' })];
+  assert.deepEqual(L.filterDiscrepancies(list, { kind: 'tests_pending' }).map(x => x.id), ['REQ-001']);
+  assert.deepEqual(L.filterDiscrepancies(list, { kind: 'reconfirm' }).map(x => x.id), ['REQ-002']);
+});
+
+test('RR linked cases: only existing links (case keys, exact AC IDs), empty when none', () => {
+  const cases = [{ case_key: 'K1', title: 'A', source_ref: 'US46000-AC-11; US46000-AC-2' }, { case_key: 'K2', title: 'B', source_ref: 'US46000-AC-110' }, { case_key: 'K3', title: 'C', source_ref: '' }];
+  const reviews = { K1: { status: 'approved', fingerprint: 'x' } };
+  const got = L.affectedCases(rq({ affected_test_cases: ['K3', 'NOPE'] }), cases, reviews);
+  assert.deepEqual(got.map(c => [c.key, c.via]), [['K3', 'linked'], ['K1', 'AC']]);  // AC-110 не совпадает с AC-11
+  assert.deepEqual(L.affectedCases(rq({ affected_requirements: [] }), cases, {}), []);
+  assert.deepEqual(L.affectedCases(rq(), [], {}), []);
+});
+
+test('RR backward compatibility: old questions without title/decision fields still render', () => {
+  const d = L.discrepancies([], [], { items: [{ id: 'C6', type: 'risk', question: 'Старый вопрос', status: 'resolved', decision: 'Так' }] })[0];
+  assert.deepEqual([d.title, d.decision, d.decision_version, d.needs_reconfirmation, d.test_update], ['', 'Так', 0, false, null]);
+  assert.equal(L.testUpdateView(d).pending, false); assert.deepEqual(L.decisionHistory(d), []); assert.deepEqual(L.affectedCases(d, [], {}), []);
+});
+
+// ---------------- Requirements Review V2, Stage 3: Apply & Update state, Blocking counter ----------------
+test('Blocking counts only open blocking questions (same as summary)', () => {
+  const list = [rq({ blocks_development: true }), Object.assign(rq({ blocks_development: true, status: 'resolved', decision: 'X' }), { id: 'REQ-002' }), Object.assign(rq({ severity: 'blocking', status: 'rejected' }), { id: 'REQ-003' })];
+  assert.deepEqual(L.filterDiscrepancies(list, { kind: 'blocking' }).map(x => x.id), ['REQ-001']);
+  assert.equal(L.requirementsSummary(list).blocking, 1);
+});
+
+test('Apply & Update view: running step, AI no-changes awaiting QA, updated summary, failed reasons', () => {
+  const run = rq({ status: 'resolved', decision_version: 2, test_update: { state: 'updating', step: 'reviewing' } });
+  assert.deepEqual([L.testUpdateView(run).running, L.testUpdateView(run).pending, L.testUpdateView(run).stepLabel], [true, true, 'AI Reviewer is checking changed cases']);
+  const noch = L.testUpdateView(rq({ status: 'resolved', decision_version: 2, test_update: { state: 'not_started', last_run: { outcome: 'no_changes', rationale: 'Нечего менять', decision_version: 2 } } }));
+  assert.deepEqual([noch.aiNoChanges, noch.pending, noch.label], [true, true, 'AI: no test changes needed — confirm']);
+  const stale = L.testUpdateView(rq({ status: 'resolved', decision_version: 3, test_update: { state: 'not_started', last_run: { outcome: 'no_changes', decision_version: 2 } } }));
+  assert.equal(stale.aiNoChanges, false);  // результат для старой версии решения не показывается как текущий
+  const upd = L.testUpdateView(rq({ status: 'resolved', test_update: { state: 'updated', by: 'AI', last_run: { outcome: 'updated', changed: ['K1'], created: ['K9'], remove_proposals: [{ key: 'K3', reason: 'r' }] } } }));
+  assert.deepEqual([upd.pending, upd.changed, upd.created, upd.removals.map(r => r.key)], [false, ['K1'], ['K9'], ['K3']]);
+  const bad = L.testUpdateView(rq({ status: 'resolved', test_update: { state: 'failed', errors: ['Reviewer verdict NEEDS_FIX'] } }));
+  assert.deepEqual([bad.pending, bad.errors, bad.changed], [true, ['Reviewer verdict NEEDS_FIX'], []]);
+});
+
+test('Stage 3.1 card: Platform pre-check block and non-blocking reviewer notes', () => {
+  const blocked = { status: 'resolved', decision_version: 2, test_update: { state: 'not_started', last_run: { outcome: 'blocked', decision_version: 2, errors: ['Platform is not set'], platform_missing: ['K-1', 'K-2'] } } };
+  let v = L.testUpdateView(blocked);
+  assert.equal(v.blocked, true); assert.deepEqual(v.platformMissing, ['K-1', 'K-2']); assert.deepEqual(v.errors, ['Platform is not set']); assert.equal(v.pending, true);
+  v = L.testUpdateView({ ...blocked, decision_version: 3 });  // блокировка относится к прежней версии решения
+  assert.equal(v.blocked, false);
+  v = L.testUpdateView({ status: 'resolved', decision_version: 1, test_update: { state: 'failed', errors: ['old'], last_run: { outcome: 'blocked', decision_version: 1, errors: ['Platform is not set'] } } });
+  assert.equal(v.blocked, true); assert.deepEqual(v.errors, ['Platform is not set']);
+  v = L.testUpdateView({ status: 'resolved', decision_version: 1, test_update: { state: 'updated', last_run: { outcome: 'updated', changed: ['K-1'], reviewer: { verdict: 'PASS', notes: [{ key: 'K-1', blocking: false, comment: 'Plan' }] } } } });
+  assert.equal(v.blocked, false); assert.equal(v.notes.length, 1); assert.equal(v.pending, false);
+});
+
+// ---------------- Stage 4: BA marker, фильтр BA Changes, Diff ----------------
+const step = (a, e, d = '') => ({ position: 0, action: a, data: d, expected_result: e, steps: [] });
+const plat = v => ({ id: 4, internal_id: 4, title: 'Platform', type: 3, value: [v] });
+const kind = v => ({ id: 3, internal_id: 3, title: 'Case Kind', type: 3, value: [v] });
+const v1 = { case_key: 'K-1', title: 'Фича: пометить клиента', description: 'Старое описание', preconditions: 'Клиент не помечен', priority: 'high', severity: 'normal', status: 'draft',
+  suite: ['Manager Area'], tags: ['Critical Path', 'Functional', '46000'], custom_fields: [kind('Checklist'), plat('Web')],
+  steps: [step('Открыть карточку', 'Карточка открыта'), step('Нажать Mark', 'Окно подтверждения'), step('Ввести MFA', 'Клиент помечен'), step('Открыть историю', 'Запись в истории')] };
+const v2 = { ...v1, title: 'Фича: пометить клиента с MFA', description: 'Новое описание', preconditions: '', priority: 'medium', severity: 'major', status: 'actual',
+  suite: ['Manager Area', 'MFA'], tags: ['Critical Path', 'Functional', '46000', 'Manager Area'], custom_fields: [kind('Test case'), plat('All (Web + Mobile)')],
+  steps: [step('Открыть карточку', 'Карточка открыта'), step('Ввести MFA', 'Клиент помечен'), step('Нажать Mark и подтвердить', 'Окно подтверждения MFA'), step('Проверить письмо', 'Письмо отправлено')] };
+
+test('Stage 4 Diff: every supported field, added / removed / changed values', () => {
+  const d = L.caseDiff(v1, v2), by = Object.fromEntries(d.fields.map(f => [f.label, f]));
+  assert.equal(by.Title.kind, 'changed'); assert.ok(by.Title.parts.some(p => p.t === 'add' && p.s.includes('MFA')));
+  assert.equal(by.Description.kind, 'changed'); assert.equal(by.Preconditions.kind, 'removed'); assert.equal(by.Postconditions.kind, 'same');
+  assert.deepEqual([by.Priority.before, by.Priority.after], ['high', 'medium']); assert.equal(by.Severity.kind, 'changed'); assert.equal(by.Status.kind, 'changed');
+  assert.deepEqual([by.Suite.before, by.Suite.after], ['Manager Area', 'Manager Area / MFA']);
+  assert.deepEqual([by.Platform.kind, by['Case Kind'].kind], ['changed', 'changed']); assert.equal(by.Platform.after, '["All (Web + Mobile)"]');
+  assert.deepEqual([by.Tags.added, by.Tags.removed], [['Manager Area'], []]);
+  assert.equal(L.caseDiff(v1, L.clone(v1)).changed, 0);
+  const extra = L.caseDiff({ ...v1, milestone: null }, { ...v1, milestone: 7, custom_x: 'a' });
+  assert.deepEqual(extra.fields.filter(f => f.kind !== 'same').map(f => [f.label, f.kind]), [['Milestone', 'added'], ['custom_x', 'added']]);
+});
+
+test('Stage 4 Diff: steps added, removed, changed and reordered', () => {
+  const s = L.caseDiff(v1, v2).steps.map(x => [x.kind, x.from, x.to]);
+  // одинаковые шаги считаются стоящими на месте (шаг 3 → 2 сдвинулся из-за перестановки), изменённый шаг 2 → 3 помечен moved
+  assert.deepEqual(s, [['same', 1, 1], ['same', 3, 2], ['changed', 2, 3], ['added', null, 4], ['removed', 4, null]]);
+  const ch = L.caseDiff(v1, v2).steps[2]; assert.ok(ch.parts.action && ch.parts.expected_result && !ch.parts.data && ch.moved);
+  const S = a => a.map(x => step(x, 'e' + x)), k = (a, b) => L.stepsDiff(S(a), S(b)).map(x => [x.kind, x.from, x.to]);
+  assert.deepEqual(k(['1', '2', '3'], ['3', '1', '2']), [['moved', 3, 1], ['same', 1, 2], ['same', 2, 3]]);
+  assert.deepEqual(k(['1', '2', '3'], ['1', 'x', '2', '3']), [['same', 1, 1], ['added', null, 2], ['same', 2, 3], ['same', 3, 4]]);
+  assert.deepEqual(k(['1', '2', '3'], ['1', '3']), [['same', 1, 1], ['removed', 2, null], ['same', 3, 2]]);
+  assert.deepEqual(k([], ['1']), [['added', null, 1]]); assert.deepEqual(k(['1'], []), [['removed', 1, null]]);
+  assert.deepEqual(L.textDiff('a b c', 'a c d'), [{ t: 'same', s: 'a ' }, { t: 'del', s: 'b ' }, { t: 'same', s: 'c' }, { t: 'add', s: ' d' }]);
+});
+
+const ev = (o) => ({ issue: 'REQ-1', decision_version: 1, kind: 'updated', notes: [], reviewer: {}, ...o });
+const baInfo = (over) => ({ 'K-1': { key: 'K-1', exists: true, kind: 'updated', latest: { issue: 'REQ-2', decision_version: 1 }, fingerprint: 'f', qase_id: null, pending_removal: null,
+  base: { kind: 'approved', case: v1, issue: 'REQ-1', decision_version: 1 }, events: [ev({ before: v1, after: { ...v1, title: 'mid' } }), ev({ issue: 'REQ-2', before: { ...v1, title: 'mid' }, after: null })], ...over } });
+
+test('Stage 4 BA marker, filter and diff view states', () => {
+  const cs = [{ ...v2 }, { ...v1, case_key: 'K-2' }, { ...v1, case_key: 'K-3' }];
+  const ba = { ...baInfo(), 'K-2': { key: 'K-2', kind: 'new', latest: { issue: 'REQ-1', decision_version: 2 }, base: { kind: 'new', issue: 'REQ-1', decision_version: 2 }, events: [ev({ kind: 'created', after: v1 })], pending_removal: null },
+    'K-3': { key: 'K-3', kind: 'removal', latest: { issue: 'REQ-1', decision_version: 1 }, base: null, events: [ev({ kind: 'remove_proposal', status: 'pending' })], pending_removal: { issue: 'REQ-1', decision_version: 1, reason: 'r' } } };
+  const rv = { 0: { status: 'approved' } };
+  const m = L.baView(ba, cs[0], 0, 'approved'); assert.deepEqual([m.kind, m.label, m.issue, m.version, m.status, m.changes], ['updated', 'Updated', 'REQ-2', 1, 'approved', 2]);
+  assert.equal(L.baView(ba, { case_key: 'X' }, 5, 'pending'), null);
+  const f = b => L.filterCases(cs, rv, { ba: b }, ba);
+  assert.deepEqual([f('all'), f('any'), f('updated'), f('new'), f('unapproved'), f('removal')], [[0, 1, 2], [0, 1, 2], [0], [1], [1], [2]]);
+  assert.deepEqual(L.filterCases(cs, rv, { ba: 'any', status: 'pending', q: 'K-2' }, ba), [1]);  // вместе с другими фильтрами
+  assert.deepEqual(L.filterCases(cs, rv, { ba: 'any' }, undefined), []);
+  let d = L.baDiffView(m, cs[0], 'summary'); assert.equal(d.state, 'diff'); assert.match(d.title, /last QA-approved version/); assert.ok(d.diff.changed > 0);
+  d = L.baDiffView(m, cs[0], 0); assert.equal(d.state, 'diff'); assert.deepEqual(d.diff.fields.filter(x => x.kind !== 'same').map(x => x.label), ['Title']);
+  d = L.baDiffView(m, cs[0], 1); assert.equal(d.state, 'diff'); assert.match(d.title, /after = current test case/);
+  d = L.baDiffView(L.baView(ba, cs[1], 1, 'pending'), cs[1], 'summary'); assert.equal(d.state, 'new'); assert.equal(d.diff, undefined);
+  const miss = L.baView(baInfo({ base: { kind: 'missing', case: null, issue: 'REQ-1', decision_version: 1 }, events: [ev({ before: null })] }), cs[0], 0, 'pending');
+  assert.equal(L.baDiffView(miss, cs[0], 'summary').state, 'missing'); assert.equal(L.baDiffView(miss, cs[0], 0).state, 'missing');
+  const unknown = L.baView(baInfo({ base: { kind: 'unknown', case: v1, issue: 'REQ-1', decision_version: 1 } }), cs[0], 0, 'pending');
+  assert.match(L.baDiffView(unknown, cs[0], 'summary').title, /not recorded/);
+});
+
+test('Stage 5: uncovered-AC note (ac.json) is not a second RR issue when an explicit issue already covers the AC', () => {
+  const items = [{ id: 'US1-AC-05', conflict: true, reason: 'NEEDS_CLARIFICATION: «быстро» не измеримо' }, { id: 'US1-AC-07', conflict: true, reason: 'CONFLICT C2: Wiki vs Story' }];
+  const cs = [mk('K1', 't1', 'high', { source_ref: 'US1-AC-05', open_questions: ['Q1: Какой стенд использовать для AC-05?'] })];
+  const doc = { items: [{ id: 'REQ-004', type: 'untestable_requirement', title: 'Срок «быстро»', question: 'Какой срок допустим?', severity: 'minor', affected_requirements: ['US1-AC-05'],
+    sources: [{ type: 'acceptance_criteria', title: 'US-1', reference: 'AC-05', quote: 'быстро' }] }] };
+  const ids = L.discrepancies(cs, items, doc).map(x => x.id);
+  assert.ok(ids.includes('REQ-004'));
+  assert.ok(!ids.includes('US1-AC-05'), 'covered uncovered-AC note is hidden');
+  assert.ok(ids.includes('C2'), 'an uncovered-AC conflict without an explicit issue stays visible');
+  assert.ok(ids.includes('Q1'), 'test-case open questions are never hidden by this rule');
+  assert.ok(L.discrepancies(cs, items, { items: [] }).map(x => x.id).includes('US1-AC-05'), 'without explicit issues the legacy note is shown as before');
 });

@@ -85,7 +85,13 @@ if __name__ == '__main__':
     compact = load(PATHS['compact'])
     ac_doc = load(PATHS['ac'], default={'items': []})
     ac_items = {a['id']: a for a in ac_doc.get('items', [])}
-    cases = order_by_suite(compact['cases'])  # дерево сьютов: Area в порядке тестирования, затем порядок плана
+    # Stage 4: кейсы, удаление которых подтвердил QA (output/removed_cases.json), не восстанавливаются — даже если генератор вернул их в compact
+    removed_path = Path(PATHS['dashboard_draft']).parents[1] / 'removed_cases.json'
+    gone = {str(x.get('key')) for x in load(removed_path, default={'cases': []}).get('cases', []) if isinstance(x, dict) and x.get('key')}
+    skipped = [c['key'] for c in compact['cases'] if c.get('key') in gone]
+    if skipped:
+        print('WARN: удалены QA (output/removed_cases.json), не восстанавливаются: ' + ', '.join(skipped))
+    cases = order_by_suite([c for c in compact['cases'] if c.get('key') not in gone])  # дерево сьютов: Area в порядке тестирования, затем порядок плана
     wi = compact.get('work_item')  # ID User Story / Feature → обязательный тег
     plat = compact.get('platform')  # Platform фичи (all-web-mobile / web / mobile); кейс может указать свою
     qdoc = envelope(compact['suite_path'], [to_qase_case(c, wi, plat) for c in cases], [case_suite(c) for c in cases])
@@ -94,16 +100,11 @@ if __name__ == '__main__':
     if problems:
         raise SystemExit('Формат Qase нарушен:\n - ' + '\n - '.join(problems))
     save(PATHS['qase_candidates'], qdoc)
-    flat = []
-    for c in cases:
-        q = to_qase_case(c, wi, plat)
-        q['case_key'] = c['key']
-        q['source_ref'] = source_ref(c, ac_items)
-        q['open_questions'] = c.get('open_questions', [])  # только для Dashboard, в Qase не попадает
-        if case_suite(c):
-            q['suite'] = case_suite(c)  # путь сьюта внутри папки фичи; нет ключа — кейс прямо в папке фичи
-        flat.append(q)
-    old = load(PATHS['dashboard_draft'], default={'cases': []})
+    # Кейсы Dashboard: содержание — из compact (туда же Dashboard сохраняет правки QA), поля, которых в compact нет
+    # (Status, Severity, Case Kind …), — из прежнего draft по case_key (ba_update.to_draft: те же правила, что у BA Update).
+    from ba_update import to_draft
+    old = {c.get('case_key'): c for c in load(PATHS['dashboard_draft'], default={'cases': []}).get('cases', []) if isinstance(c, dict)}
+    flat = [to_draft(c, compact, ac_items, old.get(c['key']), keep_ref=False) for c in cases]
     # Existing review decisions remain on disk, but are invalidated by content fingerprints in server.py.
     save(PATHS['dashboard_draft'], {'project': compact.get('project', ''), 'suite_path': compact['suite_path'], 'cases': flat})
     print(f'OK: {len(cases)} кейсов → {rel(PATHS["qase_candidates"])}, {rel(PATHS["dashboard_draft"])}')

@@ -77,10 +77,17 @@
     // Export
     const nAppr = window.__qa.L.counts(S.data.draft.cases, S.data.state.reviews).approved;
     const nTot = S.data.draft.cases.length, xb = document.querySelector('[data-act=export]');
-    ok('S1: Import to Qase (N/T) shows current N/T', xb.textContent.includes('Import to Qase (' + nAppr + '/' + nTot + ')'));
+    // Stage 5: после импорта в Qase кнопка показывает состояние импорта (решение 4: импортированные кейсы не обновляются)
+    const qiv = window.__qa.L.qaseImportView(S.data.qase_import);
+    const xLabel = qiv.imported ? '✓ In Qase (' + ((S.data.qase_import || {}).cases || []).length + ')' : qiv.changed ? '⚠ Qase copy outdated' : 'Import to Qase (' + nAppr + '/' + nTot + ')';
+    ok('S1: Import to Qase (N/T) shows current N/T', xb.textContent.includes(xLabel), xb.textContent + ' ≠ ' + xLabel);
     ok('S1: Import to Qase disabled until all approved', xb.disabled === (nAppr !== nTot));
     await of('/api/export_qase', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); click('.panel-head [data-act=reload]'); await wait(1500);
-    ok('S1: partial export (API) → JSON ready + Download', /JSON ready/.test($('export-box').textContent) && !!document.querySelector('[data-act=export-download]'), $('export-box').textContent);
+    // RU JSON — промежуточный: после перевода или импорта в шапке только статус EN / Qase; готовность RU JSON видна в данных
+    const exv = window.__qa.L.exportView(window.__qa.L.counts(S.data.draft.cases, S.data.state.reviews), S.data.export), trv = window.__qa.L.translationView(S.data.translation), qiv2 = window.__qa.L.qaseImportView(S.data.qase_import);
+    ok('S1: partial export (API) → JSON ready + Download', exv.ready && (trv.state !== 'none' || qiv2.state !== 'none'
+      ? !document.querySelector('[data-act=export-download]') && !/JSON ready/.test($('export-box').textContent)
+      : /JSON ready/.test($('export-box').textContent) && !!document.querySelector('[data-act=export-download]')), $('export-box').textContent);
     const dl = await of('/api/export/download'); ok('S1: download serves current JSON', dl.status === 200);
     // V2: Workspace menu, density, quick navigation, Review Insights
     click('#btn-menu'); await wait(100);
@@ -93,14 +100,23 @@
     const nSteps = S.data.draft.cases[S.selected].steps.length;
     ok('V2: step count shown in quick nav', document.querySelector('[data-sec=steps] .count').textContent === String(nSteps));
     click('[data-sec=steps]'); await wait(100);
-    ok('V2: quick nav jumps to Steps', (() => { const v = $('case-view'); return Math.abs($('sec-steps').getBoundingClientRect().top - v.getBoundingClientRect().top - 8) < 4 || (v.scrollTop > 0 && v.scrollTop >= v.scrollHeight - v.clientHeight - 1); })());
+    // ≤ 1024 px (app.css @media max-width:1024px): одна прокрутка страницы, Review Insights под кейсом, свёрнутая панель — горизонтальная полоса.
+    const stacked = matchMedia('(max-width:1024px)').matches;
+    ok('V2: quick nav jumps to Steps', (() => { const v = $('case-view'), top = $('sec-steps').getBoundingClientRect().top;
+      if (stacked) return Math.abs(top - 8) < 4 || (scrollY > 0 && scrollY >= document.documentElement.scrollHeight - innerHeight - 1);
+      return Math.abs(top - v.getBoundingClientRect().top - 8) < 4 || (v.scrollTop > 0 && v.scrollTop >= v.scrollHeight - v.clientHeight - 1); })());
     if (!$('view-cases').classList.contains('right-collapsed')) { click('.insights-head [data-act=toggle-right]'); await wait(50); }
-    ok('S1: Review Insights collapsed rail shows AI + questions', $('view-cases').classList.contains('right-collapsed') && !!document.querySelector('#rail-badges .rail-ai') && $('right').getBoundingClientRect().width <= 44);
+    ok('S1: Review Insights collapsed rail shows AI + questions', $('view-cases').classList.contains('right-collapsed') && !!document.querySelector('#rail-badges .rail-ai') &&
+       (stacked ? $('right').getBoundingClientRect().height <= 64 && $('right').getBoundingClientRect().top >= document.querySelector('.main').getBoundingClientRect().bottom - 1
+                : $('right').getBoundingClientRect().width <= 44), $('right').getBoundingClientRect().toJSON());
     click('[data-sec=review]'); await wait(100);
     ok('S1: Review tab jumps to QA comment in the centre', !!$('sec-review') && $('sec-review').getBoundingClientRect().top < $('case-view').getBoundingClientRect().bottom);
     click('[data-act=open-insights]'); await wait(100);
     const rw = $('right').getBoundingClientRect().width;
-    ok('S1: Review Insights expands to 320–360 px and persists', !$('view-cases').classList.contains('right-collapsed') && rw >= 300 && rw <= 360 && JSON.parse(localStorage.getItem('vqa-ui-v2')).panels.right === false, rw);
+    ok(stacked ? 'S1: Review Insights expands below the case (≤ 1024 px) and persists' : 'S1: Review Insights expands to 320–360 px and persists',
+       !$('view-cases').classList.contains('right-collapsed') && JSON.parse(localStorage.getItem('vqa-ui-v2')).panels.right === false &&
+       (stacked ? rw >= 300 && Math.abs(rw - document.querySelector('.main').getBoundingClientRect().width) < 2 && $('right').getBoundingClientRect().top >= document.querySelector('.main').getBoundingClientRect().bottom - 1
+                : rw >= 300 && rw <= 360), rw);
     ok('S1: insights sections separated', ['ins-ai', 'ins-val', 'ins-oq', 'ins-qa', 'ins-req'].every(id => !!$(id)));
     ok('S1: QA comment not duplicated in insights', document.querySelectorAll('#qa-comment').length === 1 && !$('side').querySelector('textarea'));
     // Show Test Data: по умолчанию выключено, не меняет данные, сохраняется
@@ -121,7 +137,9 @@
     ok('S1: list width ≥ 240', $('left').getBoundingClientRect().width >= 240);
     // Open Questions tab
     click('#tab-questions'); await wait(150);
-    ok('S1: Open Questions tab renders data, count matches', !$('view-questions').hidden && $('tab-questions-count').textContent === String(window.__qa.L.openQuestions(S.data.draft.cases, S.data.requirements.items).length) && document.querySelectorAll('#oq-scroll tbody tr').length === window.__qa.L.filterQuestions(window.__qa.L.openQuestions(S.data.draft.cases, S.data.requirements.items), S.oq).length);
+    // Requirements Review V2: вкладка показывает вопросы Requirements Review (discrepancies), а не прежние Open Questions
+    const rrAll = window.__qa.L.discrepancies(S.data.draft.cases, (S.data.requirements || {}).items, S.data.discrepancies);
+    ok('S1: Open Questions tab renders data, count matches', !$('view-questions').hidden && $('tab-questions-count').textContent === String(rrAll.length) && document.querySelectorAll('#oq-scroll tbody tr').length === window.__qa.L.filterDiscrepancies(rrAll, S.oq).length);
     const oqLink = document.querySelector('#oq-scroll .tc-link');
     if (oqLink) { const oi = +oqLink.dataset.i; click(oqLink); await wait(300); ok('S1: question → test case', S.tab === 'cases' && S.selected === oi); }
     click('#tab-cases'); await wait(100);
@@ -166,10 +184,13 @@
         ok('Review: draft comment restored on return', /smoke draft A/.test($('sec-review').textContent));
         click('[data-act=cmt-open]'); await wait(100); type($('qa-comment'), ''); await wait(1500);
       }
-      const ai2 = find('approved');
+      // Свёрнутое состояние комментария запоминается для кейса (S.cmtOpen); берём кейс, который тест ещё не раскрывал
+      const ai2 = S.data.draft.cases.findIndex((c, i) => L2.statusOf(S.data.state.reviews, i) === 'approved' && !String((S.data.state.reviews[String(i)] || {}).comment || '').trim() && !S.cmtOpen[L2.ckey(c, i)]);
       if (ai2 >= 0) { click('.case-item[data-i="' + ai2 + '"]'); await wait(300); ok('Review: Approved without comment is compact', !$('qa-comment') && /Add QA comment/.test($('sec-review').textContent)); }
       let ni = S.data.draft.cases.findIndex((_, i) => L2.statusOf(S.data.state.reviews, i) === 'needs_fix');
-      if (ni < 0 && pi >= 0) { click('.case-item[data-i="' + pi + '"]'); await wait(300); click('[data-act=needs-fix]'); await wait(1200); ni = L2.statusOf(S.data.state.reviews, pi) === 'needs_fix' ? pi : -1; }
+      // Нет кейса Needs Fix — тест сам готовит его через UI (сначала Pending, иначе любой кейс без комментария; только копия данных)
+      const nfi = pi >= 0 ? pi : S.data.draft.cases.findIndex((_, i) => !String((S.data.state.reviews[String(i)] || {}).comment || '').trim());
+      if (ni < 0 && nfi >= 0) { click('.case-item[data-i="' + nfi + '"]'); await wait(300); click('[data-act=needs-fix]'); await wait(1200); ni = L2.statusOf(S.data.state.reviews, nfi) === 'needs_fix' ? nfi : -1; }
       ok('Review: Needs Fix case available for check', ni >= 0);
       if (ni >= 0) { click('.case-item[data-i="' + ni + '"]'); await wait(300); ok('Review: Needs Fix shows expanded field without collapse', !!$('qa-comment') && !document.querySelector('[data-act=cmt-collapse]')); }
       const ci = S.data.draft.cases.findIndex((_, i) => L2.statusOf(S.data.state.reviews, i) !== 'needs_fix' && String((S.data.state.reviews[String(i)] || {}).comment || '').trim() && (S.data.state.reviews[String(i)] || {}).comment !== L2.INVALIDATED_MSG);
@@ -183,16 +204,31 @@
     const meta = window.__qa.L.deriveMeta(S.data.draft, S.data.requirements);
     ok('Header V2: project name not duplicated in global header', !$('top-project').textContent.includes(meta.title) && nb.querySelector('.sm-title h1').textContent === meta.title);
     ok('Header V2: no counter duplicates in the bar', !nb.querySelector('.sm-stats') && !nb.querySelector('.sm-progress'));
-    ok('Header V2: tab counters from data', $('tab-cases-count').textContent === String(S.data.draft.cases.length) && $('tab-questions-count').textContent === String(window.__qa.L.openQuestions(S.data.draft.cases, S.data.requirements.items).length));
+    ok('Header V2: tab counters from data', $('tab-cases-count').textContent === String(S.data.draft.cases.length) && $('tab-questions-count').textContent === String(window.__qa.L.discrepancies(S.data.draft.cases, (S.data.requirements || {}).items, S.data.discrepancies).length));
     ok('Header V2: tab labels not truncated', [...document.querySelectorAll('.tabs .tab')].every(t => t.scrollWidth <= t.clientWidth + 1));
     click('#tab-questions'); await wait(150);
     ok('Header V2: tab switching works', !$('view-questions').hidden && $('tab-questions').getAttribute('aria-selected') === 'true');
     click('#tab-cases'); await wait(150);
+    // Stage 5: Approve устаревшей версии (кейс изменён «в другой вкладке» через API) отклоняется, затем видна актуальная версия
+    {
+      const i = S.selected, k = S.data.draft.cases[i].case_key || String(i);
+      const d = await (await of('/api/data')).json(); const c = JSON.parse(JSON.stringify(d.draft.cases[i])); c.title += ' (другая вкладка)';
+      const sv = await of('/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ index: i, key: k, base_fingerprint: d.fingerprints[String(i)], case: c }) });
+      click('[data-act=approve-next]'); await wait(900);
+      const d2 = await (await of('/api/data')).json();
+      ok('Stage 5: Approve of an outdated version is rejected and not saved', sv.ok && (d2.state.reviews[String(i)] || {}).status !== 'approved' &&
+         [...document.querySelectorAll('.toast')].some(t => /changed after you opened it/.test(t.textContent)));
+      ok('Stage 5: after the rejection the current version is shown, no phantom unsaved draft', S.selected === i && (!S.ws[k] || JSON.stringify(S.ws[k].case) === JSON.stringify(S.data.draft.cases[i])) &&
+         document.getElementById('main').textContent.includes('(другая вкладка)') && !/Unsaved changes/.test(document.querySelector('.actionbar').textContent));
+    }
     // XSS
     ok('XSS: no injected handlers executed', window.__xss === undefined);
     ok('XSS: no injected img', !document.querySelector('img'));
     // Responsive check: no horizontal scroll
     ok('No horizontal page scroll', document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+    { const l = document.querySelector('.ab-left'), r = document.querySelector('.ab-right');
+      ok('Footer: status/progress block fits and does not go under the buttons', l.scrollWidth <= l.clientWidth + 1 && [...l.querySelectorAll('*')].every(e => !e.offsetParent || e.closest('.ab-pop') || e.getBoundingClientRect().right <= r.getBoundingClientRect().left + 1),
+         { sw: l.scrollWidth, cw: l.clientWidth }); }
   } catch (e) { ok('Exception', false, String(e)); }
   finally { window.fetch = of; if (window.__confirm) window.confirm = window.__confirm; }
   const failed = results.filter(r => !r.pass);

@@ -12,7 +12,8 @@
   ERROR  язык до approval — русский (английские строки в preconditions/шагах);
   ERROR  реестр Requirements Review work/discrepancies.json (схема v2): id/type/question/severity/status/owner_roles,
          закрытый статус без decision, discrepancy — ≥2 источника с quote/visual_description, источник без reference,
-         цитата User Story/AC не найдена дословно (WARN: нет файла, запись v1, тип источника, неизвестные AC/кейсы);
+         цитата User Story/AC не найдена дословно (WARN: нет файла, запись v1, тип источника, неизвестные AC/кейсы,
+         качество открытого вопроса — title, вопрос к BA фразой, не вопрос организации тестирования, values из цитаты);
   ERROR  layer из layer_forbidden (unit — слой DEV); нет work_item; у кейса нет тега фичи/области;
   WARN   описание 2–5 предложений и маркер «Ожидаемый результат»; размытые формулировки;
          неконкретные preconditions; возможные дубли; неподтверждённый layer;
@@ -29,6 +30,7 @@ import sys
 from pathlib import Path
 from _common import ROOT, PATHS, CONFIG, load, rel, sentences, english_lines, norm, suite_problems
 import source_links
+import requirements_review
 
 E = CONFIG['enums']
 L = CONFIG['limits']
@@ -122,6 +124,10 @@ def lint_discrepancies(doc, ac_doc, req_text, case_keys):
                 errs.append(f'Расхождение {did}: цитата User Story/AC не найдена дословно в требовании: "{quote[:80]}"')
         if d.get('type') == 'discrepancy' and evidenced < 2:
             errs.append(f'Расхождение {did}: discrepancy требует ≥2 источников с quote или visual_description — сейчас {evidenced}')
+        if st not in R['closed_status_requires_decision']:
+            # Качество открытого вопроса (QA_AGENT_RULES.md → «Requirements Review quality»): для старых записей — WARN;
+            # новые прогоны с такими проблемами отклоняет requirements_review.py.
+            warns += [f'Расхождение {did}: {p}' for p in requirements_review.quality_problems(d) if not p.startswith('discrepancy needs')]
         for r in d.get('affected_requirements') or []:
             if ac_ids and r not in ac_ids:
                 warns.append(f'Расхождение {did}: требование {r} нет в ac.json')

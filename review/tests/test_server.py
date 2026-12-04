@@ -6,7 +6,7 @@
 
   python3 -m unittest discover -s review/tests -v
 """
-import json, os, re, shutil, socket, subprocess, sys, tempfile, time, unittest, urllib.request, urllib.error
+import hashlib, json, os, re, shutil, socket, subprocess, sys, tempfile, time, unittest, urllib.request, urllib.error
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -219,6 +219,122 @@ class TestRequirementsReview(ServerCase):
         self.assertEqual((saved['type'], saved['legacy_type'], saved['question'], saved['owner_roles'], saved['status'], saved['decision']),
                          ('discrepancy', 'User Story ↔ Wiki', 'Разные лимиты', ['BA'], 'resolved', 'Лимит 10'))
         self.assertEqual(saved['affected_requirements'], ['US46000-AC-11'])
+
+
+class TestRequirementsResolution(ServerCase):
+    """Requirements Review V2, Stage 2: Agreed Implementation → Resolved, версии, история, test_update, Human Approval Gate.
+    Тест-кейсы на этом этапе не меняются."""
+    def setUp(self):
+        super().setUp()
+        self.write('work/discrepancies.json', {'schema_version': 2, 'items': [
+            {'id': 'REQ-001', 'type': 'discrepancy', 'title': 'Переход после сброса пароля', 'question': 'Какой экран показать после сброса пароля?',
+             'severity': 'major', 'status': 'new', 'owner_roles': ['BA'], 'affected_requirements': ['US2-AC-01'], 'affected_test_cases': [],
+             'sources': [{'type': 'wiki', 'title': 'Reset', 'reference': 'W2-5', 'quote': 'Main Dashboard через 5 секунд', 'values': ['5 секунд']},
+                         {'type': 'figma', 'title': 'Set Password', 'reference': 'M1-14', 'visual_description': 'Sign In, таймер 00:10'}]},
+            {'id': 'REQ-OLD', 'type': 'ambiguity', 'question': 'Старое решение до V2', 'severity': 'minor', 'status': 'resolved', 'decision': 'Так', 'sources': []}]})
+
+    def issue(self, iid='REQ-001'):
+        return next(x for x in self.read('work/discrepancies.json')['items'] if x['id'] == iid)
+
+    def resolve(self, decision='После сброса — Sign In через 10 секунд', ok=True, **kw):
+        return self.post('/api/requirements_resolution', dict(id='REQ-001', decision=decision, **kw), ok=ok)
+
+    def test_save_resolution_marks_resolved_with_version_and_pending_update(self):
+        before_cases = (self.tmp / 'output/draft/cases.json').read_bytes()
+        self.assertFalse(self.get('/api/data')['requirements_gate']['blocked'])  # старое решение без test_update не блокирует
+        _, j = self.resolve(decision='Строка 1\nСтрока 2', decision_ref='https://dev.azure.com/x#c1')
+        x = self.issue()
+        self.assertEqual((x['status'], x['decision'], x['decision_ref'], x['decision_version'], x['decided_by']),
+                         ('resolved', 'Строка 1\nСтрока 2', 'https://dev.azure.com/x#c1', 1, 'QA'))
+        self.assertEqual((x['test_update']['state'], x['test_update']['decision_version']), ('not_started', 1))
+        self.assertTrue(x['decided_at']); self.assertEqual(j['issue']['id'], 'REQ-001')
+        self.assertEqual(x['history'][-1]['changes']['decision'], {'from': None, 'to': 'Строка 1\nСтрока 2'})
+        self.assertEqual((self.tmp / 'output/draft/cases.json').read_bytes(), before_cases)  # кейсы не меняются
+        self.assertIsNone(self.read('output/review_state.json'))
+        self.assertTrue(self.get('/api/data')['requirements_gate']['blocked'])
+
+    def test_empty_or_whitespace_resolution_rejected(self):
+        before = self.read('work/discrepancies.json')
+        for d in ('', '   \n\t ', None):
+            s, j = self.resolve(decision=d, ok=False); self.assertEqual(s, 400); self.assertIn('empty', j['error'])
+        self.assertEqual(self.read('work/discrepancies.json'), before)
+
+    def test_reference_is_optional(self):
+        self.resolve()
+        self.assertIsNone(self.issue()['decision_ref'])
+
+    def test_edit_resolution_bumps_version_keeps_history(self):
+        self.resolve(decision='Sign In через 10 секунд', decision_ref='chat/1')
+        self.post('/api/requirements_test_update', {'id': 'REQ-001', 'state': 'no_changes', 'confirm': True})
+        self.resolve(decision='Sign In через 10 секунд', decision_ref='chat/2', expected_version=1)  # только ссылка — версия та же
+        x = self.issue(); self.assertEqual((x['decision_version'], x['decision_ref'], x['test_update']['state']), (1, 'chat/2', 'no_changes'))
+        self.resolve(decision='Sign In через 15 секунд', expected_version=1)
+        x = self.issue()
+        self.assertEqual((x['decision_version'], x['test_update']['state'], x['test_update']['decision_version']), (2, 'not_started', 2))
+        decs = [h['changes']['decision'] for h in x['history'] if 'decision' in h['changes']]
+        self.assertEqual(decs[-1], {'from': 'Sign In через 10 секунд', 'to': 'Sign In через 15 секунд'})
+        s, j = self.resolve(decision='Другое', expected_version=1, ok=False)  # устаревшая вкладка
+        self.assertEqual(s, 409); self.assertEqual(self.issue()['decision'], 'Sign In через 15 секунд')
+
+    def test_resolution_survives_server_restart(self):
+        self.resolve(decision_ref='chat/1')
+        self.proc.terminate(); self.proc.wait(5); self.proc.stdout.close(); self.start()
+        x = next(i for i in self.get('/api/data')['discrepancies']['items'] if i['id'] == 'REQ-001')
+        self.assertEqual((x['status'], x['decision_ref'], x['decision_version']), ('resolved', 'chat/1', 1))
+
+    def test_saving_resolution_clears_needs_reconfirmation(self):
+        doc = self.read('work/discrepancies.json'); doc['items'][0].update(status='resolved', decision='A', decision_version=1, needs_reconfirmation=True,
+                                                                         test_update={'state': 'no_changes'})
+        self.write('work/discrepancies.json', doc)
+        self.resolve(decision='A', expected_version=1)  # тот же текст: переподтверждено, версия та же
+        x = self.issue(); self.assertEqual((x['needs_reconfirmation'], x['decision_version']), (False, 1))
+
+    def test_client_cannot_spoof_update_state(self):
+        self.resolve()
+        x = self.issue(); x['test_update'] = {'state': 'updated'}; x['decision_version'] = 99
+        self.post('/api/requirements_issue', {'issue': x})
+        y = self.issue(); self.assertEqual((y['test_update']['state'], y['decision_version']), ('not_started', 1))
+
+    def test_no_changes_mark_rules(self):
+        s, _ = self.post('/api/requirements_test_update', {'id': 'REQ-001', 'state': 'no_changes', 'confirm': True}, ok=False); self.assertEqual(s, 409)
+        self.resolve()
+        s, _ = self.post('/api/requirements_test_update', {'id': 'REQ-001', 'state': 'updated'}, ok=False); self.assertEqual(s, 400)
+        self.post('/api/requirements_test_update', {'id': 'REQ-001', 'state': 'no_changes', 'confirm': True})
+        x = self.issue(); self.assertEqual((x['test_update']['state'], x['test_update']['by']), ('no_changes', 'QA'))
+        self.assertFalse(self.get('/api/data')['requirements_gate']['blocked'])
+
+    def test_unknown_or_legacy_question_cannot_be_resolved_here(self):
+        s, j = self.post('/api/requirements_resolution', {'id': 'C6', 'decision': 'X'}, ok=False)
+        self.assertEqual(s, 404); self.assertIn('Legacy', j['error'])
+
+    def test_human_approval_gate_blocks_every_export_path(self):
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': ''})
+        self.post('/api/export_qase', {})  # до решения JSON собирается
+        self.assertEqual(self.raw('/api/export/download')[0], 200)
+        self.resolve()
+        s, j = self.post('/api/export_qase', {}, ok=False); self.assertEqual(s, 422); self.assertIn('Requirements Review', ' '.join(j['errors']))
+        s, j = self.post('/api/export', {}, ok=False); self.assertEqual(s, 409); self.assertIn('REQ-001', j['error'])
+        self.assertEqual(self.raw('/api/export/download')[0], 409)
+        self.assertEqual(self.raw('/api/translate/download')[0], 409)
+        s, j = self.post('/api/translate', {}, ok=False); self.assertEqual(s, 409); self.assertIn('Requirements Review', j['error'])
+        s, j = self.post('/api/qase/import', {'confirm': True, 'project': 'VALETAX', 'feature_title': '1 | F'}, ok=False)
+        self.assertEqual(s, 409); self.assertIn('Requirements Review', j['error'])
+        self.assertIsNone(self.read('output/approved/translate_meta.json')); self.assertIsNone(self.read('output/approved/qase_import.json'))
+        self.post('/api/requirements_test_update', {'id': 'REQ-001', 'state': 'no_changes', 'confirm': True})
+        _, j = self.post('/api/export_qase', {}); self.assertTrue(j['ok'])
+
+    def test_rerun_of_analysis_keeps_resolution(self):
+        self.resolve(decision_ref='chat/1')
+        run = self.tmp / 'run.json'
+        run.write_text(json.dumps({'items': [{'type': 'discrepancy', 'title': 'Переход после сброса пароля', 'severity': 'minor', 'status': 'new',
+            'question': 'Какой экран показать клиенту после успешного сброса пароля?', 'affected_requirements': ['US2-AC-01'],
+            'sources': [{'type': 'wiki', 'title': 'Reset', 'reference': 'W2-5', 'quote': '«Main Dashboard» через 5 секунд!'},
+                        {'type': 'figma', 'title': 'Set Password', 'reference': 'M1-14', 'visual_description': 'Sign In,  таймер 00:10'}]}]}), encoding='utf-8')
+        r = subprocess.run([sys.executable, str(self.tmp / 'scripts/requirements_review.py'), '--input', str(run)], capture_output=True, text=True, cwd=self.tmp)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        x = self.issue()  # тот же вопрос: решение, версия и test_update сохранены; правка форматирования — без переподтверждения
+        self.assertEqual((x['status'], x['decision_ref'], x['decision_version'], x['test_update']['state'], x['severity'], x.get('needs_reconfirmation')),
+                         ('resolved', 'chat/1', 1, 'not_started', 'major', None))
 
 
 class TestQaseJsonExport(ServerCase):
@@ -784,3 +900,597 @@ class TestFeatureWorkspaces(ServerCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+# ---------------- Requirements Review V2, Stage 3: Apply & Update Test Cases (BA Update) ----------------
+# Подставной CLI: роль определяется по системному промпту (MODE: BA_UPDATE_GENERATOR / BA_UPDATE_REVIEWER); ответ — из файлов
+# fake_gen.json / fake_rev.json во временном проекте (тест меняет их без перезапуска сервера); вход каждого вызова сохраняется в calls/.
+FAKE_BA = r"""#!/usr/bin/env python3
+import json, os, sys, time
+from pathlib import Path
+args = sys.argv[1:]
+assert '-p' in args and args[args.index('--tools') + 1] == '' and '--strict-mcp-config' in args, args
+system = args[args.index('--system-prompt') + 1]
+d = Path(os.environ['FAKE_BA_DIR']); role = 'gen' if 'BA_UPDATE_GENERATOR' in system else 'rev' if 'BA_UPDATE_REVIEWER' in system else 'other'
+(d / 'calls').mkdir(exist_ok=True); n = len(list((d / 'calls').iterdir()))
+(d / 'calls' / f'{n:02d}_{role}.json').write_text(sys.stdin.read(), encoding='utf-8')
+assert 'BA UPDATE' in system and 'QA_AGENT_RULES.md' in system, 'agent rules must be in the system prompt'
+if role == 'gen' and (d / 'fake_sleep').exists(): time.sleep(float((d / 'fake_sleep').read_text()))
+text = (d / f'fake_{role}.json').read_text(encoding='utf-8')
+if text.lstrip().startswith('['):  # последовательность ответов: i-й вызов этой роли получает i-й ответ (последний — для остальных)
+    seq = json.loads(text); i = len(list((d / 'calls').glob(f'*_{role}.json'))) - 1; text = json.dumps(seq[min(i, len(seq) - 1)], ensure_ascii=False)
+print(json.dumps({'type': 'result', 'is_error': False, 'result': '```json\n' + text + '\n```'}))
+"""
+
+BA_STEPS = lambda tail: [['Открыть карточку клиента в Manager Area', '', 'Карточка клиента открыта'], ['Нажать Mark as compromised и подтвердить', '', tail],
+                         ['Обновить страницу карточки', '', 'Статус Compromised сохраняется']]
+
+
+def compact_case(key, ac, title, tail='Клиент помечен', **over):
+    c = {'key': key, 'ac': ac, 'title': title, 'description': 'Пометить клиента в карточке. Ожидаемый результат: клиент помечен, статус сохраняется.',
+         'preconditions': 'Клиент не помечен.', 'priority': 'high', 'level': 'smoke', 'layer': 'functional', 'tags': ['Фича'], 'open_questions': [],
+         'steps': BA_STEPS(tail)}
+    c.update(over); return c
+
+
+class TestBaUpdate(ServerCase):
+    """Apply & Update Test Cases: Generator → Python-проверки и lint → Reviewer → атомарная запись; AI подставной."""
+    fail_at = None
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='qaws_ba_'))
+        shutil.copytree(PROJECT / 'review', self.tmp / 'review', ignore=shutil.ignore_patterns('__pycache__', '_backup_*', '*.bak*', 'tests'))
+        shutil.copytree(PROJECT / 'scripts', self.tmp / 'scripts', ignore=shutil.ignore_patterns('__pycache__'))
+        shutil.copy(PROJECT / 'qa_config.json', self.tmp / 'qa_config.json'); shutil.copy(PROJECT / 'QA_AGENT_RULES.md', self.tmp / 'QA_AGENT_RULES.md')
+        shutil.copytree(PROJECT / '.claude/agents', self.tmp / '.claude/agents')
+        (self.tmp / 'work').mkdir(); (self.tmp / 'output/draft').mkdir(parents=True)
+        self.write('work/ac.json', AC)
+        self.write('work/cases_compact.json', {'work_item': '46000', 'platform': 'web', 'suite_path': ['Фича', 'Phase 1'], 'cases': [
+            compact_case('QASE-101', ['BA1-AC-1'], 'Фича: пометить клиента с подтверждением'),
+            compact_case('FEAT-MGR-002', ['US2-AC-01'], 'Фича: отменить пометку клиента', tail='Пометка снята'),
+            compact_case('FEAT-MGR-003', ['US2-AC-01'], 'Фича: открыть историю пометок', tail='История пометок отображается', level='extended', priority='low')]})
+        r = subprocess.run([sys.executable, 'scripts/build_qase.py'], cwd=self.tmp, capture_output=True, text=True); assert r.returncode == 0, r.stdout + r.stderr
+        self.write('work/discrepancies.json', {'schema_version': 2, 'items': [
+            {'id': 'REQ-001', 'type': 'ambiguity', 'title': 'Подтверждение пометки', 'question': 'Нужно ли подтверждение MFA при пометке клиента менеджером?',
+             'severity': 'major', 'status': 'new', 'owner_roles': ['BA'], 'affected_requirements': ['BA1-AC-1'], 'affected_test_cases': [],
+             'sources': [{'type': 'acceptance_criteria', 'title': 'BA-1', 'reference': 'BA1-AC-1', 'quote': 'Rule one'}]},
+            {'id': 'REQ-002', 'type': 'missing_requirement', 'title': 'Язык письма', 'question': 'На каком языке отправляется письмо клиенту после пометки?',
+             'severity': 'minor', 'status': 'new', 'owner_roles': ['BA'], 'affected_requirements': [], 'affected_test_cases': [],
+             'sources': [{'type': 'acceptance_criteria', 'title': 'BA-1', 'reference': 'BA1-AC-1', 'quote': 'Rule one'}]}]})
+        self.rev(); self.start()
+
+    def extra_env(self):
+        fake = self.tmp / 'fake_claude.py'; fake.write_text(FAKE_BA, encoding='utf-8'); fake.chmod(0o755)
+        env = {'QA_CLAUDE_BIN': str(fake), 'FAKE_BA_DIR': str(self.tmp)}
+        if self.fail_at: env['QA_BA_TEST_FAIL_AT'] = self.fail_at
+        return env
+
+    # --- helpers
+    def gen(self, obj): (self.tmp / 'fake_gen.json').write_text(obj if isinstance(obj, str) else json.dumps(obj, ensure_ascii=False), encoding='utf-8')
+    def rev(self, verdict='PASS', findings=()): (self.tmp / 'fake_rev.json').write_text(json.dumps({'verdict': verdict, 'summary': 'Проверено', 'findings': list(findings)}, ensure_ascii=False), encoding='utf-8')
+    def calls(self, role=None): return sorted(p.name for p in (self.tmp / 'calls').glob('*.json') if role is None or p.name.endswith(f'_{role}.json')) if (self.tmp / 'calls').exists() else []
+    def call_input(self, name): return json.loads((self.tmp / 'calls' / name).read_text(encoding='utf-8'))
+    FILES = ('output/draft/cases.json', 'work/cases_compact.json', 'output/review_state.json', 'output/ba_updates.json', 'work/discrepancies.json')
+    def snapshot(self, with_disc=False): return {f: (self.tmp / f).read_bytes() if (self.tmp / f).exists() else None for f in self.FILES if with_disc or f != 'work/discrepancies.json'}
+    def issue(self, iid='REQ-001'): return next(x for x in self.read('work/discrepancies.json')['items'] if x['id'] == iid)
+    def draft(self): return {c['case_key']: c for c in self.read('output/draft/cases.json')['cases']}
+    def compact(self): return {c['key']: c for c in self.read('work/cases_compact.json')['cases']}
+
+    def changed_case(self, key='QASE-101', tail='Клиент помечен только после ввода MFA-кода', **over):
+        c = dict(self.compact()[key]); c['steps'] = BA_STEPS(tail); c.update(over); return c
+
+    def gen_update(self, version=1, **over):
+        g = {'decision_version': version, 'outcome': 'changes', 'rationale': 'Решение требует MFA при пометке.',
+             'updated': [{'key': 'QASE-101', 'reason': 'Шаг пометки теперь с MFA', 'case': self.changed_case()}], 'created': [], 'remove_proposals': []}
+        g.update(over); self.gen(g); return g
+
+    def apply(self, iid='REQ-001', decision='Пометка клиента требует подтверждения MFA-кодом менеджера.', ok=True, **kw):
+        body = dict(id=iid, **kw)
+        if decision is not None: body['decision'] = decision
+        return self.post('/api/requirements_apply', body, ok=ok)
+
+    def wait(self, iid='REQ-001', timeout=40):
+        end = time.time() + timeout
+        while time.time() < end:
+            d = self.get('/api/data'); x = next(i for i in d['discrepancies']['items'] if i['id'] == iid)
+            if (x.get('test_update') or {}).get('state') != 'updating': return x['test_update']
+            time.sleep(0.2)
+        raise AssertionError('BA Update did not finish')
+
+    def approve_all(self):
+        for i in range(len(self.get('/api/data')['draft']['cases'])): self.post('/api/decision', {'index': i, 'status': 'approved', 'comment': 'ok' if i == 0 else ''})
+
+    # --- tests
+    def test_updates_linked_case_resets_only_its_approval_and_keeps_qase_id(self):
+        self.approve_all(); before = self.draft(); self.gen_update()
+        _, j = self.apply(decision_ref='chat/1')
+        self.assertEqual(j['issue']['test_update']['state'], 'updating')
+        tu = self.wait(); self.assertEqual(tu['state'], 'updated', tu)
+        self.assertEqual((tu['last_run']['changed'], tu['last_run']['created'], tu['by'], tu['decision_version']), (['QASE-101'], [], 'AI', 1))
+        x = self.issue(); self.assertEqual((x['status'], x['decision_version'], x['decision_ref']), ('resolved', 1, 'chat/1'))  # решение сохранено без отдельного Save
+        d, c = self.draft(), self.compact()
+        self.assertEqual(list(d), ['QASE-101', 'FEAT-MGR-002', 'FEAT-MGR-003'])  # Qase ID (ключ) и порядок сохранены
+        self.assertEqual(d['QASE-101']['steps'][1]['expected_result'], 'Клиент помечен только после ввода MFA-кода')
+        self.assertEqual(c['QASE-101']['steps'][1][2], 'Клиент помечен только после ввода MFA-кода')  # cases_compact.json синхронно
+        for k in ('FEAT-MGR-002', 'FEAT-MGR-003'): self.assertEqual(d[k], before[k])
+        for f in ('status', 'custom_fields', 'severity', 'automation'): self.assertEqual(d['QASE-101'][f], before['QASE-101'][f])
+        rv = self.get('/api/data')['state']['reviews']
+        self.assertEqual([rv[str(i)]['status'] for i in range(3)], ['pending', 'approved', 'approved'])
+        st = self.read('output/review_state.json')['reviews']['QASE-101']
+        self.assertEqual((st['comment'], st['ba_update']['issue'], st['ba_update']['decision_version']), ('ok', 'REQ-001', 1))
+        u = self.read('output/ba_updates.json')['updates'][0]
+        self.assertEqual((u['issue_id'], u['decision_version'], u['changed'][0]['key'], u['changed'][0]['before'], u['reviewer']['verdict']),
+                         ('REQ-001', 1, 'QASE-101', before['QASE-101'], 'PASS'))
+        g = self.call_input(self.calls('gen')[0])  # контекст генератора: только нужное
+        self.assertEqual([x['key'] for x in g['linked_cases']], ['QASE-101']); self.assertEqual({x['key'] for x in g['other_cases']}, {'FEAT-MGR-002', 'FEAT-MGR-003'})
+        self.assertEqual((g['decision']['version'], g['issue']['id']), (1, 'REQ-001')); self.assertNotIn('steps', g['other_cases'][0])
+        r = self.call_input(self.calls('rev')[0]); self.assertEqual([x['key'] for x in r['changes']], ['QASE-101']); self.assertIn('before', r['changes'][0])
+        ai = self.read('output/ai_reviews.json')  # старый AI-вердикт заменён вердиктом BA Update Reviewer только у изменённого кейса
+        self.assertEqual((ai['QASE-101']['status'], ai['QASE-101']['evidence'], ai['QASE-101']['source']), ('PASS', 'REQ-001', 'ba_update'))
+        self.assertEqual(set(ai), {'QASE-101'})
+        g = self.get('/api/data')['requirements_gate']  # Stage 4: изменённый кейс без согласования QA блокирует экспорт (AI PASS ≠ Approve)
+        self.assertEqual(g['reasons'], ['QASE-101: test case changed by BA Update (REQ-001 v1) awaits QA approval'])
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': ''}); self.assertFalse(self.get('/api/data')['requirements_gate']['blocked'])
+        self.assertFalse(any(self.tmp.rglob('*.ba-new')) or any(self.tmp.rglob('*.ba-bak')) or (self.tmp / 'output/.ba_update_txn.json').exists())
+
+    def test_creates_new_case_as_pending(self):
+        self.approve_all()
+        new = compact_case('FEAT-MGR-004', ['BA1-AC-1'], 'Фича: отклонить пометку без MFA-кода', tail='Пометка не сохранена, показана ошибка MFA', level='critical_path', priority='medium')
+        self.gen({'decision_version': 1, 'outcome': 'changes', 'rationale': 'Нужен негативный сценарий без MFA.', 'updated': [], 'remove_proposals': [],
+                  'created': [{'reason': 'Новое правило MFA', 'case': new}]})
+        self.apply(); tu = self.wait(); self.assertEqual((tu['state'], tu['last_run']['created']), ('updated', ['FEAT-MGR-004']), tu)
+        d = self.draft(); self.assertEqual(list(d)[-1], 'FEAT-MGR-004'); self.assertEqual(d['FEAT-MGR-004']['status'], 'draft')
+        self.assertIn('FEAT-MGR-004', self.compact())
+        rv = self.get('/api/data')['state']['reviews']
+        self.assertEqual([rv.get(str(i), {}).get('status', 'pending') for i in range(4)], ['approved', 'approved', 'approved', 'pending'])
+
+    def test_no_linked_cases_and_ai_finds_no_changes_waits_for_qa(self):
+        self.gen({'decision_version': 1, 'outcome': 'no_changes', 'rationale': 'Язык письма кейсы не проверяют.', 'updated': [], 'created': [], 'remove_proposals': []})
+        snap = self.snapshot()
+        self.apply('REQ-002', decision='Письмо отправляется на языке интерфейса клиента.'); tu = self.wait('REQ-002')
+        self.assertEqual((tu['state'], tu['last_run']['outcome'], tu['last_run']['rationale'], tu['last_run']['linked']),
+                         ('not_started', 'no_changes', 'Язык письма кейсы не проверяют.', []))
+        self.assertEqual(self.call_input(self.calls('gen')[0])['linked_cases'], []); self.assertEqual(self.calls('rev'), [])
+        self.assertEqual(self.snapshot(), snap)
+        self.assertTrue(self.get('/api/data')['requirements_gate']['blocked'])  # ждёт подтверждения QA
+        s, j = self.post('/api/requirements_test_update', {'id': 'REQ-002', 'state': 'no_changes'}, ok=False); self.assertEqual(s, 400)
+        self.post('/api/requirements_test_update', {'id': 'REQ-002', 'state': 'no_changes', 'confirm': True})
+        x = self.issue('REQ-002'); self.assertEqual((x['test_update']['state'], x['test_update']['by']), ('no_changes', 'QA'))
+        self.assertIn('QA: test cases need no changes', x['history'][-1]['note'])
+        self.assertFalse(self.get('/api/data')['requirements_gate']['blocked'])
+
+    def test_invalid_generator_answers_change_nothing(self):
+        snap = self.snapshot()
+        g = lambda **kw: {'decision_version': 1, 'outcome': 'changes', 'rationale': 'x', **kw}
+        bad = [('not json at all', 'not JSON'),
+               (g(decision_version=7, updated=[{'key': 'QASE-101', 'reason': 'r', 'case': self.changed_case()}]), 'does not match the current resolution'),
+               (g(updated=[{'key': 'QASE-101', 'reason': 'r', 'case': {**self.changed_case(), 'id': 5}}]), 'not allowed'),
+               (g(updated=[{'key': 'QASE-101', 'reason': 'r', 'case': {**self.changed_case(), 'key': 'QASE-999'}}]), 'must stay QASE-101'),
+               (g(updated=[{'key': 'NOPE-1', 'reason': 'r', 'case': self.changed_case()}]), 'unknown test case'),
+               (g(updated=[{'key': 'QASE-101', 'reason': '', 'case': self.changed_case()}]), 'reason is required'),
+               (g(created=[{'reason': 'r', 'case': compact_case('QASE-555', ['BA1-AC-1'], 'Фича: x')}]), 'must not be a Qase ID')]
+        for n, (obj, msg) in enumerate(bad):
+            self.gen(obj)
+            self.apply(decision=None if n else 'Пометка требует MFA.'); tu = self.wait()
+            self.assertEqual(tu['state'], 'failed', tu); self.assertIn(msg, ' '.join(tu['errors']))
+            self.assertEqual(self.snapshot(), snap)
+        self.assertEqual(self.calls('rev'), [])  # невалидный ответ до ревьюера не доходит
+        self.assertTrue(self.get('/api/data')['requirements_gate']['blocked'])
+
+    def test_reviewer_rejection_and_lint_error_change_nothing_then_retry(self):
+        snap = self.snapshot(); self.gen_update(); self.rev('NEEDS_FIX', [{'key': 'QASE-101', 'severity': 'high', 'comment': 'Нет шага ввода MFA'}])
+        self.apply(); tu = self.wait()
+        self.assertEqual((tu['state'], tu['last_run']['reviewer']['verdict']), ('failed', 'NEEDS_FIX')); self.assertIn('Нет шага ввода MFA', ' '.join(tu['errors']))
+        self.assertEqual(self.snapshot(), snap)
+        self.gen_update(updated=[{'key': 'QASE-101', 'reason': 'r', 'case': self.changed_case(level='urgent')}]); self.rev()
+        self.apply(decision=None); tu = self.wait()
+        self.assertEqual(tu['state'], 'failed'); self.assertIn('Lint', ' '.join(tu['errors'])); self.assertIn("level='urgent'", ' '.join(tu['errors']))
+        self.assertEqual(self.snapshot(), snap)
+        self.gen_update(); self.apply(decision=None); tu = self.wait()  # Retry Update
+        self.assertEqual(tu['state'], 'updated'); self.assertEqual(len(self.read('output/ba_updates.json')['updates']), 1)
+
+    def test_repeat_apply_is_idempotent(self):
+        self.gen_update(); self.apply(); self.assertEqual(self.wait()['state'], 'updated')
+        snap = self.snapshot(with_disc=True); n = len(self.calls())
+        _, j = self.apply(decision='Пометка клиента требует подтверждения MFA-кодом менеджера.')
+        self.assertTrue(j['already']); _, j = self.apply(decision=None); self.assertTrue(j['already'])
+        self.assertEqual((self.snapshot(with_disc=True), len(self.calls())), (snap, n))
+
+    def test_decision_changed_during_update_is_a_conflict(self):
+        (self.tmp / 'fake_sleep').write_text('1.5'); self.gen_update(); snap = self.snapshot()
+        self.apply(); time.sleep(0.4)
+        self.post('/api/requirements_resolution', {'id': 'REQ-001', 'decision': 'MFA не требуется.', 'expected_version': 1})
+        time.sleep(2.5); x = self.issue()
+        self.assertEqual((x['decision_version'], x['test_update']['state'], x['test_update']['last_run']['outcome']), (2, 'not_started', 'failed'))
+        self.assertIn('changed during the update', ' '.join(x['test_update']['last_run']['errors']))
+        self.assertEqual(self.snapshot(), snap)
+
+    def test_manual_edit_during_update_is_kept(self):
+        (self.tmp / 'fake_sleep').write_text('1.5'); self.gen_update()
+        self.apply(); time.sleep(0.4)
+        c = self.get('/api/data')['draft']['cases'][0]; c['title'] = 'Фича: правка QA во время обновления'
+        self.post('/api/save', {'index': 0, 'case': c})
+        tu = self.wait(); self.assertEqual(tu['state'], 'failed'); self.assertIn('QASE-101 was edited in Dashboard', ' '.join(tu['errors']))
+        self.assertEqual(self.draft()['QASE-101']['title'], 'Фича: правка QA во время обновления')
+        self.assertEqual(self.compact()['QASE-101']['steps'], BA_STEPS('Клиент помечен'))
+
+    def test_parallel_updates_are_rejected(self):
+        (self.tmp / 'fake_sleep').write_text('1.0'); self.gen_update(); self.apply(); time.sleep(0.2)
+        s, j = self.apply('REQ-002', decision='Письмо на языке интерфейса.', ok=False)
+        self.assertEqual(s, 409); self.assertIn('Another test case update is running (REQ-001)', j['error'])
+        s, _ = self.post('/api/job_select', {'id': 'legacy'}, ok=False); self.assertEqual(s, 409)
+        s, _ = self.post('/api/export_qase', {}, ok=False); self.assertEqual(s, 422)
+        self.assertEqual(self.wait()['state'], 'updated')
+
+    def test_build_qase_keeps_ba_changes(self):
+        self.gen_update(created=[{'reason': 'r', 'case': compact_case('FEAT-MGR-004', ['BA1-AC-1'], 'Фича: отклонить пометку без MFA-кода', tail='Ошибка MFA', level='critical_path', priority='medium')}])
+        self.apply(); self.assertEqual(self.wait()['state'], 'updated'); after = self.draft()
+        r = subprocess.run([sys.executable, 'scripts/build_qase.py'], cwd=self.tmp, capture_output=True, text=True); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        rebuilt = self.draft()
+        self.assertEqual(set(rebuilt), set(after))
+        for k in ('QASE-101', 'FEAT-MGR-004'):
+            for f in ('title', 'steps', 'description', 'source_ref', 'tags'): self.assertEqual(rebuilt[k][f], after[k][f], (k, f))
+
+    def test_removal_is_only_proposed_and_blocks_every_export_path(self):
+        self.approve_all(); self.post('/api/export_qase', {}); meta = self.read('output/approved/export_meta.json')
+        self.gen({'decision_version': 1, 'outcome': 'changes', 'rationale': 'История пометок больше не нужна.', 'updated': [], 'created': [],
+                  'remove_proposals': [{'key': 'FEAT-MGR-003', 'reason': 'Решение убирает историю пометок'}]})
+        self.apply(); tu = self.wait()
+        self.assertEqual((tu['state'], tu['last_run']['remove_proposals']), ('updated', [{'key': 'FEAT-MGR-003', 'reason': 'Решение убирает историю пометок'}]))
+        self.assertIn('FEAT-MGR-003', self.draft()); self.assertIn('FEAT-MGR-003', self.compact())  # кейс остаётся до решения QA
+        self.assertEqual(self.calls('rev'), [])
+        g = self.get('/api/data')['requirements_gate']; self.assertTrue(g['blocked']); self.assertIn('FEAT-MGR-003: removal proposed', ' '.join(g['reasons']))
+        s, j = self.post('/api/export_qase', {}, ok=False); self.assertEqual(s, 422); self.assertTrue(j.get('blocked'))
+        self.assertEqual(self.read('output/approved/export_meta.json'), meta)  # бизнес-блокировка не портит export_meta
+        self.assertEqual(self.raw('/api/export/download')[0], 409); self.assertEqual(self.raw('/api/translate/download')[0], 409)
+        self.assertEqual(self.post('/api/export', {}, ok=False)[0], 409); self.assertEqual(self.post('/api/translate', {}, ok=False)[0], 409)
+        self.assertEqual(self.post('/api/qase/import', {'confirm': True, 'project': 'X', 'feature_title': '1 | F'}, ok=False)[0], 409)
+
+    def test_needs_reconfirmation_blocks_export(self):
+        doc = self.read('work/discrepancies.json'); doc['items'][0].update(status='resolved', decision='A', decision_version=1, needs_reconfirmation=True,
+                                                                          test_update={'state': 'no_changes', 'decision_hash': None})
+        self.write('work/discrepancies.json', doc)
+        g = self.get('/api/data')['requirements_gate']; self.assertIn('reconfirm', ' '.join(g['reasons']))
+        s, j = self.apply(decision=None, ok=False); self.assertEqual(s, 409); self.assertIn('reconfirm', j['error'])
+
+    def test_interrupted_update_is_failed_after_restart(self):
+        doc = self.read('work/discrepancies.json'); doc['items'][0].update(status='resolved', decision='A', decision_version=1,
+                                                                          test_update={'state': 'updating', 'run_id': 'old-run', 'decision_version': 1})
+        self.write('work/discrepancies.json', doc)
+        self.proc.terminate(); self.proc.wait(5); self.proc.stdout.close(); self.start()
+        tu = self.get('/api/data') and self.issue()['test_update']
+        self.assertEqual(tu['state'], 'failed'); self.assertIn('interrupted', tu['errors'][0])
+
+    # --- Stage 3.1: сохранность ручных правок QA, D1–D3
+    def edit(self, i, mutate, comment=None, ok=True):
+        c = json.loads(json.dumps(self.get('/api/data')['draft']['cases'][i])); mutate(c)
+        body = {'index': i, 'case': c}
+        if comment is not None: body['comment'] = comment
+        s, j = self.post('/api/save', body, ok=ok); return s, j, c
+
+    @staticmethod
+    def qa_edit(c):
+        c['title'] = 'Фича: отменить пометку клиента вручную'; c['description'] = 'Описание от QA. Ожидаемый результат: пометка снята.'
+        c['preconditions'] = 'Клиент помечен (правка QA).'; c['steps'][1]['expected_result'] = 'Пометка снята, показано сообщение (правка QA)'
+        c['steps'].append({'position': 4, 'action': 'Открыть историю', 'expected_result': 'Запись о снятии есть', 'data': '', 'steps': []})
+        c['priority'] = 'medium'; c['severity'] = 'major'; c['status'] = 'actual'; c['suite'] = ['Manager Area']; c['tags'] = c['tags'] + ['Manager Area']
+        for f in c['custom_fields']:
+            if f['title'] == 'Case Kind': f['value'] = ['Test case']
+            if f['title'] == 'Platform': f['value'] = ['Mobile']
+
+    def test_manual_edit_is_saved_in_both_files_and_survives_build_restart_and_export(self):
+        self.approve_all(); _, j, saved = self.edit(1, self.qa_edit, comment='правка QA'); self.assertTrue(j['changed'])
+        k = 'FEAT-MGR-002'; c = self.compact()[k]; d = self.draft()[k]
+        self.assertEqual((c['title'], c['priority'], c['platform'], c['suite'], c['steps'][1][2], len(c['steps'])),
+                         (saved['title'], 'medium', 'mobile', ['Manager Area'], saved['steps'][1]['expected_result'], 4))
+        self.assertIn('Manager Area', c['tags']); self.assertEqual(d, saved)  # draft = то, что сохранил QA
+        r = subprocess.run([sys.executable, 'scripts/build_qase.py'], cwd=self.tmp, capture_output=True, text=True); self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.draft()[k], saved)  # build_qase.py ничего не затёр: текст, шаги, priority, severity, status, Case Kind, Platform, suite, теги
+        self.assertEqual(sorted(self.draft()), ['FEAT-MGR-002', 'FEAT-MGR-003', 'QASE-101'])  # Case ID / Qase ID те же (порядок — по дереву сьютов)
+        self.proc.terminate(); self.proc.wait(5); self.proc.stdout.close(); self.start()  # перезапуск Dashboard
+        d = self.get('/api/data'); i = [c['case_key'] for c in d['draft']['cases']].index(k); self.assertEqual(d['draft']['cases'][i], saved)
+        st = {c['case_key']: d['state']['reviews'][str(n)]['status'] for n, c in enumerate(d['draft']['cases'])}
+        self.assertEqual(st, {'QASE-101': 'approved', 'FEAT-MGR-002': 'pending', 'FEAT-MGR-003': 'approved'})  # approval сброшен только у правленого
+        self.post('/api/decision', {'index': i, 'status': 'approved', 'comment': ''}); self.post('/api/export', {})
+        exp = {c['case_key']: c for c in self.read('output/approved/approved_cases.json')['cases']}
+        self.assertEqual((exp[k]['title'], exp[k]['status'], exp[k]['steps'][1]['expected_result']), (saved['title'], 'actual', saved['steps'][1]['expected_result']))
+
+    def test_edit_that_cannot_be_stored_without_loss_is_rejected_and_nothing_is_written(self):
+        snap = self.snapshot(with_disc=True)
+        s, j, _ = self.edit(1, lambda c: c.update(steps_type='gherkin', title='Фича: новое название'), ok=False)
+        self.assertEqual(s, 422); self.assertIn('steps_type', j['error']); self.assertIn('stay in the form', j['error'])
+        self.assertEqual(self.snapshot(with_disc=True), snap)
+
+    def test_manual_edits_survive_ba_update_of_another_case_even_during_the_run(self):
+        self.approve_all(); self.edit(1, self.qa_edit)
+        (self.tmp / 'fake_sleep').write_text('2'); self.gen_update(); self.apply()
+        self.edit(2, lambda c: c.update(title='Фича: открыть историю пометок (правка во время обновления)'))  # другой кейс, пока идёт BA Update
+        tu = self.wait(); self.assertEqual(tu['state'], 'updated', tu)
+        c, d = self.compact(), self.draft()
+        self.assertEqual(c['FEAT-MGR-002']['title'], 'Фича: отменить пометку клиента вручную'); self.assertEqual(c['FEAT-MGR-002']['platform'], 'mobile')
+        self.assertEqual(c['FEAT-MGR-003']['title'], 'Фича: открыть историю пометок (правка во время обновления)')
+        self.assertEqual(d['FEAT-MGR-003']['title'], c['FEAT-MGR-003']['title'])
+        self.assertEqual(c['QASE-101']['steps'][1][2], 'Клиент помечен только после ввода MFA-кода')
+        r = subprocess.run([sys.executable, 'scripts/build_qase.py'], cwd=self.tmp, capture_output=True, text=True); self.assertEqual(r.returncode, 0)
+        d2 = self.draft(); self.assertEqual(d2, d)  # после build_qase.py всё на месте
+
+    def test_no_platform_blocks_before_ai_then_new_case_after_platform_is_set(self):
+        comp = self.read('work/cases_compact.json'); comp.pop('platform'); self.write('work/cases_compact.json', comp)
+        subprocess.run([sys.executable, 'scripts/build_qase.py'], cwd=self.tmp, check=True, capture_output=True)
+        self.assertFalse(any(f['title'] == 'Platform' for f in self.draft()['QASE-101']['custom_fields']))  # прежняя Platform из draft не подставлена
+        self.approve_all(); new = compact_case('FEAT-MGR-004', ['BA1-AC-1'], 'Фича: отклонить пометку без MFA-кода', tail='Пометка не сохранена')
+        self.gen({'decision_version': 1, 'outcome': 'changes', 'rationale': 'Нужен негативный сценарий.', 'updated': [], 'remove_proposals': [], 'created': [{'reason': 'MFA', 'case': new}]})
+        s, j = self.apply(ok=False)
+        self.assertEqual(s, 409); self.assertIn('Platform', j['error']); self.assertEqual(j['platform_missing'], ['QASE-101', 'FEAT-MGR-002', 'FEAT-MGR-003'])
+        self.assertEqual(self.calls(), [])  # AI не вызывался
+        x = self.issue(); self.assertEqual((x['status'], x['decision_version'], x['test_update']['state'], x['test_update']['last_run']['outcome']), ('resolved', 1, 'not_started', 'blocked'))
+        self.assertTrue(self.get('/api/data')['requirements_gate']['blocked'])
+        for i in range(3):  # существующий механизм: Platform в Dashboard (Edit → Platform → Save)
+            self.edit(i, lambda c: c['custom_fields'].append({'id': 4, 'internal_id': 4, 'title': 'Platform', 'type': 3, 'value': ['Web']}))
+        self.assertEqual({c.get('platform') for c in self.compact().values()}, {'web'}); self.assertNotIn('platform', self.read('work/cases_compact.json'))
+        self.apply(decision=None); tu = self.wait(); self.assertEqual(tu['state'], 'failed')  # новый кейс без platform у фичи без Platform
+        self.assertIn('platform', ' '.join(tu['errors']))
+        new['platform'] = 'mobile'; self.gen({'decision_version': 1, 'outcome': 'changes', 'rationale': 'x', 'updated': [], 'remove_proposals': [], 'created': [{'reason': 'MFA', 'case': new}]})
+        self.apply(decision=None); tu = self.wait(); self.assertIn('not used by any existing case', ' '.join(tu['errors']))  # не выдуманная Platform
+        new['platform'] = 'web'; self.gen({'decision_version': 1, 'outcome': 'changes', 'rationale': 'x', 'updated': [], 'remove_proposals': [], 'created': [{'reason': 'MFA', 'case': new}]})
+        self.apply(decision=None); tu = self.wait(); self.assertEqual((tu['state'], tu['last_run']['created']), ('updated', ['FEAT-MGR-004']), tu)
+        self.assertEqual(self.compact()['FEAT-MGR-004']['platform'], 'web')
+        self.assertEqual([c['value'] for c in self.draft()['FEAT-MGR-004']['custom_fields'] if c['title'] == 'Platform'], [['Web']])
+
+    def test_reviewer_notes_outside_scope_do_not_block_but_change_findings_do(self):
+        self.approve_all(); self.gen_update()
+        self.rev('NEEDS_FIX', [{'key': 'QASE-101', 'severity': 'high', 'blocking': True, 'comment': 'Шаг 2 противоречит решению'},
+                               {'key': 'QASE-101', 'severity': 'low', 'blocking': False, 'comment': 'Test Case Plan не обоснует >8 кейсов'}])
+        snap = self.snapshot(); self.apply(); tu = self.wait(); self.assertEqual(tu['state'], 'failed')
+        self.assertIn('Шаг 2 противоречит решению', ' '.join(tu['errors'])); self.assertEqual(self.snapshot(), snap)
+        self.rev('PASS', [{'key': 'QASE-101', 'severity': 'high', 'blocking': True, 'comment': 'Потеряна проверка'}])  # PASS с блокирующим — тоже стоп
+        self.apply(decision=None); tu = self.wait(); self.assertEqual(tu['state'], 'failed'); self.assertEqual(self.snapshot(), snap)
+        self.rev('NEEDS_CLARIFICATION', [{'key': 'QASE-101', 'severity': 'low', 'blocking': False, 'comment': 'Выровнять цитату в реестре'}])
+        self.apply(decision=None); tu = self.wait(); self.assertEqual(tu['state'], 'updated', tu)
+        self.assertEqual([n['comment'] for n in tu['last_run']['reviewer']['notes']], ['Выровнять цитату в реестре'])
+        self.assertEqual(self.read('output/ba_updates.json')['updates'][0]['reviewer']['notes'][0]['blocking'], False)
+
+    def test_case_without_ac_link_is_found_and_sent_in_full(self):
+        comp = self.read('work/cases_compact.json')
+        comp['cases'][2]['description'] = 'Открыть журнал аудита пометок: дата, автор, комментарий. Ожидаемый результат: журнал аудита показывает автора.'
+        self.write('work/cases_compact.json', comp); subprocess.run([sys.executable, 'scripts/build_qase.py'], cwd=self.tmp, check=True, capture_output=True)
+        doc = self.read('work/discrepancies.json'); doc['items'][1].update(question='Что показывает журнал аудита: автор и комментарий обязательны?', title='Журнал аудита пометок')
+        self.write('work/discrepancies.json', doc); self.approve_all()
+        upd = dict(self.compact()['FEAT-MGR-003']); upd['steps'] = BA_STEPS('Журнал аудита показывает автора и комментарий')
+        self.gen({'decision_version': 1, 'outcome': 'changes', 'rationale': 'Журнал аудита: автор и комментарий.', 'created': [], 'remove_proposals': [],
+                  'updated': [{'key': 'FEAT-MGR-003', 'reason': 'Решение уточняет журнал аудита', 'case': upd}]})
+        self.apply('REQ-002', decision='Журнал аудита показывает автора и комментарий пометки.'); tu = self.wait('REQ-002')
+        self.assertEqual((tu['state'], tu['last_run']['changed'], tu['last_run']['candidates'][0]), ('updated', ['FEAT-MGR-003'], 'FEAT-MGR-003'), tu)
+        g = self.call_input(self.calls('gen')[0])  # FEAT-MGR-003 — по тексту (без связи AC); QASE-101 — общий AC с источником вопроса
+        self.assertEqual([x['case']['key'] for x in g['candidate_cases']], ['FEAT-MGR-003', 'QASE-101']); self.assertIn('steps', g['candidate_cases'][0]['case'])
+        self.assertIn('mentions', g['candidate_cases'][0]['reason']); self.assertNotIn('FEAT-MGR-003', [x['key'] for x in g['other_cases']])
+        self.assertNotIn('steps', g['other_cases'][0])  # остальные — компактно
+        rv = self.get('/api/data')['state']['reviews']; self.assertEqual([rv[str(i)]['status'] for i in range(3)], ['approved', 'approved', 'pending'])
+
+    def test_case_without_full_context_is_not_changed_blindly(self):
+        self.approve_all(); snap = self.snapshot()
+        other = dict(self.compact()['FEAT-MGR-002']); other['steps'] = BA_STEPS('Пометка снята только с MFA')
+        blind = {'decision_version': 1, 'outcome': 'changes', 'rationale': 'MFA и для снятия пометки.', 'created': [], 'remove_proposals': [],
+                 'updated': [{'key': 'FEAT-MGR-002', 'reason': 'Снятие пометки тоже с MFA', 'case': other}]}
+        self.gen([blind, blind]); self.apply(); tu = self.wait()  # второй вызов уже получил FEAT-MGR-002 целиком — изменение принимается
+        self.assertEqual((tu['state'], tu['last_run']['changed']), ('updated', ['FEAT-MGR-002']), tu)
+        g1, g2 = (self.call_input(n) for n in self.calls('gen'))
+        self.assertNotIn('FEAT-MGR-002', [x['case']['key'] for x in g1['candidate_cases']])
+        self.assertEqual([(x['case']['key'], x['reason']) for x in g2['candidate_cases']], [('FEAT-MGR-002', 'requested by the AI Generator')])
+
+    def test_still_missing_context_after_one_extra_round_fails_cleanly(self):
+        self.approve_all(); snap = self.snapshot()
+        ask = lambda k: {'decision_version': 1, 'outcome': 'needs_context', 'rationale': 'Нужен кейс', 'needs_context': [{'key': k, 'reason': 'снятие пометки'}]}
+        self.gen([ask('FEAT-MGR-002'), ask('FEAT-MGR-003')]); self.apply(); tu = self.wait()
+        self.assertEqual(tu['state'], 'failed'); self.assertIn('without having its full content', tu['errors'][0])
+        self.assertEqual(len(self.calls('gen')), 2); self.assertEqual(self.calls('rev'), []); self.assertEqual(self.snapshot(), snap)
+
+
+    # --- Stage 4: BA marker, история, Diff-база, удаление, gate
+    def seed_proposal(self, key='FEAT-MGR-003', iid='REQ-001', version=1, reason='Решение убирает историю пометок'):
+        self.write('output/ba_updates.json', {'updates': [{'run_id': 'r-seed', 'issue_id': iid, 'decision_version': version, 'applied_at': '2026-12-04T10:00:00',
+            'changed': [], 'created': [], 'remove_proposals': [{'key': key, 'reason': reason, 'status': 'pending'}], 'reviewer': {'verdict': 'PASS'}}]})
+
+    def removal(self, key='FEAT-MGR-003', action='confirm', fp=None, ok=True, **kw):
+        fp = fp if fp is not None else self.get('/api/data')['ba_changes'][key]['fingerprint']
+        body = {'key': key, 'action': action, 'issue': 'REQ-001', 'decision_version': 1, 'fingerprint': fp, 'confirm': True, **kw}
+        return self.post('/api/ba_removal', body, ok=ok)
+
+    def test_ba_marker_and_history_of_two_updates_before_approval(self):
+        self.approve_all(); approved = self.draft()['QASE-101']; self.gen_update(); self.apply(); self.assertEqual(self.wait()['state'], 'updated')
+        first = self.draft()['QASE-101']
+        self.gen({'decision_version': 1, 'outcome': 'changes', 'rationale': 'Письмо на языке профиля.', 'created': [], 'remove_proposals': [],
+                  'updated': [{'key': 'QASE-101', 'reason': 'Проверка языка письма', 'case': self.changed_case(tail='Письмо на языке профиля клиента')}]})
+        self.apply('REQ-002', decision='Письмо отправляется на языке профиля клиента.'); self.assertEqual(self.wait('REQ-002')['state'], 'updated')
+        d = self.get('/api/data'); ba = d['ba_changes']
+        self.assertEqual(set(ba), {'QASE-101'})  # неизменённые кейсы без BA marker
+        v = ba['QASE-101']
+        self.assertEqual((v['kind'], v['latest'], v['qase_id'], len(v['events'])), ('updated', {'issue': 'REQ-002', 'decision_version': 1}, 101, 2))
+        e1, e2 = v['events']
+        self.assertEqual((e1['issue'], e1['before'], e1['before_approved'], e1['after'], e1['decision']), ('REQ-001', approved, True, first, 'Пометка клиента требует подтверждения MFA-кодом менеджера.'))
+        self.assertEqual((e2['issue'], e2['before'], e2['before_approved']), ('REQ-002', first, False))  # история первого изменения не затёрта
+        self.assertEqual((v['base']['kind'], v['base']['case'], v['base']['issue']), ('approved', approved, 'REQ-001'))  # суммарный diff — от последней согласованной версии
+        self.assertNotIn('ba_update', self.draft()['QASE-101']); self.assertEqual(v['fingerprint'], hashlib.sha256(json.dumps({k: x for k, x in self.draft()['QASE-101'].items() if k != 'case_key'}, sort_keys=True, ensure_ascii=False).encode()).hexdigest())
+        self.assertTrue(d['requirements_gate']['blocked'])
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': ''})
+        d = self.get('/api/data'); self.assertFalse(d['requirements_gate']['blocked'])
+        self.assertEqual((d['state']['reviews']['0']['status'], d['ba_changes']['QASE-101']['kind']), ('approved', 'updated'))  # пометка BA остаётся после Approval
+
+    def test_new_case_needs_qa_approval_and_needs_fix_keeps_export_blocked(self):
+        self.approve_all()
+        self.gen({'decision_version': 1, 'outcome': 'changes', 'rationale': 'r', 'updated': [], 'remove_proposals': [],
+                  'created': [{'reason': 'Новое правило MFA', 'case': compact_case('FEAT-MGR-004', ['BA1-AC-1'], 'Фича: отклонить пометку без MFA-кода', tail='Ошибка MFA', level='critical_path', priority='medium')}]})
+        self.apply(); self.assertEqual(self.wait()['state'], 'updated')
+        d = self.get('/api/data'); v = d['ba_changes']['FEAT-MGR-004']
+        self.assertEqual((v['kind'], v['base']['kind'], v['events'][0]['after'], v['qase_id']), ('new', 'new', self.draft()['FEAT-MGR-004'], None))
+        self.assertEqual(d['requirements_gate']['reasons'], ['FEAT-MGR-004: new test case by BA Update (REQ-001 v1) awaits QA approval'])
+        self.assertEqual(self.post('/api/export_qase', {}, ok=False)[0], 422)
+        self.post('/api/decision', {'index': 3, 'status': 'needs_fix', 'comment': 'уточнить текст ошибки'}); self.assertTrue(self.get('/api/data')['requirements_gate']['blocked'])
+        self.post('/api/decision', {'index': 3, 'status': 'approved', 'comment': ''}); self.assertFalse(self.get('/api/data')['requirements_gate']['blocked'])
+        self.post('/api/export_qase', {}); self.assertEqual(self.raw('/api/export/download')[0], 200)
+        # правка QA после Approval: согласование сбрасывается, экспорт снова заблокирован, скачать старый JSON нельзя
+        self.edit(3, lambda c: c.update(title=c['title'] + ' (правка QA)'))
+        self.assertTrue(self.get('/api/data')['requirements_gate']['blocked']); self.assertEqual(self.raw('/api/export/download')[0], 409)
+        self.assertIn('(правка QA)', self.compact()['FEAT-MGR-004']['title'])
+
+    def test_confirm_removal_archives_case_and_build_does_not_restore_it(self):
+        self.approve_all(); qa = self.compact()['FEAT-MGR-002']; self.edit(1, self.qa_edit); self.post('/api/decision', {'index': 1, 'status': 'approved', 'comment': ''})
+        edited = self.draft()['FEAT-MGR-002']
+        self.gen({'decision_version': 1, 'outcome': 'changes', 'rationale': 'MFA заменяет прежнюю пометку.', 'updated': [], 'created': [],
+                  'remove_proposals': [{'key': 'QASE-101', 'reason': 'Сценарий заменён решением REQ-001'}]})
+        self.apply(); self.assertEqual(self.wait()['state'], 'updated'); before = self.draft()['QASE-101']; c_before = self.compact()['QASE-101']
+        self.assertEqual(self.post('/api/ba_removal', {'key': 'QASE-101', 'action': 'confirm', 'issue': 'REQ-001', 'decision_version': 1}, ok=False)[0], 400)  # без подтверждения
+        s, j = self.removal('QASE-101', fp='stale', ok=False); self.assertEqual(s, 409); self.assertIn('changed since', j['error'])
+        self.assertIn('QASE-101', self.draft())
+        _, j = self.removal('QASE-101'); self.assertEqual(j['status'], 'confirmed')
+        self.assertNotIn('QASE-101', self.draft()); self.assertNotIn('QASE-101', self.compact()); self.assertNotIn('QASE-101', self.read('output/review_state.json')['reviews'])
+        arch = self.read('output/removed_cases.json')['cases'][0]
+        self.assertEqual((arch['key'], arch['qase_id'], arch['reason'], arch['issue'], arch['decision_version'], arch['case'], arch['compact_case'], arch['review']['status']),
+                         ('QASE-101', 101, 'Сценарий заменён решением REQ-001', 'REQ-001', 1, before, c_before, 'approved'))
+        self.assertEqual(arch['ba_history'][0]['kind'], 'remove_proposal')
+        self.assertEqual(self.read('output/ba_updates.json')['updates'][0]['remove_proposals'][0]['status'], 'confirmed')
+        self.assertIn('confirmed removal of QASE-101', self.issue()['history'][-1]['note'])
+        self.assertEqual(self.removal('QASE-101', fp='x', ok=False)[0], 409)  # повторное решение невозможно
+        d = self.get('/api/data'); self.assertFalse(d['requirements_gate']['blocked']); self.assertEqual(d['removed_cases'][0]['key'], 'QASE-101')
+        self.post('/api/export_qase', {}); exported = json.dumps(self.read('output/approved/qase_approved_ru.json'), ensure_ascii=False)
+        self.assertNotIn(before['title'], exported); self.assertIn('(правка QA)', exported)
+        comp = self.read('work/cases_compact.json'); comp['cases'].insert(0, c_before); self.write('work/cases_compact.json', comp)  # генератор вернул кейс
+        r = subprocess.run([sys.executable, 'scripts/build_qase.py'], cwd=self.tmp, capture_output=True, text=True); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('QASE-101', r.stdout); self.assertNotIn('QASE-101', self.draft())
+        self.assertEqual(self.draft()['FEAT-MGR-002'], edited)  # ручные правки QA другого кейса сохранились
+        self.assertNotEqual(self.compact()['FEAT-MGR-002'], qa)
+
+    def test_removal_archive_keeps_qase_id_of_a_case_imported_from_dashboard(self):
+        """Stage 5: Qase ID кейса, импортированного через Dashboard, берётся из output/approved/qase_import.json (в самом кейсе его нет)."""
+        self.approve_all(); self.write('output/approved/qase_import.json', {'state': 'done', 'project': 'DEMO', 'cases': {
+            'FEAT-MGR-003': {'qase_id': 11467, 'title': 'x', 'url': 'https://app.qase.io/case/DEMO-11467'}}})
+        self.seed_proposal(); self.assertEqual(self.get('/api/data')['ba_changes']['FEAT-MGR-003']['qase_id'], 11467)
+        _, j = self.removal('FEAT-MGR-003'); self.assertEqual(j['status'], 'confirmed')
+        self.assertEqual(self.read('output/removed_cases.json')['cases'][0]['qase_id'], 11467)
+        self.assertEqual(self.get('/api/data')['removed_cases'][0]['qase_id'], 11467)
+
+    def test_cli_export_and_translation_respect_gate_and_freshness(self):
+        """Stage 5: ручной путь dashboard_adapter.py approved / translate.py не обходит Human Approval Gate и не выпускает
+        approved_cases.json, собранный до Confirm removal (удалённый кейс не возвращается в Qase JSON)."""
+        run = lambda *a: subprocess.run([sys.executable, *a], cwd=self.tmp, capture_output=True, text=True)
+        self.approve_all(); self.post('/api/export', {}); old = self.read('output/approved/approved_cases.json')
+        self.assertEqual(run('scripts/dashboard_adapter.py', 'approved').returncode, 0)
+        self.seed_proposal(); r = run('scripts/dashboard_adapter.py', 'approved')
+        self.assertNotEqual(r.returncode, 0); self.assertIn('Requirements Review', r.stdout + r.stderr)  # предложение удаления не решено
+        r = run('scripts/translate.py', 'extract'); self.assertNotEqual(r.returncode, 0); self.assertIn('Requirements Review', r.stdout + r.stderr)
+        self.removal('FEAT-MGR-003'); self.write('output/approved/approved_cases.json', old)  # старый экспорт ещё содержит удалённый кейс
+        r = run('scripts/dashboard_adapter.py', 'approved'); self.assertNotEqual(r.returncode, 0); self.assertIn('outdated', r.stdout + r.stderr)
+        self.post('/api/export', {}); self.assertEqual(run('scripts/dashboard_adapter.py', 'approved').returncode, 0)
+        self.assertNotIn('FEAT-MGR-003', json.dumps(self.read('output/approved/approved_cases.json'), ensure_ascii=False))
+
+    def test_keep_closes_proposal_and_keeps_case_and_approval(self):
+        self.approve_all(); self.seed_proposal(); before = self.snapshot()
+        g = self.get('/api/data')['requirements_gate']; self.assertEqual(g['reasons'], ['FEAT-MGR-003: removal proposed by BA Update (REQ-001 v1) awaits a QA decision'])
+        self.assertEqual(self.get('/api/data')['ba_changes']['FEAT-MGR-003']['kind'], 'removal')
+        _, j = self.removal(action='keep', comment='Сценарий всё ещё нужен'); self.assertEqual(j['status'], 'kept')
+        after = self.snapshot()
+        for f in ('output/draft/cases.json', 'work/cases_compact.json', 'output/review_state.json'): self.assertEqual(after[f], before[f], f)
+        p = self.read('output/ba_updates.json')['updates'][0]['remove_proposals'][0]
+        self.assertEqual((p['status'], p['decided_by'], p['comment']), ('kept', 'QA', 'Сценарий всё ещё нужен'))
+        self.assertIn('kept FEAT-MGR-003', self.issue()['history'][-1]['note'])
+        d = self.get('/api/data'); self.assertFalse(d['requirements_gate']['blocked']); self.assertEqual(d['state']['reviews']['2']['status'], 'approved')
+        self.assertFalse((self.tmp / 'output/removed_cases.json').exists())
+
+    def test_removal_with_unsaved_edits_is_rejected(self):
+        self.seed_proposal(); c = self.get('/api/data')['draft']['cases'][2]; c['title'] += ' черновик'
+        self.post('/api/autosave', {'index': 2, 'case': c, 'comment': ''})
+        s, j = self.removal(ok=False); self.assertEqual(s, 409); self.assertIn('unsaved', j['error']); self.assertIn('FEAT-MGR-003', self.draft())
+
+    def test_legacy_ba_update_records_are_read_without_new_fields(self):
+        self.approve_all(); d0 = self.draft()
+        doc = self.read('work/discrepancies.json'); doc['items'][0].update(status='resolved', decision='Старое решение', decision_version=1,
+            test_update={'state': 'updated', 'decision_hash': hashlib.sha256('Старое решение'.encode()).hexdigest()}); self.write('work/discrepancies.json', doc)
+        self.write('output/ba_updates.json', {'updates': [{'run_id': 'old', 'issue_id': 'REQ-001', 'decision_version': 1, 'applied_at': '2026-12-01T10:00:00',
+            'changed': [{'key': 'FEAT-MGR-002', 'reason': 'r', 'before': {**d0['FEAT-MGR-002'], 'title': 'Старый заголовок'}, 'before_fingerprint': 'x', 'after_fingerprint': 'y'}],
+            'created': [{'key': 'FEAT-MGR-003', 'reason': 'n', 'after_fingerprint': 'z'}], 'remove_proposals': [], 'reviewer': {'verdict': 'PASS', 'summary': 's'}}]})
+        d = self.get('/api/data'); v = d['ba_changes']['FEAT-MGR-002']
+        self.assertEqual((v['base']['kind'], v['events'][0]['after'], v['events'][0]['decision']), ('unknown', None, 'Старое решение'))
+        self.assertEqual((d['ba_changes']['FEAT-MGR-003']['kind'], d['ba_changes']['FEAT-MGR-003']['events'][0]['after']), ('new', None))
+        self.assertEqual(d['state']['reviews']['1']['status'], 'approved'); self.assertFalse(d['requirements_gate']['blocked'])
+
+    def test_archived_key_cannot_be_created_again_by_ba_update(self):
+        self.seed_proposal(); self.removal()
+        self.gen({'decision_version': 1, 'outcome': 'changes', 'rationale': 'r', 'updated': [], 'remove_proposals': [],
+                  'created': [{'reason': 'x', 'case': compact_case('FEAT-MGR-003', ['BA1-AC-1'], 'Фича: снова история', tail='История', level='extended', priority='low')}]})
+        self.apply(); tu = self.wait(); self.assertEqual(tu['state'], 'failed'); self.assertIn('was removed earlier', ' '.join(tu['errors']))
+        self.assertNotIn('FEAT-MGR-003', self.draft())
+
+
+    # --- Stage 5: устаревшая вкладка
+    def seen(self, i):
+        d = self.get('/api/data'); return {'key': d['draft']['cases'][i]['case_key'], 'fingerprint': d['fingerprints'][str(i)], 'seen_status': d['state']['reviews'].get(str(i), {}).get('status', 'pending')}
+
+    def test_approve_current_version_and_reject_stale_versions(self):
+        tab = self.seen(1); _, j = self.post('/api/decision', {'index': 1, 'status': 'approved', 'comment': '', **tab}); self.assertTrue(j['ok'])
+        self.assertEqual(self.read('output/review_state.json')['reviews']['FEAT-MGR-002']['status'], 'approved')
+        old = self.seen(2)                                   # вкладка A открыла кейс
+        self.edit(2, lambda c: c.update(title=c['title'] + ' (вкладка B)'))  # вкладка B сохранила правку
+        st = self.read('output/review_state.json'); snap = self.snapshot()
+        for status in ('approved', 'needs_fix'):
+            s, j = self.post('/api/decision', {'index': 2, 'status': status, 'comment': 'x', **old}, ok=False)
+            self.assertEqual((s, j.get('stale')), (409, True)); self.assertIn('changed after you opened it', j['error'])
+        self.assertEqual(self.read('output/review_state.json'), st); self.assertEqual(self.snapshot(), snap)
+        s, j = self.post('/api/save', {'index': 2, 'key': old['key'], 'base_fingerprint': old['fingerprint'], 'case': self.get('/api/data')['draft']['cases'][2] | {'title': 'вкладка A'}}, ok=False)
+        self.assertEqual(s, 409); self.assertIn('(вкладка B)', self.draft()['FEAT-MGR-003']['title'])  # правка вкладки B не затёрта
+        self.post('/api/decision', {'index': 2, 'status': 'approved', 'comment': '', **self.seen(2)})  # после обновления карточки — успешно
+
+    def test_ba_update_between_opening_and_approve_is_rejected_and_gate_stays(self):
+        self.approve_all(); tab = self.seen(0); self.gen_update(); self.apply(); self.assertEqual(self.wait()['state'], 'updated')
+        s, j = self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': '', **tab}, ok=False); self.assertEqual(s, 409)
+        self.assertEqual(self.read('output/review_state.json')['reviews']['QASE-101']['status'], 'pending')
+        g = self.get('/api/data')['requirements_gate']; self.assertIn('QASE-101: test case changed by BA Update', ' '.join(g['reasons']))
+        self.assertEqual(self.post('/api/export_qase', {}, ok=False)[0], 422)
+        self.post('/api/decision', {'index': 0, 'status': 'approved', 'comment': '', **self.seen(0)}); self.assertFalse(self.get('/api/data')['requirements_gate']['blocked'])
+
+    def test_concurrent_review_status_change_and_removed_case_are_rejected(self):
+        a = self.seen(1); self.post('/api/decision', {'index': 1, 'status': 'needs_fix', 'comment': 'вкладка B', **self.seen(1)})
+        s, j = self.post('/api/decision', {'index': 1, 'status': 'approved', 'comment': '', **a}, ok=False)
+        self.assertEqual(s, 409); self.assertIn('changed in another tab (now needs_fix)', j['error'])
+        self.assertEqual(self.read('output/review_state.json')['reviews']['FEAT-MGR-002']['status'], 'needs_fix')
+        last = self.seen(2); self.seed_proposal('FEAT-MGR-002'); self.removal('FEAT-MGR-002')  # другой кейс удалён — индексы сдвинулись
+        s, j = self.post('/api/decision', {'index': 1, 'status': 'approved', 'comment': '', **last, 'key': 'FEAT-MGR-002'}, ok=False)
+        self.assertEqual(s, 409); self.assertIn('list of test cases changed', j['error'])
+        self.assertNotEqual(self.read('output/review_state.json')['reviews'].get('FEAT-MGR-003', {}).get('status'), 'approved')
+
+
+class TestBaUpdateWriteFailure(TestBaUpdate):
+    fail_at = 'replace:2'
+    def test_write_failure_rolls_back_every_file(self):
+        self.approve_all(); snap = self.snapshot(); self.gen_update(); self.apply(); tu = self.wait()
+        self.assertEqual(tu['state'], 'failed'); self.assertIn('Simulated write failure', ' '.join(tu['errors']))
+        self.assertEqual(self.snapshot(), snap)
+        self.assertFalse(any(self.tmp.rglob('*.ba-new')) or any(self.tmp.rglob('*.ba-bak')) or (self.tmp / 'output/.ba_update_txn.json').exists())
+    # остальные тесты родителя здесь не повторяются
+    for _n in [n for n in dir(TestBaUpdate) if n.startswith('test_')]: locals()[_n] = None
+
+
+class TestSaveWriteFailure(TestBaUpdate):
+    fail_at = 'replace:1'
+    def test_manual_save_write_failure_rolls_back_both_files(self):
+        snap = self.snapshot(with_disc=True); s, j, _ = self.edit(1, self.qa_edit, ok=False)
+        self.assertEqual(s, 500); self.assertEqual(self.snapshot(with_disc=True), snap)
+        self.assertFalse(any(self.tmp.rglob('*.ba-new')) or any(self.tmp.rglob('*.ba-bak')) or (self.tmp / 'output/.ba_update_txn.json').exists())
+    def test_removal_write_failure_rolls_back_every_file(self):
+        self.seed_proposal(); snap = self.snapshot(with_disc=True); s, j = self.removal(ok=False)
+        self.assertEqual(s, 500); self.assertEqual(self.snapshot(with_disc=True), snap); self.assertFalse((self.tmp / 'output/removed_cases.json').exists())
+        self.assertFalse(any(self.tmp.rglob('*.ba-new')) or any(self.tmp.rglob('*.ba-bak')) or (self.tmp / 'output/.ba_update_txn.json').exists())
+    for _n in [n for n in dir(TestBaUpdate) if n.startswith('test_')]: locals()[_n] = None
+
+
+class TestBaUpdateCrash(TestBaUpdate):
+    fail_at = 'crash:2'
+    def test_crash_during_write_is_rolled_back_on_restart(self):
+        self.approve_all(); snap = self.snapshot(); self.gen_update(); self.apply()
+        self.proc.wait(30); self.assertEqual(self.proc.returncode, 3)  # процесс упал посреди записи
+        self.assertTrue((self.tmp / 'output/.ba_update_txn.json').exists())
+        self.proc.stdout.close(); self.fail_at = None; self.start()
+        tu = self.get('/api/data') and self.issue()['test_update']
+        self.assertEqual(tu['state'], 'failed'); self.assertIn('interrupted', tu['errors'][0])
+        self.assertEqual(self.snapshot(), snap)
+        self.assertFalse(any(self.tmp.rglob('*.ba-new')) or any(self.tmp.rglob('*.ba-bak')) or (self.tmp / 'output/.ba_update_txn.json').exists())
+    for _n in [n for n in dir(TestBaUpdate) if n.startswith('test_')]: locals()[_n] = None

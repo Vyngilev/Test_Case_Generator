@@ -67,6 +67,8 @@
         <label class="sr-only" for="f-priority">Priority</label>
         <select class="select" id="f-priority"><option value="all">All priorities</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
       </div>
+      <label class="sr-only" for="f-ba">BA Changes</label>
+      <select class="select" id="f-ba" title="Test cases changed, created or proposed for removal by BA Update (Requirements Review)"><option value="all">All cases</option><option value="any">BA changes</option><option value="updated">BA: updated</option><option value="new">BA: new</option><option value="unapproved">BA: awaiting QA approval</option><option value="removal">BA: removal proposed</option></select>
       <div class="list-meta"><span id="list-count"></span><button class="btn sm ghost" data-act="clear-filters" id="clear-filters" hidden>Clear filters</button></div>
     </div>
     <div class="case-list" id="case-list" aria-label="Test cases"></div>
