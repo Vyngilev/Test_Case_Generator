@@ -5,3 +5,8 @@ output/review_state.json
 output/review_session.json
 output/approved/
 jobs/
+
+# Task data stays local (public repo)
+requirements/*/
+work_archive/
+__pycache__/

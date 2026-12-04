@@ -11,6 +11,7 @@
 import sys
 from _common import CONFIG, PATHS, load, save, rel, iter_qase_cases, with_required_custom_fields, qase_id_from_key, case_suite, order_by_suite
 from build_qase import envelope
+from qase_format import STEP_FIELDS
 
 ORDER = CONFIG['qase_case_field_order']
 
@@ -37,6 +38,9 @@ def approved():
                 if s.get(f) is None:
                     s[f] = ''
             s.setdefault('steps', [])
+        # Шаг, добавленный в Dashboard, может прийти с другим порядком ключей — приводим к порядку экспорта Qase.
+        q['steps'] = [{k: s[k] for k in STEP_FIELDS if k in s} | {k: v for k, v in s.items() if k not in STEP_FIELDS}
+                      for s in (q['steps'] or [])]
         # Кейс из Qase (ключ QASE-<id>) сохраняет прежний id → импорт обновит его, а не создаст дубль.
         # Новые кейсы id не получают: номер выдаёт Qase.
         qid = qase_id_from_key(c.get('case_key'))
