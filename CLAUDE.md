@@ -85,8 +85,10 @@ A resolved Requirements Review decision that is not yet applied to the test case
 **Для запуска сервера нажмите Run и перейдите по ссылке: http://127.0.0.1:8765**
 
 ```bash
-cd /Users/vladimirvyngilev/Claude/Projects/ai_agent/1_Test_Case_Generator && python3 review/server.py
+python3 review/server.py
 ```
+
+The command is relative to the repository root; in the reply, prefix it with `cd <absolute path of the current checkout> && ` so the Run button works from any folder.
 
 If the server responds, do not show the start block in routine replies. Do not start the server yourself instead of showing the button unless the user asks.
 
@@ -107,8 +109,10 @@ Add one line under it: «Перед остановкой несохранённ�
 **Dashboard code (Valetax QA Workspace, v2.3).** UI = `review/index.html` + `review/static/{app.css,logic.js,app.js}`; `server.py` serves `/static/` only for a whitelist (add new static files to `STATIC`). Details, rollback and limitations: `docs/QA_WORKSPACE.md`.
 - After changing `review/server.py`, the running server must be restarted (header «⟳ Restart» or Ctrl+C → `python3 review/server.py`); an old process cannot serve `/static/` and the page shows a boot error.
 - Keep `review/static/logic.js` free of DOM (tested in Node); `validCase()` there mirrors `server.py valid_case()` — change both together.
-- Tests before finishing any Dashboard change: `python3 -m unittest discover -s review/tests` and `node --test review/tests/`. `review/tests/ui_smoke.js` changes decisions — run it only against a copy of the project, never against real `output/`.
+- Tests before finishing any Dashboard change: `python3 -m unittest discover -s review/tests` and `node --test review/tests/*.test.mjs` (Node 22+ does not accept a directory). `review/tests/ui_smoke.js` changes decisions — run it only against a copy of the project, never against real `output/`.
 - Test UI changes on a scratch copy of the project on another port (e.g. 8766/8768), not on the user's 8765 server with real review data.
+- Fix with AI (backend Stage 6.1, Dashboard UI Stage 6.2 — button in Review, result panel, QA Fix History, list marker; UI smoke `review/tests/qf_smoke.js` only on a fresh copy with mock AI; integration/regression Stage 6.3 — `review/tests/test_qa_fix_integration.py`): `POST /api/qa_fix` (`start` / `retry` / `cancel`), `GET /api/qa_fix[?key=]`, `/api/data → qa_fix`; history `output/qa_fixes.json` (never in the case or its fingerprint). It shares the single BA Update slot (`_ba['running']`, `kind: qa_fix`) and `txn_write`; failed / conflict runs, running runs and AI-changed cases without Approve (`review_state.qa_fix` marker, removed only by Approve) block every export path via `requirements_gate()`. `/api/decision` for a case with a running Fix with AI → 409 (the AI result would otherwise overwrite the QA decision). Tests that need «during a run» use the hold/held/release files of the fake CLI, never `sleep`. Fix with AI needs the standalone Claude CLI to be signed in (`claude auth status` → `loggedIn: true`); token usage is summed over the CLI's `modelUsage` (all models of a call). Details: `docs/QA_WORKSPACE.md` → «Stage 6.1»–«Stage 6.4».
+- Tool-less AI prompts (BA Update and Fix with AI) are built by `scripts/qa_fix.py prompt`: common agent rules + only the selected `<NAME> mode (` paragraph + the QA_AGENT_RULES excerpt. Keep that paragraph header format in `.claude/agents/*.md` — a renamed header breaks prompt assembly (tests catch it). The server must not `import qa_fix` in-process (`_common` parses argv/job on import); it runs the CLI like `ba_update.py`.
 
 ## 7. Translation and Qase import
 After explicit human approval, extract **only approved Russian cases** with the existing Dashboard adapter and translation scripts. Translate to English without changing case IDs/keys, step count/order, conditions, numeric limits, technical terms or meaning. Run `scripts/translation_quality.py` and `scripts/validate_qase_cases.py`, then request semantic review of expected results and negations. Failed checks block import. **Approval to translate is not approval to import.**

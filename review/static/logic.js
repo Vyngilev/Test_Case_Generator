@@ -188,6 +188,96 @@
   }
 
 
+  // ---------------- Fix with AI (QA FIX, Stage 6.2) ----------------
+  // Только отображение состояния, которое вернул сервер (/api/data → qa_fix, GET /api/qa_fix). Серверные проверки здесь не повторяются:
+  // qaFixCheck лишь решает, активна ли кнопка; окончательное решение — за POST /api/qa_fix.
+  const QF_COMMENT_MAX = 2000;
+  const QF_PHASE = { generating: 'Generating changes', validating: 'Validating test case', reviewing: 'AI Review', saving: 'Saving result' };
+  const QF_TITLE = { running: 'Fix with AI in progress', completed: 'QA Fix completed', partial: 'QA Fix partially completed', no_changes: 'No changes required',
+    conflict: 'Requirements conflict', failed: 'QA Fix failed', cancelled: 'QA Fix cancelled' };
+  const QF_SHORT = { running: 'In progress', completed: 'Completed', partial: 'Partial', no_changes: 'No changes', conflict: 'Conflict', failed: 'Failed', cancelled: 'Cancelled' };
+  const QF_UNAPPLIED = { unsupported_field: 'Change it manually in Edit — Fix with AI does not change this field', missing_information: 'Not added: missing in the sources',
+    conflicts_with_requirements: 'Not applied: contradicts the requirements', out_of_scope: 'Not applied: outside this test case', ambiguous: 'Not applied: the request is ambiguous' };
+  const QF_VERDICT = { PASS: 'Pass', NEEDS_FIX: 'Needs Fix', NEEDS_CLARIFICATION: 'Needs Clarification' };
+  /** Можно ли нажать Fix with AI. o: {comment, runningHere, running, baRunning, busy, unresolved, stale}. */
+  function qaFixCheck(o) {
+    const c = String((o && o.comment) ?? '').trim();
+    if (o.runningHere) return { ok: false, reason: 'Fix with AI is running for this test case.' };
+    if (o.running) return { ok: false, reason: 'Fix with AI is running for another test case (' + o.running + '). Wait until it finishes.' };
+    if (o.baRunning) return { ok: false, reason: 'BA Update (Apply & Update Test Cases) is running. Wait until it finishes.' };
+    if (o.busy) return { ok: false, reason: 'Saving… wait a moment.' };
+    if (o.unresolved) return { ok: false, reason: 'The previous Fix with AI for this test case ended with ' + o.unresolved + '. Retry or Cancel it first.' };
+    if (o.stale) return { ok: false, reason: 'This test case changed on the server after you started editing. Discard your draft first.' };
+    if (!c) return { ok: false, reason: 'Write a QA comment first: it tells the AI what to fix.' };
+    if (c.length > QF_COMMENT_MAX) return { ok: false, reason: 'QA comment is longer than ' + QF_COMMENT_MAX + ' characters.' };
+    return { ok: true, reason: 'Save your edits and the QA comment, then let AI update only this test case.' };
+  }
+  /** Текст ошибки для пользователя: без traceback / вывода CLI, не длиннее 400 символов. */
+  function qaFixError(s) {
+    s = String(s ?? '').split(/Traceback \(most recent call last\)/)[0].replace(/\s+/g, ' ').trim();
+    return s.length > 400 ? s.slice(0, 397) + '…' : s;
+  }
+  function qaFixReviewer(rv, status) {
+    if (!rv) return null; // Reviewer не запускался (no_changes, conflict, ошибка до ревью) — никакого «AI Pass»
+    if (rv.skipped) return { kind: 'skipped', text: 'AI Reviewer not required: only Priority / tags changed.' };
+    if (!rv.verdict) return null;
+    return { kind: rv.verdict, text: 'AI Reviewer: ' + (QF_VERDICT[rv.verdict] || rv.verdict) + (rv.summary ? ' — ' + rv.summary : ''),
+      check: rv.comment_check || null };
+  }
+  /** Вид одного запуска: заголовок, фаза, Diff before → after (только сохранённые версии), applied / unapplied, Retry / Cancel. */
+  function qaFixView(run, fields) {
+    if (!run) return null;
+    const st = run.status, saved = st === 'completed' || st === 'partial';
+    const d = saved && run.before && run.after ? caseDiff(run.before, run.after, fields) : null;
+    const n = k => (d ? d.steps.filter(s => s.kind === k).length : 0);
+    return { status: st, title: QF_TITLE[st] || st, short: QF_SHORT[st] || st, running: st === 'running', phase: run.phase || null, phaseLabel: QF_PHASE[run.phase] || '',
+      diff: d, counts: d ? { fields: d.changedFields, steps: d.changedSteps, changed: n('changed'), added: n('added'), removed: n('removed'), moved: n('moved') } : null,
+      applied: (run.applied || []).map(a => ({ request: String(a.request ?? ''), change: String(a.change ?? '') })),
+      unapplied: (run.unapplied || []).map(u => ({ request: String(u.request ?? ''), reason: u.reason, text: QF_UNAPPLIED[u.reason] || String(u.reason || ''), detail: String(u.detail ?? '') })),
+      conflicts: (run.conflicts || []).map(c => ({ request: String(c.request ?? ''), source: String(c.source ?? ''), detail: String(c.detail ?? '') })),
+      rationale: String(run.rationale ?? ''), errors: (run.errors || []).map(qaFixError).filter(Boolean), reviewer: qaFixReviewer(run.reviewer, st),
+      unresolved: (st === 'failed' || st === 'conflict') && !run.resolution, aiSaved: saved, manualSaved: !!run.manual_edits_saved,
+      changedFields: run.changed_fields || [], run };
+  }
+  /** Какой комментарий уйдёт в AI при Retry (сервер берёт сохранённый, иначе — комментарий прошлой попытки) и чем он отличается. */
+  function qaFixRetryInfo(run, savedComment, draftComment) {
+    const prev = String((run && run.comment) ?? '').trim(), saved = String(savedComment ?? '').trim(), draft = String(draftComment ?? '').trim();
+    const used = saved || prev;
+    return { comment: used, changed: used !== prev, unsaved: draft !== saved, previous: prev };
+  }
+  /** Сводка изменений Fix with AI: только ненулевые показатели («1 field updated · 1 step updated · 1 step added»); без изменений — «No changes required». */
+  function qaFixSummary(c) {
+    if (!c) return 'No changes required';
+    const n = (k, w, verb) => (c[k] ? c[k] + ' ' + w + (c[k] === 1 ? '' : 's') + ' ' + verb : '');
+    const parts = [n('fields', 'field', 'updated'), n('changed', 'step', 'updated'), n('added', 'step', 'added'), n('removed', 'step', 'removed'), n('moved', 'step', 'moved')].filter(Boolean);
+    return parts.length ? parts.join(' · ') : 'No changes required';
+  }
+  /** Отметка в списке кейсов — из истории запусков (не из содержимого кейса). hist — строки истории кейса (старые → новые). */
+  function qaFixMarker(hist, status, flagged) {
+    hist = Array.isArray(hist) ? hist : [];
+    const last = hist[hist.length - 1];
+    if (!last) return null;
+    if (last.status === 'running') return { cls: 'qf-run', label: 'AI fixing…', title: 'Fix with AI is running: ' + (QF_PHASE[last.phase] || 'starting') };
+    if ((last.status === 'failed' || last.status === 'conflict') && !last.resolution) return { cls: 'qf-err', label: last.status === 'conflict' ? 'AI Fix · Conflict' : 'AI Fix · Failed', title: 'Retry or Cancel in Review' };
+    const done = hist.filter(r => r.status === 'completed' || r.status === 'partial');
+    if (!done.length) return null;
+    const pending = !!flagged && status !== 'approved';
+    return { cls: pending ? 'qf-pending' : 'qf-done', label: pending ? 'AI Fixed · Pending Review' : 'AI Fixed', title: 'Changed by Fix with AI (' + done.length + 'x), last ' + String(done[done.length - 1].finished_at || '').replace('T', ' ') };
+  }
+  /** Причины блокировки экспорта (requirements_gate) по группам. keys — Case ID из причин вида «KEY: …». */
+  const GATE_GROUPS = [['qf_running', /Fix with AI is running/, 'AI fix in progress'], ['qf_conflict', /Fix with AI ended with conflict/, 'Requirements conflict'],
+    ['qf_failed', /Fix with AI ended with failed/, 'AI fix failed'], ['qf_approval', /changed by Fix with AI awaits QA approval/, 'QA approval required'],
+    ['ba', /BA Update|removal proposed/, 'BA Update review'], ['rr', /[\s\S]/, 'Requirements Review']];
+  function gateSummary(reasons) {
+    const out = [];
+    (reasons || []).forEach(r => {
+      const g = GATE_GROUPS.find(x => x[1].test(String(r)));
+      let e = out.find(x => x.id === g[0]); if (!e) { e = { id: g[0], label: g[2], items: [], keys: [], qaFix: g[0].startsWith('qf_') }; out.push(e); }
+      e.items.push(String(r)); const k = /^([^:\s]+):/.exec(String(r)); if (k) e.keys.push(k[1]);
+    });
+    return out.sort((a, b) => GATE_GROUPS.findIndex(g => g[0] === a.id) - GATE_GROUPS.findIndex(g => g[0] === b.id));
+  }
+
   /** Соседний кейс в отфильтрованном порядке; если текущий не в списке — ближайший по индексу. */
   function neighbor(order, current, dir) {
     if (!order.length) return null;
@@ -651,5 +741,6 @@
     acKey, fmtTime,
     stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, REQ_FILTERS, reqFilter, requirementsSummary, refinementMarkdown, questionMessage, markValues, highlightParts, affectedCases, issueStories, testUpdateView, TEST_UPDATE_LABEL, BA_STEP_LABEL, decisionHistory, validResolution, SOURCE_LABEL, REQ_TYPES, REQ_STATUS, CLOSED_REQ_STATUS, ISSUE_TYPE_LABEL, exportView, translationView, qaseImportView, commentExpanded,
     fieldOptions, optionLabel, reservedTags, freeTags, setLevel, setLayer, addTags, removeTag, caseKindOf, setCaseKind, customOf, setCustom, tagWarnings, DEFAULT_FIELDS, fieldsOr, suiteOf, withSuiteHeaders,
-    BA_FILTERS, baView, baMatches, textDiff, stepsDiff, caseDiff, baDiffView };
+    BA_FILTERS, baView, baMatches, textDiff, stepsDiff, caseDiff, baDiffView,
+    QF_COMMENT_MAX, QF_PHASE, QF_TITLE, QF_SHORT, QF_UNAPPLIED, qaFixCheck, qaFixError, qaFixView, qaFixRetryInfo, qaFixMarker, qaFixSummary, gateSummary };
 });

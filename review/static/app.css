@@ -918,3 +918,105 @@ button.pill.rq-gate{border:1px solid var(--warning-line);cursor:pointer;font:inh
 .removed-list{margin:8px 10px;font-size:var(--fs-sm)}.removed-list ul{margin:4px 0 0 16px;padding:0}
 .cdlg-check{display:flex;gap:8px;align-items:flex-start;margin:8px 0;font-size:var(--fs-sm);white-space:normal;line-height:1.4}.cdlg-check input{margin-top:2px;flex:none}.cdlg-check span{flex:1;min-width:0}
 @media (max-width:768px){.d-sc{grid-template-columns:1fr}}
+
+/* ===================== V5 redesign (2026-12-04): карточка фичи + сетка свойств кейса ===================== */
+:root{--info:#2F5FD0;--info-weak:#E9F0FD;--feature-bg:#F8F6FF}
+/* Карточка фичи в navbar */
+.navbar{min-height:52px;padding:4px var(--s5)}
+.navbar .overview{flex-wrap:nowrap;gap:12px;padding:3px 6px 3px 12px;border:1px solid var(--accent-line);border-radius:12px;background:var(--feature-bg);box-shadow:0 1px 2px #6251C414}
+.fc-logo{color:var(--accent);display:flex;flex:none}
+.navbar .sm-title{flex:0 1 auto;min-width:120px}
+.navbar .sm-title h1{font-size:17px;font-weight:750;line-height:1.2}
+.navbar .sm-title h1::before{content:"# ";color:var(--accent)}
+.navbar .sm-ids{font-size:11px}
+.fc-stats{display:flex;align-items:center;gap:6px;flex:0 1 auto;min-width:0;padding-left:12px;border-left:1px solid var(--accent-line)}
+.fc-total{border:0;background:none;font:inherit;font-size:var(--fs-sm);font-weight:700;color:var(--text);padding:4px 6px;border-radius:var(--r2);cursor:pointer;white-space:nowrap}
+.fc-total:hover{background:var(--accent-weak)}
+.fc-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border:1px solid transparent;border-radius:999px;font:inherit;font-size:var(--fs-sm);font-weight:650;cursor:pointer;white-space:nowrap}
+.fc-chip b{font-variant-numeric:tabular-nums}
+.fc-ico{font-weight:800;font-size:12px}
+.fc-chip.approved{background:var(--success-weak);color:var(--success)}
+.fc-chip.pending{background:var(--info-weak);color:var(--info)}
+.fc-chip.needs_fix{background:var(--error-weak);color:var(--error)}
+.fc-chip:hover{border-color:currentColor}
+.fc-chip[aria-pressed=true],.fc-total[aria-pressed=true]{box-shadow:inset 0 0 0 2px currentColor}
+.fc-total[aria-pressed=true]{box-shadow:none}
+.navbar .sm-export{padding-left:12px;border-left:1px solid var(--accent-line);gap:8px}
+.navbar .sm-export .btn.primary{box-shadow:0 2px 6px #6251C440}
+.navbar .sm-title{flex:1 1 auto;min-width:90px}
+.fc-stats{flex:none}
+@media (max-width:1680px){.fc-total{display:none}.fc-stats{gap:5px}}
+@media (max-width:1500px){.navbar .sm-ids{display:none}.fc-l{display:none}.fc-chip{padding:0 9px;gap:5px}}
+@media (max-width:1366px){.fc-stats{display:none}}
+
+/* Список кейсов: выбранный кейс — акцентная рамка */
+.case-item[aria-current=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent-line)}
+.case-item .ci-top span:first-child{font-weight:650;color:var(--text)}
+
+/* Шапка кейса: заголовок в поле, сетка свойств, теги-чипы */
+.case-head{padding-bottom:var(--s4);margin-bottom:var(--s4);border-bottom:1px solid var(--border)}
+.case-head .eyebrow{margin-bottom:6px}
+.ch-title .lbl{display:block}
+.ch-title .case-title{margin:0;padding:8px 12px;border:1px solid var(--border);border-radius:var(--r2);background:var(--surface-2);font-size:18px;font-weight:700}
+.case-head .meta{margin:10px 0 12px}
+.props{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px 12px}
+.prop{display:flex;flex-direction:column;gap:4px;min-width:0}
+.prop-k{font-size:11px;font-weight:700;color:var(--text-2);text-transform:uppercase;letter-spacing:.05em;white-space:nowrap}
+.prop-v{display:flex;align-items:center;gap:8px;min-height:var(--ctl);padding:0 10px;border:1px solid var(--border);border-radius:var(--r2);background:var(--surface-2);font-size:var(--fs-sm);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot.s-draft{background:var(--accent)}.dot.l-level{background:var(--accent-strong)}.dot.y-layer{background:var(--info)}.dot.t-type{background:var(--text-2)}
+.dot.p-high{background:var(--error)}.dot.p-medium{background:var(--warning-base)}.dot.p-low{background:var(--text-2)}
+.ch-tags{margin-top:12px}
+.ch-tags .lbl{display:block;font-size:11px;font-weight:700;color:var(--text-2);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px}
+.ch-tags .tags{margin:0;gap:6px;padding:6px 8px;border:1px solid var(--border);border-radius:var(--r2);background:var(--surface)}
+.ch-tags .tag{font-size:12px;font-weight:600;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:2px 9px;background:var(--surface-2)}
+body.density-compact .props{gap:8px}
+body.density-compact .prop-v{min-height:30px}
+@media (max-width:768px){.props{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* ---- Fix with AI (QA FIX, Stage 6.2) ---- */
+.qf-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 14px 10px;border-top:1px dashed var(--border)}
+.qf-row .qf-btn{flex:none;gap:6px}
+.qf-hint{font-size:var(--fs-sm);color:var(--text-2);min-width:0}
+.qf-panel{margin:0 14px 12px;padding:10px 12px;border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:var(--r2);background:var(--surface-2);min-width:0;overflow-wrap:anywhere}
+.qf-panel.qf-ok{border-left-color:var(--success)}
+.qf-panel.qf-warn{border-left-color:var(--warning)}
+.qf-panel.qf-err{border-left-color:var(--error);background:var(--error-weak)}
+.qf-panel p{margin:6px 0}
+.qf-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.qf-head .grow{flex:1}
+.qf-src{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#fff;background:var(--accent-strong);border-radius:4px;padding:1px 5px;flex:none}
+.qf-live{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:6px}
+.qf-sum{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:6px;font-size:var(--fs-sm)}
+.qf-list{margin-top:6px;font-size:var(--fs-sm)}
+.qf-list ul{margin:2px 0 0;padding-left:18px}
+.qf-list.qf-un .lbl{color:var(--warning)}
+.qf-cmt{color:var(--text-2)}
+.qf-facts{margin:6px 0;padding-left:18px}
+.qf-warn{color:var(--warning)}
+.qf-panel .row{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.qf-diff{margin:0 14px 12px;padding:10px 12px;border:1px solid var(--accent-line);border-radius:var(--r2);background:var(--surface);min-width:0;overflow-x:auto}
+.pill.qf-mark{font-weight:600;border:1px solid var(--accent-line);background:var(--accent-weak);color:var(--accent-strong)}
+.pill.qf-mark.qf-run{background:var(--accent-weak)}
+.pill.qf-mark.qf-err{background:var(--error-weak);color:var(--error);border-color:var(--error-line)}
+.pill.qf-mark.qf-pending{background:var(--warning-weak);color:var(--warning);border-color:transparent}
+.pill.qf-mark.qf-done{background:var(--success-weak);color:var(--success);border-color:transparent}
+.ins-tag.qf{color:#fff;background:var(--accent-strong)}
+.qf-hist{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.qfh{border:1px solid var(--border);border-radius:var(--r2);padding:6px 8px;font-size:var(--fs-sm);min-width:0;overflow-wrap:anywhere}
+.qfh-top{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.qfh-cmt{margin:4px 0;color:var(--text)}
+.qfh .link{background:none;border:0;padding:0;color:var(--accent-strong);cursor:pointer;font-weight:600;font-size:var(--fs-sm)}
+.qfh-det summary{cursor:pointer;color:var(--text-2)}
+.pill.qfs-completed{background:var(--success-weak);color:var(--success)}
+.pill.qfs-partial,.pill.qfs-conflict{background:var(--warning-weak);color:var(--warning)}
+.pill.qfs-failed{background:var(--error-weak);color:var(--error)}
+.pill.qfs-running{background:var(--accent-weak);color:var(--accent-strong)}
+.pill.qfs-no_changes,.pill.qfs-cancelled{background:var(--muted-bg);color:var(--text-2)}
+textarea[readonly]#qa-comment{background:var(--muted-bg);cursor:not-allowed}
+.pill.rq-gate{max-width:300px;min-width:0}.pill.rq-gate .gt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+@media (max-width:1280px){.pill.rq-gate .gl{display:none}} /* узкий экран: «Export blocked (n)», причины — в подсказке */
+.qf-clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere} /* длинный QA Comment: 3 строки, полный текст — в подсказке */
+/* Footer: длинный статус («Unsaved changes in 1 other case») сжимается с многоточием и не заходит под счётчики и кнопки (1024 px, Stage 6.3) */
+.ab-left{overflow:hidden}.ab-left>*{flex:none}
+.ab-left>.savestate{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:28px}
+.ab-left>.savestate .ind{display:inline-block;vertical-align:middle;margin:-2px 6px 0 0}

@@ -48,7 +48,7 @@ python3 review/server.py
 python3 -m unittest discover -s review/tests -v
 ```
 ```bash
-node --test review/tests/
+node --test review/tests/*.test.mjs
 ```
 - `review/tests/test_server.py`: каждый тест поднимает сервер на временной копии проекта — approval/fingerprint, сохранение, экспорт, Requirements Review, BA Update (подставной AI), Diff/BA marker, удаление, Human Approval Gate, защита от устаревшей версии, CLI-путь экспорта.
 - `review/tests/logic.test.mjs`: чистая логика UI в Node (поиск, фильтры, Diff шагов и текста, BA marker, Requirements Review).
@@ -251,3 +251,112 @@ API и JSON-контракты не менялись: V2 затрагивает 
 - Исправлено: при 1024 px счётчик «N/T reviewed · P%» заходил под кнопку «← Previous».
 - UI smoke: разобраны 6 старых падений (устаревшие проверки и предусловия, не дефекты продукта) и 3 падения при 1024 px (проверки рассчитаны только на 3-колоночный режим); итог 81/0 на 1440×900, 1280×800, 1024×768.
 - Скриншоты: `docs/screenshots/rr-v2-stage5/` (синтетическая задача SYN-90001 и копия BA-45957).
+
+## V5: Feature card + Case properties (2026-12-04)
+Только `review/static/app.js` (`renderOverview`, шапка кейса в `renderMain`, синхронизация чипов в `renderList`) и `review/static/app.css` (блок «V5 redesign» в конце). API, JSON-контракты, `server.py`, `logic.js`, Import to Qase и Requirements Review не менялись. Откат: `git revert` коммита «Dashboard V5».
+
+| Область | Стало |
+|---|---|
+| Обзор фичи | Карточка: иконка, `# <название>`, «N test cases», чипы Approved / Pending / Needs Fix (клик = фильтр списка), справа Import to Qase / JSON ready / Download JSON. Подписи чипов скрываются ≤1500 px, чипы целиком ≤1366 px (счётчики остаются в нижней панели) |
+| Шапка кейса (View) | Поле Title, бейдж решения QA, сетка свойств Status · Priority · Type · Level · Layer · Automation · Case Kind · Platform, теги чипами |
+| Шапка кейса (Edit) | Без изменений: поля Qase и теги редактируются в `qaseFieldsEdit` / `tagsEdit` |
+| Список | Выбранный кейс — акцентная рамка |
+
+## Stage 6.1 — Fix with AI: Backend & Data Integrity (2026-12-04)
+
+Только backend; кнопки в Dashboard — Stage 6.2. Код: `review/server.py` (блок «QA FIX»), `scripts/qa_fix.py` (контекст, проверки, промпты), тесты `review/tests/test_qa_fix.py`, `review/tests/test_qa_fix_server.py`.
+
+**API.** `POST /api/qa_fix`:
+- `{"action":"start","index","key","base_fingerprint","comment","case"?,"request_id"?}` — Save + Fix with AI. Сначала `save_case` (тот же код, что `/api/save`) сохраняет правки и комментарий; ошибка Save → AI не вызывается (`saved:false, ai_called:false`).
+- `{"action":"retry","index","key","base_fingerprint","run_id"}` — новая попытка failed / conflict-запуска на текущей сохранённой версии и текущем комментарии QA (`attempt`+1, `retry_of`).
+- `{"action":"cancel","run_id"}` — закрыть failed / conflict (`cancelled`): кейс, ручные правки и Approval не меняются.
+- `GET /api/qa_fix[?key=K]` → `{running, latest{key:run}, unresolved[], gate[], runs[]}`; `/api/data` → `qa_fix` (без `runs`). `ba_update.running` запуск QA FIX не показывает.
+
+**Статусы** (`status` + отдельная `phase`; не QA Review Status и не Qase Status): `running` (phase `generating` → `validating` → `reviewing` → `saving`), `completed`, `partial` (часть комментария в `unapplied`, валидная часть записана), `no_changes` (ничего не пишется, Approval не сбрасывается), `conflict` (ничего не пишется, причина в `errors`), `failed` (Retry / Cancel), `cancelled`.
+
+**Поток.** save_case → `qa_fix.py context` (кейс, его AC, строки требования, решения BA, заголовки других кейсов) → Generator `QA_FIX` → `qa_fix.py validate` (scope, защищённые key / ac / suite / work_item, enum, open questions) → `ba_update.py lint` только этого кейса (старые ошибки других кейсов не блокируют) → Reviewer `QA_FIX_REVIEW`, если изменилось что-то кроме Priority / тегов → под `_data_lock` повторная проверка (fingerprint кейса, черновик в сессии, комментарий QA, подпись решений Requirements Review по тем же AC / кейсу, хэши `work/ac.json` / `req_numbered.md`, запись кейса в `cases_compact.json`, `removed_cases.json`) → `txn_write` (cases.json, cases_compact.json, review_state.json, ai_reviews.json, qa_fixes.json). Изменённый кейс → Pending + пометка `review_state.qa_fix` (снимает только Approve; Save и Needs Fix её сохраняют).
+
+**Блокировки.** Один слот с BA Update: два QA FIX одновременно и QA FIX во время BA Update (и наоборот) → 409; переключение фичи заблокировано. Повтор запроса с тем же `request_id` или повторный Fix с тем же комментарием на уже обработанной версии возвращает прежний запуск без вызова AI.
+
+**Gate** (`requirements_gate()` → все пути: `/api/export`, `/api/export_qase`, `/api/export/download`, `/api/translate`, `/api/translate/download`, `/api/qase/import`, CLI `dashboard_adapter.py approved`, `translate.py extract/merge`): идёт Fix with AI; failed / conflict без Retry / Cancel; кейс изменён AI и не Approved (включая Needs Fix). `no_changes` и `cancelled` не блокируют. Ранее собранный экспорт после изменения кейса считается устаревшим (`outdated`).
+
+**История** `output/qa_fixes.json` → `runs[]`: run_id, key, comment, before / after (кейс Dashboard), base / after fingerprint, changed_fields, applied / unapplied / closed_questions / conflicts, generator, reviewer (или `skipped`), status, phase / error_phase, started / finished, duration_s, ai_calls, usage (токены) и cost_usd — если CLI их вернул, errors (без сырого вывода CLI), attempt / retry_of / resolution. Хранится до 500 запусков.
+
+**Перезапуск.** При старте сервера и на `/api/data`: незавершённая транзакция откатывается по журналу, запуск `running` → `failed` (`interrupted: true`, Retry / Cancel). AI автоматически повторно не вызывается.
+
+**Промпты.** `scripts/qa_fix.py prompt` (BA Update и QA FIX): общие правила агента + раздел только выбранного режима + выдержка QA_AGENT_RULES.md; блоки файлового режима (Workspace / Read / review.md / «Reply ≤10 lines») не передаются. Размер системного промпта: BA_UPDATE_GENERATOR 27 737 → 18 119 симв., BA_UPDATE_REVIEWER 25 148 → 17 103, QA_FIX 27 721 → 18 743, QA_FIX_REVIEW 25 147 → 16 681.
+
+**Ограничения.** Cancel только после ошибки (не прерывает идущий вызов AI). Retry берёт текущий сохранённый комментарий QA. Тот же комментарий на уже исправленной версии повторно не отправляется — для нового прохода измените комментарий. `qa_fixes.json` растёт до 500 записей (ротация по старым).
+
+Тесты: `unittest` 214/214, `node --test` 41/41, `ui_smoke.js` 81/81 (копия данных, порт 8768, AI — заглушка).
+
+
+## Stage 6.2 — Fix with AI: Dashboard UI (2026-12-04)
+
+UI поверх backend Stage 6.1; новых страниц, сервисов и агентов нет. Код: `review/static/app.js` (блок «Fix with AI»), `review/static/logic.js` (`qaFixCheck`, `qaFixView`, `qaFixRetryInfo`, `qaFixMarker`, `gateSummary` — без DOM, тесты в `logic.test.mjs`), `review/static/app.css` (`.qf-*`). Backend: `force` для осознанного повторного запуска с тем же комментарием, `already.reason` (`request_id` / `same_comment`), `history` в `/api/data → qa_fix` — краткие строки без before/after (полные запуски: `GET /api/qa_fix?key=`).
+
+**Сценарий QA.** Review → QA Comment → **Fix with AI** (подсказка «AI will update only the current test case. Manual changes will be saved first.»). Один запрос `POST /api/qa_fix` сам сохраняет ручные правки и комментарий (отдельного Save нет), затем AI. После запроса локальная копия, серверный черновик и браузерная копия кейса удаляются — устаревшего autosave нет. Кнопка доступна только при непустом комментарии ≤ 2000 символов и без конфликтующих операций (Fix with AI / BA Update, незакрытый failed/conflict этого кейса, устаревшая версия).
+
+**Во время работы** — только реальные фазы backend (Generating changes → Validating test case → AI Review → Saving result), без процентов. Для этого кейса заблокированы Save, Needs Fix, Approve, Edit, ввод комментария и повторный запуск; другие кейсы открываются, Fix with AI для них недоступен. Состояние берётся с сервера — переживает переход между кейсами и обновление страницы (опрос каждые 1,5 с, обновляются только панель, список и кнопки).
+
+**Результаты** (панель под QA Comment): completed — число изменённых полей и шагов (changed / added / removed / moved), Reviewer или «AI Reviewer not required», QA-статус Pending, **View changes**; partial — Applied / Unapplied с причинами; no_changes — причина от backend, без Diff и без сброса Approval; failed / conflict — что случилось (без traceback), сохранены ли ручные правки и изменения AI (AI — нет), конфликты с AC, **Retry** (показывает комментарий, который уйдёт, и что он отличается от прошлой попытки; при несохранённом новом тексте предупреждает) и **Cancel** (закрывает запуск; кейс, правки и QA-решение не меняются, прежний Approve не восстанавливается).
+
+**Diff** — `caseDiff(before, after)` существующим рендером (Changes only / Full test case). `before` — версия после ручного сохранения, поэтому ручные правки в Diff AI не попадают.
+
+**QA Fix History** — карточка в Review Insights: дата, комментарий, результат, поля/шаги, applied/unapplied, Reviewer, длительность, View changes; в Details — run, попытка, AI calls, tokens, cost. Отдельно от BA Update.
+
+**Отметка в списке** — из истории: `AI fixing…`, `AI Fix · Failed` / `AI Fix · Conflict`, `AI Fixed · Pending Review` (пометка `review_state.qa_fix`, до Approve), `AI Fixed` (после Approve). Fingerprint и Qase ID не меняются.
+
+**Gate** — pill «Export blocked: <первая группа> +N (n)» (≤ 1280 px — «Export blocked (n)»); в подсказке причины по группам: AI fix in progress, Requirements conflict, AI fix failed, QA approval required, BA Update review, Requirements Review. Клик ведёт к кейсу, если причины только QA FIX, иначе — в Requirements Review.
+
+**Проверка UI (только изолированная копия, mock AI).** `review/tests/qf_smoke.js` (81 проверка; кейсы 3–9) запускается в Dashboard копии с `QA_CLAUDE_BIN=<копия>/review/tests/qf_mock_claude.py` — mock выбирает сценарий по метке в комментарии: `[fail]`, `[conflict]`, `[none]`, `[partial]`, `[prio]`, `[slow]`, иначе completed. `qf_smoke.js` и `ui_smoke.js` запускать каждый на **свежей** копии: оба меняют решения и данные, остатки одного ломают ожидания другого. Реальный AI в 6.2 не вызывался — проверка качества реальных ответов отложена на 6.4.
+
+
+## Stage 6.3 — Fix with AI: Final Regression & Integration (2026-12-04)
+
+Новой функциональности нет: интеграционная проверка, исправление найденных дефектов, стабилизация тестов. Реальный AI и Qase API не вызывались.
+
+**Исправленные дефекты.**
+- High: Approve / Needs Fix (`POST /api/decision`) для кейса, по которому идёт Fix with AI, теперь → 409. Раньше результат AI молча заменял решение QA на Pending.
+- Medium: таймаут Claude CLI (`QA_BA_TIMEOUT_S`) возвращал в ошибке полную команду с системным промптом. Теперь — короткое `... did not answer within N s (timeout)`; ничего не записывается, доступны Retry / Cancel.
+- Low: в футере при 1024 px длинный текст save-state налезал на кнопки (`.ab-left` в `app.css`); длинный комментарий QA дублировался в панели failed (теперь обрезан до 3 строк с полным текстом в подсказке, Retry пишет «Retry will send the same QA comment», если комментарий не менялся).
+
+**UI.** Итог запуска — `qaFixSummary()` в `logic.js`: только ненулевые счётчики (`1 step updated · 1 step added`), иначе «No changes required». Для partial — отдельная pill «N request(s) not applied» и блок Unapplied.
+
+**Совместимость BA Update ↔ QA FIX** (`review/tests/test_qa_fix_integration.py`): каждое изменение берёт текущую версию кейса; BA после QA и QA после BA на одном шаге не теряют правок; открытый вопрос BA — только контекст (AI не может его закрыть); согласованное решение BA попадает в контекст; комментарий QA, противоречащий решению BA, ничего не меняет (conflict / no_changes); изменение требований или решения BA во время запуска → `conflict`, ничего не записывается. Истории BA Update и QA FIX раздельны.
+
+**Gate.** Несколько причин одновременно; снятие одной (Cancel, Keep removal, Approve) оставляет остальные; AI Reviewer PASS ≠ QA Approval; ранее собранный экспорт после изменения кейса — `outdated`.
+
+**Восстановление.** Mock-сценарии: invalid JSON, пустой ответ, ошибка CLI Generator / Reviewer, Reviewer NEEDS_FIX, lint, изменение защищённых полей (key / ac), таймаут, перезапуск сервера во время Generator / Reviewer / записи (откат по журналу, `failed` + `interrupted`, ручные правки сохранены, Retry / Cancel, AI повторно сам не вызывается).
+
+**Тесты.**
+- `review/tests/test_qa_fix_integration.py` — полный цикл из 18 шагов (генерация → RR → BA Update → Diff → Approve → ручная правка → Fix with AI → BA Update v2 → повторный Fix → Approve → перевод → Qase JSON RU/EN → `validate_qase_cases.py` → CLI adapter) и матрица BA/QA, gate, ошибки.
+- Синхронизация «во время запуска» детерминированная: заглушка CLI в `test_qa_fix_server.py` ждёт файл `hold_<role>` и пишет `held_<role>` (`self.hold()`, `self.held()`, `self.release()`); фиксированных `sleep` нет.
+- `qf_smoke.js` (83 проверки) и `ui_smoke.js` (81) проверены при 1440×900, 1280×800, 1024×768 — каждый прогон на свежей копии.
+
+Запуск: `python3 -m unittest discover -s review/tests`, `node --test review/tests/*.test.mjs` (Node 22 не принимает каталог); Dashboard — `python3 review/server.py` (UI-smoke — только на копии, порт 8768).
+
+**Ограничения, остающиеся на 6.4.** Качество реальных ответов AI, время и стоимость реального вызова не измерены; Cancel не прерывает идущий вызов AI; `qa_fixes.json` хранит до 500 запусков.
+
+
+## Stage 6.4 — Fix with AI: Real AI Pilot (2026-12-04)
+
+Пилот с реальным Claude CLI (`sonnet`) на изолированной копии проекта (отдельный порт), реальные `work/` и `output/` не использовались. Данные **полностью синтетические**: требование «Proof of Address → Other» в духе Sumsub KYC, 5 кейсов и 2 решения BA написаны для пилота (реальные требования Sumsub не отправлялись — нет подтверждённого разрешения на их обработку внешним AI). Лимит — 12 реальных вызовов (обёртка над CLI прерывала бы 13-й), бюджет $1.50.
+
+**Результат:** 5 сценариев + no_changes + дубль `request_id` + перевод; 12 вызовов, **$0.352** по `total_cost_usd` CLI (Fix with AI $0.312, перевод EN $0.040). Средняя длительность Fix with AI 15.0 с (медиана 18.9 с); без Reviewer ~6–9 с, с Reviewer ~19–23 с. Средняя стоимость исправления $0.045.
+
+| Сценарий | Итог | Вызовы | Комментарий |
+|---|---|---|---|
+| Priority → High | completed | 1 | только Priority, Reviewer пропущен |
+| Разделить сложный шаг | completed | 2 | 2 шага → 5, данные и проверки сохранены, Reviewer PASS |
+| Уточнить ER по AC и решению BA | failed → Retry → completed | 2 + 2 | 1-я попытка: AI перенёс из решения BA ненаблюдаемую проверку логов, Reviewer NEEDS_FIX, ничего не записано; после уточнения комментария — PASS |
+| Partial (шаг + Severity + текст ошибки) | partial | 2 | Severity → unsupported_field, текст ошибки → missing_information, ничего не выдумано |
+| Комментарий против решения BA | conflict | 1 | ссылка на AC и REQ, кейс и Approve не изменены |
+| no_changes | no_changes | 1 | Approve и fingerprint сохранены |
+| Тот же `request_id` | прежний запуск | 0 | AI не вызывался |
+
+**Исправлено:** токены в истории QA FIX считались только по полю `usage` (основная модель), а CLI в каждом вызове использует ещё вспомогательную модель — теперь токены суммируются по `modelUsage` (как и `total_cost_usd`), при его отсутствии — прежнее поле `usage`. Тест: `test_tokens_count_every_model_of_the_cli_call`.
+
+**Наблюдения (не дефекты Fix with AI):** Qase ID в черновиках не хранится (появляется только при импорте) — проверка Qase ID в пилоте N/A. Блок Evidence · Linked requirements распознаёт только AC вида `…AC-NN`; при ID вида `G-01` / `SK-05` показывает 0 (существовало до Stage 6). Пословный Diff длинного Action читается тяжело, но корректен.
+
+**Ограничения:** качество измерено на одном синтетическом наборе из 5 кейсов; сравнения со старым (полным) системным промптом не проводилось; Fix with AI требует входа в отдельный Claude CLI (`claude` → `/login`; `claude auth status` → `loggedIn: true`) — вход приложения Claude на него не распространяется.

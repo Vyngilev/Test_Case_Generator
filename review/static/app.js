@@ -25,6 +25,7 @@
     oq: { q: '', kind: 'open' }, cmtOpen: {}, rqOpen: {}, rqEdit: {}, stopping: false, exporting: false, translating: false, autoExport: 0,
     density: 'comfortable', overviewHidden: false,
     busy: false, save: { state: 'idle' },
+    qf: { starting: false, req: {}, view: {}, full: false, hide: {}, runs: {}, loading: {} }, // Fix with AI (Stage 6.2): только UI; состояние — с сервера
     pausedView: false, stopped: false, restarting: false, loaded: false, loadError: '',
   };
 
@@ -253,7 +254,7 @@
       return false;
     }
   }
-  function onEdit() { renderSaveState(); scheduleAutosave(); markListItem(); renderValidation(); renderActions(); renderQuicknav(); }
+  function onEdit() { renderSaveState(); scheduleAutosave(); markListItem(); renderValidation(); renderActions(); renderQuicknav(); qfSyncButton(); }
 
   // ---------------- Явное сохранение ----------------
   async function flush(i) {
@@ -269,6 +270,7 @@
   async function saveChanges() {
     if (S.busy) return;
     const i = S.selected;
+    if (qfRunningHere(i)) { toast('Fix with AI is running for this test case. Wait until it finishes.', 'error'); return; }
     if (!dirty(i)) { toast('Nothing to save.'); return; }
     S.busy = true; clearTimeout(autoTimer); setSave('saving');
     try {
@@ -291,6 +293,7 @@
   async function decide(status, advance) {
     if (S.busy) return;
     const i = S.selected, k = keyOf(i), w = work(i);
+    if (qfRunningHere(i)) { toast('Fix with AI is running for this test case. Approve or Needs Fix after it finishes.', 'error'); return; }
     const order = L.filterCases(cases(), reviews(), S.filters, baData());
     if (status === 'approved') {
       const errs = L.validCase(L.normalizeCase(w.case));
@@ -371,9 +374,16 @@
     const w = n => (c.total ? (n / c.total) * 100 : 0).toFixed(2) + '%';
     const stat = (cls, label, n) => '<div class="sm-stat ' + cls + '"><small>' + label + '</small><b>' + n + '</b></div>';
     // Счётчики Total / Approved / Needs Fix / Pending и Review progress — в нижней панели (Single-row Footer); здесь не дублируются
+    // V5: карточка фичи — иконка, название, число кейсов и счётчики статусов (кликабельны: фильтруют список).
+    const f = S.filters.status;
+    const chip = (v, label, n, ico) => '<button class="fc-chip ' + v + '" data-act="stat-filter" data-v="' + v + '" aria-pressed="' + (f === v) + '" title="' + label + ': ' + n + ' — show only ' + label + ' test cases" aria-label="' + label + ' ' + n + '"><span class="fc-ico" aria-hidden="true">' + ico + '</span><span class="fc-l">' + label + '</span> <b>' + n + '</b></button>';
     $('overview').innerHTML =
+      '<span class="fc-logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 2 2 7l10 5 10-5-10-5Z" fill="currentColor" opacity=".95"/><path d="m2 12 10 5 10-5M2 17l10 5 10-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>' +
       '<div class="sm-title"><h1 title="' + esc([title, meta.subtitle].filter(Boolean).join(' / ')) + '">' + esc(title) + '</h1>' +
         '<div class="sm-ids">' + (ids.length ? ids.map(esc).join(' · ') : '<span class="muted">No BA / US IDs in data</span>') + '</div></div>' +
+      '<div class="fc-stats" role="group" aria-label="Review status">' +
+        '<button class="fc-total" data-act="stat-filter" data-v="all" aria-pressed="' + (f === 'all') + '" title="Show all test cases">' + plural(c.total, 'test case') + '</button>' +
+        chip('approved', 'Approved', c.approved, '✓') + chip('pending', 'Pending', c.pending, '◌') + chip('needs_fix', 'Needs Fix', c.needs_fix, '!') + '</div>' +
       '<div class="sm-export" id="export-box">' + exportHtml(c, ex) + '</div>';
     $('tab-cases-count').textContent = c.total;
     $('tab-questions-count').textContent = questions().length;
@@ -387,7 +397,8 @@
     const busy = S.exporting || S.translating || tr.running || qi.running;
     const gate = S.data.requirements_gate || { blocked: false, reasons: [] };
     const ok = qi.imported || qi.changed || (ex.allApproved && !busy && !gate.blocked);
-    const tip = gate.blocked && !qi.imported && !qi.changed ? 'Export is blocked by Requirements Review:\n' + gate.reasons.join('\n') + '\nUpdate the test cases or confirm that no changes are needed.'
+    const gtext = L.gateSummary(gate.reasons).map(g => g.label + ':\n  ' + g.items.join('\n  ')).join('\n');
+    const tip = gate.blocked && !qi.imported && !qi.changed ? 'Export is blocked:\n' + gtext + '\nResolve these items first (Requirements Review, BA Update or Fix with AI in Review).'
       : qi.imported ? 'These test cases are in Qase: ' + (q.project || '') + ' / ' + (q.feature_title || '') + '. Click to see them.'
       : qi.changed ? 'Test cases changed locally after the import. The copy in Qase is NOT updated (updating imported cases is not supported). Click to see what was imported.'
       : !ex.allApproved ? 'Approve all test cases first: ' + n + ' of ' + c.total + ' approved'
@@ -411,13 +422,14 @@
     else if (tr.failed) en = '<span class="pill err" title="' + esc((t.errors || []).join('\n')) + '">Translation failed</span><button class="btn sm ghost" data-act="translate-errors">Details</button>';
     if (qi.failed) en = '<span class="pill err" title="' + esc((q.errors || []).join('\n')) + '">Import failed</span><button class="btn sm ghost" data-act="qi-errors">Details</button>';
     if (qi.imported || qi.changed || qi.running) en = '';
-    if (gate.blocked && !qi.running) en = '<button class="pill warn rq-gate" data-act="goto-gate" title="' + esc(gate.reasons.join('\n')) + '">Blocked by Requirements Review (' + gate.reasons.length + ')</button>' + en;
+    if (gate.blocked && !qi.running) { const gs = L.gateSummary(gate.reasons); en = '<button class="pill warn rq-gate" data-act="goto-gate" title="' + esc(gtext) + '"><span class="gt">Export blocked<span class="gl">: ' + esc(gs[0] ? gs[0].label : 'review') + (gs.length > 1 ? ' +' + (gs.length - 1) : '') + '</span> (' + gate.reasons.length + ')</span></button>' + en; }
     return btn + (tr.state === 'none' && qi.state === 'none' ? st : '') + en; // после перевода — только статус EN/импорта (RU JSON промежуточный)
   }
 
   // ---------------- Render: list ----------------
   function renderList() {
     const cs = cases(), order = L.filterCases(cs, reviews(), S.filters, baData());
+    document.querySelectorAll('#overview [data-act=stat-filter]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.filters.status)); // счётчики карточки фичи
     $('list-count').textContent = cs.length ? 'Showing ' + order.length + ' of ' + cs.length : '';
     $('clear-filters').hidden = !(S.filters.q || S.filters.status !== 'all' || S.filters.priority !== 'all' || (S.filters.ba || 'all') !== 'all');
     if (!cs.length) { $('case-list').innerHTML = '<div class="empty">No test cases yet.<br>Create <code>output/draft/cases.json</code> with Claude Code and click ↻.</div>'; return; }
@@ -428,7 +440,7 @@
       return '<button class="case-item" data-act="select" data-i="' + i + '" aria-current="' + (i === S.selected) + '">' +
         '<div class="ci-top"><span>TC ' + (i + 1) + '</span><span aria-hidden="true">·</span><span class="ci-key">' + esc(c.case_key || '') + '</span><span class="ci-steps">' + plural(n, 'step') + '</span></div>' +
         '<div class="ci-title" title="' + esc(c.title || '') + '">' + esc(c.title || '(untitled)') + '</div>' +
-        '<div class="ci-bottom"><span class="pill ' + st + '">' + L.STATUS_LABEL[st] + '</span>' + baPill(i) +
+        '<div class="ci-bottom"><span class="pill ' + st + '">' + L.STATUS_LABEL[st] + '</span>' + baPill(i) + qfPill(i) +
         (pr ? '<span class="pill outline"><span class="dot ' + esc(pr) + '"></span>' + esc(cap(pr)) + '</span>' : '') +
         '<span class="draftmark" data-draft="' + i + '">' + (dirty(i) || hasDraft(i) ? '✎ Draft' : '') + '</span></div></button>';
     }).join('') + removedList();
@@ -524,6 +536,200 @@
     } catch (e) { toast(e.message || String(e), 'error', 9000); await reload(); }
     render();
   }
+  // ---------------- Fix with AI (QA FIX, Stage 6.2) ----------------
+  // Состояние берётся только с сервера: /api/data → qa_fix {running, latest, history, gate}; полные запуски (before/after) — GET /api/qa_fix?key=.
+  // Save + Fix: правки и комментарий сохраняет сам POST /api/qa_fix (save_case), отдельного Save нет. Diff — L.caseDiff(before, after).
+  const qfData = () => (S.data && S.data.qa_fix) || {};
+  const qfRun = () => qfData().running || null;
+  const qfRunningHere = i => { const r = qfRun(); return !!(r && cases()[i] && r.key === keyOf(i)); };
+  const qfHist = i => ((qfData().history || {})[keyOf(i)]) || [];
+  const qfLatest = i => (qfData().latest || {})[keyOf(i)] || null;
+  const qfUnresolved = i => { const h = qfHist(i), l = h[h.length - 1]; return l && (l.status === 'failed' || l.status === 'conflict') && !l.resolution ? l : null; };
+  const baRunning = () => !!(S.data && S.data.ba_update && S.data.ba_update.running);
+  function qfCheck(i) {
+    const w = work(i), r = qfRun(), u = qfUnresolved(i);
+    return L.qaFixCheck({ comment: w ? w.comment : '', runningHere: qfRunningHere(i), running: r && !qfRunningHere(i) ? r.key : null, baRunning: baRunning(),
+      busy: S.busy || S.qf.starting, unresolved: u ? u.status : null, stale: stale(i) });
+  }
+  function qfPill(i) {
+    const m = L.qaFixMarker(qfHist(i), statusOf(i), !!review(i).qa_fix); if (!m) return '';
+    return '<span class="pill qf-mark ' + m.cls + '" title="' + esc(m.title) + '">' + esc(m.label) + '</span>';
+  }
+  function qfStartRow(i) {
+    const c = qfCheck(i), here = qfRunningHere(i);
+    return '<div class="qf-row"><button class="btn sm qf-btn" data-act="qf-start"' + (c.ok ? '' : ' disabled') + ' title="' + esc(c.reason) + '">' +
+      (here || S.qf.starting ? '<span class="rq-spin" aria-hidden="true"></span>' : '<span aria-hidden="true">✦</span> ') + 'Fix with AI</button>' +
+      '<span class="qf-hint">AI will update only the current test case. Manual changes will be saved first.</span></div>';
+  }
+  function qfSyncButton() {
+    const b = document.querySelector('[data-act="qf-start"]'), i = S.selected; if (!b || !cases()[i]) return;
+    const c = qfCheck(i); b.disabled = !c.ok; b.title = c.reason;
+    if (qfUnresolved(i)) qfReplacePanel(i); // Retry: какой комментарий уйдёт и сохранён ли новый текст
+  }
+  function qfReplacePanel(i) {
+    const p = $('qf-panel'); if (!p) return;
+    const t = document.createElement('div'); t.innerHTML = qfPanel(i); const np = t.querySelector('#qf-panel'); if (np) p.replaceWith(np);
+  }
+  const fmtAt = v => String(v || '').replace('T', ' ');
+  const fmtDur = s => (s == null ? '' : s < 60 ? Math.round(s) + ' s' : Math.floor(s / 60) + ' min ' + Math.round(s % 60) + ' s');
+  function qfCounts(v) {
+    if (!v.counts) return '';
+    return '<span class="qf-cnt">' + esc(L.qaFixSummary(v.counts)) + '</span>' + (v.unapplied.length ? '<span class="pill warn" title="See Unapplied requests below">' + plural(v.unapplied.length, 'request') + ' not applied</span>' : '');
+  }
+  function qfReviewerLine(v) {
+    if (!v.reviewer) return '';
+    return '<p class="small qf-rv"><span class="pill ' + (v.reviewer.kind === 'skipped' ? '' : esc(v.reviewer.kind)) + '">' + (v.reviewer.kind === 'skipped' ? 'AI Review skipped' : 'AI Review') + '</span> ' +
+      esc(v.reviewer.text) + (v.reviewer.kind === 'PASS' ? ' <span class="muted">(AI Pass is not QA approval)</span>' : '') + '</p>';
+  }
+  function qfLists(v) {
+    const ap = v.applied.length ? '<div class="qf-list"><span class="lbl">Applied requests</span><ul>' + v.applied.map(a => '<li>✓ ' + esc(a.request) + (a.change ? ' <span class="muted">— ' + esc(a.change) + '</span>' : '') + '</li>').join('') + '</ul></div>' : '';
+    const un = v.unapplied.length ? '<div class="qf-list qf-un"><span class="lbl">Unapplied requests — check before Approve</span><ul>' + v.unapplied.map(u => '<li>✗ ' + esc(u.request) + ' — <b>' + esc(u.text) + '</b>' + (u.detail ? '<div class="muted small">' + esc(u.detail) + '</div>' : '') + '</li>').join('') + '</ul></div>' : '';
+    return ap + un;
+  }
+  const issueRef = src => { const q = questions().find(x => String(src).includes(x.id)); return q ? '<button class="tc-link mono" data-act="goto-issue" data-id="' + esc(q.id) + '" title="Open in Requirements Review">' + esc(src) + '</button>' : '<code>' + esc(src) + '</code>'; };
+  function qfPanel(i) {
+    const k = keyOf(i), latest = qfLatest(i);
+    if (!latest || latest.status === 'cancelled' || S.qf.hide[latest.run_id]) return '<div id="qf-panel"></div>' + qfDiffBlock(i);
+    const v = L.qaFixView(latest, F()), st = statusOf(i), run = latest;
+    let body = '';
+    if (v.running) {
+      body = '<div class="qf-live" role="status" aria-live="polite"><span class="rq-spin" aria-hidden="true"></span><b>' + esc(v.phaseLabel || 'Starting') + '…</b>' +
+        '<span class="muted small">Started ' + esc(fmtAt(run.started_at)) + '. The test case is locked until the result is saved; you can open other test cases.</span></div>';
+    } else if (v.status === 'completed' || v.status === 'partial') {
+      body = '<div class="qf-sum">' + qfCounts(v) + '<span class="pill ' + st + '">QA: ' + L.STATUS_LABEL[st] + '</span>' + (v.status === 'partial' && !v.unapplied.length ? '<span class="pill warn">Comment only partly done</span>' : '') + '</div>' +
+        (v.rationale ? '<p class="small">' + esc(v.rationale) + '</p>' : '') + qfReviewerLine(v) + qfLists(v) +
+        '<div class="row"><button class="btn sm" data-act="qf-view" data-run="' + esc(run.run_id) + '" aria-pressed="' + ((S.qf.view[k] || null) === run.run_id) + '">' + ((S.qf.view[k] || null) === run.run_id ? 'Hide changes' : 'View changes') + '</button></div>';
+    } else if (v.status === 'no_changes') {
+      body = '<p class="small">' + esc(v.rationale || 'The AI found nothing to change for this comment.') + '</p>' + qfLists(v) +
+        '<p class="muted small">The test case was not changed, so there is no diff and the QA decision stays ' + L.STATUS_LABEL[st] + '.</p>';
+    } else if (v.status === 'failed' || v.status === 'conflict') {
+      const ri = L.qaFixRetryInfo(run, savedComment(i), work(i).comment);
+      body = (v.errors.length ? '<p class="small"><b>What happened:</b> ' + esc(v.errors[0]) + (v.errors.length > 1 ? '<details class="small"><summary>' + (v.errors.length - 1) + ' more</summary><ul>' + v.errors.slice(1).map(e => '<li>' + esc(e) + '</li>').join('') + '</ul></details>' : '') + '</p>' : '') +
+        (v.conflicts.length ? '<div class="qf-list"><span class="lbl">Conflicts with the sources</span><ul>' + v.conflicts.map(c => '<li>' + esc(c.request) + (c.source ? ' — ' + issueRef(c.source) : '') + (c.detail ? ': ' + esc(c.detail) : '') + '</li>').join('') + '</ul><p class="muted small">Fix with AI does not change requirements. Change the comment, or clarify the requirement in Requirements Review.</p></div>' : '') +
+        (v.reviewer ? qfReviewerLine(v) : '') +
+        '<ul class="qf-facts small"><li>Manual edits: ' + (v.manualSaved ? '<b>saved</b> before the AI call and kept' : 'none in this run (earlier saves are kept)') + '</li><li>AI changes: <b>not saved</b> — the test case is unchanged by this run</li></ul>' +
+        (v.unresolved ? (ri.changed ? '<p class="small">Retry will send the saved comment <span class="pill warn">differs from the failed attempt</span>: <span class="qf-clamp" title="' + esc(ri.comment) + '">«' + esc(ri.comment) + '»</span></p>' : '<p class="small">Retry will send the same QA comment.</p>') +
+          (ri.unsaved ? '<p class="small qf-warn">Your edited comment is not saved yet. Retry uses the saved comment above — or Cancel, then run Fix with AI with the new text.</p>' : '') +
+          '<div class="row"><button class="btn sm primary" data-act="qf-retry" data-run="' + esc(run.run_id) + '"' + (qfRun() || baRunning() || caseDirty(i) ? ' disabled title="' + esc(caseDirty(i) ? 'Save or discard your edits first: Retry uses the saved version' : 'Another update is running') + '"' : '') + '>Retry</button>' +
+          '<button class="btn sm" data-act="qf-cancel" data-run="' + esc(run.run_id) + '" title="Close this failed run. The test case, your manual edits and the QA decision are not changed.">Cancel</button></div>' : '');
+    }
+    const tone = { running: 'info', completed: 'ok', partial: 'warn', no_changes: 'info', failed: 'err', conflict: 'err' }[v.status] || 'info';
+    const head = '<div class="qf-head"><span class="qf-src">QA FIX</span><b>' + esc(v.title) + '</b><span class="muted small">' + esc(v.running ? '' : fmtAt(run.finished_at) + (run.duration_s != null ? ' · ' + fmtDur(run.duration_s) : '')) + '</span><span class="grow"></span>' +
+      (!v.running && !v.unresolved ? '<button class="btn sm icon ghost" data-act="qf-hide" data-run="' + esc(run.run_id) + '" aria-label="Hide this result" title="Hide (the history stays in Review Insights)">×</button>' : '') + '</div>';
+    return '<div id="qf-panel" class="qf-panel qf-' + tone + '" aria-label="Fix with AI result">' + head + (run.comment ? '<p class="small qf-cmt qf-clamp" title="' + esc(run.comment) + '"><span class="lbl">QA comment</span> ' + esc(run.comment) + '</p>' : '') + body + '</div>' + qfDiffBlock(i);
+  }
+  /** Полный запуск (before/after) по run_id: последний — уже в /api/data, остальные — GET /api/qa_fix?key= (кэш, запуски неизменны). */
+  function qfFullRun(i, id) {
+    const l = qfLatest(i); if (l && l.run_id === id) return l;
+    return (S.qf.runs[keyOf(i)] || []).find(r => r.run_id === id) || null;
+  }
+  async function qfLoadRuns(k) {
+    if (S.qf.loading[k]) return; S.qf.loading[k] = true;
+    try { const r = await api('qa_fix?key=' + encodeURIComponent(k)); S.qf.runs[k] = (r.runs || []).filter(x => x.status !== 'running'); }
+    catch (e) { /* история покажется без Diff */ }
+    finally { S.qf.loading[k] = false; }
+    if (cases()[S.selected] && keyOf(S.selected) === k) { renderSide(); renderMain(true); }
+  }
+  function qfDiffBlock(i) {
+    const k = keyOf(i), id = S.qf.view[k]; if (!id) return '';
+    const run = qfFullRun(i, id);
+    if (!run) { qfLoadRuns(k); return '<div class="qf-diff muted small">Loading changes…</div>'; }
+    const v = L.qaFixView(run, F());
+    if (!v.diff) return '<div class="qf-diff muted small">This run did not change the test case, so there is no diff.</div>';
+    const full = !!S.qf.full;
+    return '<div class="qf-diff" id="qf-diff"><div class="ba-head"><span class="qf-src">QA FIX</span><span class="small">Saved version before Fix with AI (' + esc(fmtAt(run.started_at)) + ') → after — <b>' + v.diff.changed + '</b> difference(s). Your manual edits saved before the run are not part of this diff.</span><span class="grow"></span>' +
+      '<div class="seg" role="group" aria-label="Diff view"><button data-act="qf-full" data-v="0" aria-pressed="' + !full + '">Changes only</button><button data-act="qf-full" data-v="1" aria-pressed="' + full + '">Full test case</button></div></div>' + diffHtml(v.diff, full) + '</div>';
+  }
+  function qfView(id) {
+    const i = S.selected, k = keyOf(i);
+    S.qf.view[k] = S.qf.view[k] === id ? null : id;
+    if (S.qf.view[k]) { const l = qfLatest(i); if (l && l.run_id === id) delete S.qf.hide[id]; }
+    renderMain(true);
+    if (S.qf.view[k]) { const d = $('qf-diff') || $('qf-panel'); if (d) d.scrollIntoView({ block: 'nearest' }); }
+  }
+  function qfHistoryCard(i) {
+    const h = qfHist(i); if (!h.length) return '';
+    const k = keyOf(i); if (!S.qf.runs[k] && h.some(r => r.has_diff)) qfLoadRuns(k);
+    const items = h.slice().reverse().map(r => {
+      const full = qfFullRun(i, r.run_id), v = L.qaFixView(full || r, F());
+      const rv = v.reviewer ? (v.reviewer.kind === 'skipped' ? 'AI Review skipped' : 'AI Review: ' + (L.AI_STATUSES[v.reviewer.kind] || v.reviewer.kind)) : 'AI Review: not run';
+      const u = r.usage || {}, tok = (u.input_tokens || u.output_tokens) ? (u.input_tokens || 0) + ' in / ' + (u.output_tokens || 0) + ' out' + (u.cache_read_input_tokens ? ' / ' + u.cache_read_input_tokens + ' cached' : '') : '—';
+      return '<li class="qfh"><div class="qfh-top"><span class="pill qfs-' + esc(r.status) + '">' + esc(L.QF_SHORT[r.status] || r.status) + '</span><span class="muted small">' + esc(fmtAt(r.finished_at || r.started_at)) + (r.duration_s != null ? ' · ' + fmtDur(r.duration_s) : '') + '</span></div>' +
+        '<div class="qfh-cmt qf-clamp" title="' + esc(r.comment || '') + '">«' + esc(r.comment || '') + '»</div>' +
+        (r.status === 'running' ? '<div class="small">' + esc((L.QF_PHASE[r.phase] || 'Starting') + '…') + '</div>' :
+        '<div class="small">' + (v.counts ? esc(L.qaFixSummary(v.counts)) : (r.changed_fields || []).length ? 'Changed: ' + esc(r.changed_fields.join(', ')) : 'No content changes') +
+        ' · applied ' + (r.applied || []).length + ', unapplied ' + (r.unapplied || []).length + ' · ' + esc(rv) + '</div>') +
+        (r.has_diff ? '<button class="link" data-act="qf-view" data-run="' + esc(r.run_id) + '">' + (S.qf.view[k] === r.run_id ? 'Hide changes' : 'View changes') + ' →</button>' : '') +
+        '<details class="small qfh-det"><summary>Details</summary><dl class="ba-dl"><dt>Run</dt><dd class="mono">' + esc(r.run_id) + '</dd><dt>Attempt</dt><dd>' + esc(r.attempt || 1) + (r.retry_of ? ' (retry of ' + esc(r.retry_of) + ')' : '') + (r.forced ? ' · run again by QA' : '') + '</dd>' +
+          '<dt>AI calls</dt><dd>' + esc(r.ai_calls ?? 0) + '</dd><dt>Tokens</dt><dd>' + esc(tok) + '</dd><dt>Cost</dt><dd>' + (r.cost_usd != null ? '$' + Number(r.cost_usd).toFixed(4) : '—') + '</dd>' +
+          (r.resolution ? '<dt>Resolution</dt><dd>' + esc(r.resolution.action) + ' ' + esc(fmtAt(r.resolution.at)) + '</dd>' : '') + '</dl></details></li>';
+    }).join('');
+    return '<section class="card ins ins-qf" id="ins-qf" aria-label="QA Fix History"><h3><span class="ins-tag qf">QA Fix History</span><span class="grow"></span><span class="pill">' + h.length + '</span></h3>' +
+      '<p class="hint">Source: QA comments → Fix with AI. BA Update changes are shown separately above the test case.</p><ol class="qf-hist">' + items + '</ol></section>';
+  }
+  const newRid = a => a + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  async function qaFix(action, extra = {}) {
+    if (S.busy || S.qf.starting) return; // двойное нажатие
+    const i = S.selected, k = keyOf(i), w = work(i);
+    if (action === 'start') { const c = qfCheck(i); if (!c.ok) { toast(c.reason, 'error', 7000); return; } }
+    if (action === 'retry' && caseDirty(i)) { toast('Save or discard your edits first: Retry uses the saved version of the test case.', 'error', 8000); return; }
+    // request_id живёт до определённого ответа сервера: повтор после сетевой ошибки не запускает AI второй раз
+    const slot = k + ':' + action + ':' + (extra.run_id || '') + (extra.force ? ':force' : ''), rid = S.qf.req[slot] || (S.qf.req[slot] = newRid(action));
+    const body = Object.assign({ action, index: i, key: k, base_fingerprint: (w && w.base) || fpOf(i), request_id: rid }, extra);
+    if (action === 'start') { body.comment = String(w.comment ?? ''); if (caseDirty(i)) body.case = L.normalizeCase(w.case); }
+    S.qf.starting = true; clearTimeout(autoTimer); autoTimer = null; qfSyncButton(); renderActions();
+    try {
+      const r = await enqueue(() => api('qa_fix', body));
+      delete S.qf.req[slot];
+      if (r.already && r.reason === 'same_comment') {
+        S.qf.starting = false; render();
+        const ok = await confirmDialog({ title: 'Run Fix with AI again?', icon: 'check', note: 'This comment was already processed for this version of the test case (' + (L.QF_SHORT[r.run.status] || r.run.status) + ', ' + fmtAt(r.run.finished_at) + '). A new run calls the AI again and may change the test case.', confirmLabel: 'Run again' });
+        if (ok) await qaFix('start', { force: true });
+        return;
+      }
+      // Сервер сохранил правки и комментарий (save_case): локальная копия, черновик и браузерная копия больше не нужны — никакого устаревшего autosave
+      delete S.ws[k]; delete S.drafts[k]; delete S.autosaved[k]; dropBackup(k); delete S.cmtOpen[k];
+      S.mode = 'view'; if (r.run) delete S.qf.hide[r.run.run_id];
+      await reload();
+      toast(r.already ? 'This request was already sent — showing its result.' : action === 'retry' ? 'Retry started: Fix with AI is updating ' + k + '…' : (r.saved ? 'Your edits and comment are saved. ' : 'Comment saved. ') + 'Fix with AI is updating ' + k + '…', 'success');
+    } catch (e) {
+      if (e.status) delete S.qf.req[slot];
+      const w2 = peek(i); if (w2 && dirty(i)) putBackup(k, payload(i), L.caseHash(cases()[i]));
+      if (e.status === 409 || e.status === 400 || e.status === 422) { try { await reload(); } catch (e2) { /* */ } toast('Fix with AI not started. ' + e.message + (e.data && e.data.saved === false ? '' : ''), 'error', 12000); }
+      else toast('Fix with AI not started: ' + e.message + (e.status ? '' : ' (no answer from the server — click Fix with AI again; the same request will not run twice)'), 'error', 10000);
+    } finally { S.qf.starting = false; render(); }
+  }
+  async function qaFixCancel(id) {
+    const ok = await confirmDialog({ title: 'Cancel this failed Fix with AI?', icon: 'check', note: 'The run is closed and recorded in the history. The test case, your manual edits and the QA decision do not change (a previous approval is not restored).', confirmLabel: 'Cancel run' });
+    if (!ok) return;
+    try { await api('qa_fix', { action: 'cancel', run_id: id }); toast('Fix with AI run cancelled. The test case is unchanged.', 'success'); }
+    catch (e) { toast(e.message, 'error', 9000); }
+    try { await reload(); } catch (e) { /* */ }
+    render();
+  }
+  let qfPollT = 0, qfWatch = null;
+  function pollQaFix() {
+    const r = qfRun();
+    if (r) qfWatch = r;
+    if (qfPollT || !r) return;
+    qfPollT = setTimeout(async () => {
+      qfPollT = 0;
+      try { await reload(); } catch (e) { /* сервер недоступен — следующая попытка */ }
+      if (qfRun()) { qfLive(); pollQaFix(); return; }
+      const done = qfWatch; qfWatch = null;
+      if (done) {
+        const n = indexOfKey(done.key), l = n >= 0 ? qfLatest(n) : null, v = l && l.run_id === done.run_id ? L.qaFixView(l, F()) : null;
+        if (v) toast(done.key + ': ' + v.title + (v.counts ? ' — ' + L.qaFixSummary(v.counts) + (v.unapplied.length ? ', ' + plural(v.unapplied.length, 'request') + ' not applied' : '') + '. Review and approve it.' : '.'), v.unresolved ? 'error' : 'success', 10000);
+      }
+      render();
+    }, 1500);
+  }
+  /** Во время работы: обновить только панель, список и кнопки (без перерисовки полей, в которых QA может печатать). */
+  function qfLive() {
+    const i = S.selected, p = $('qf-panel');
+    if (p && cases()[i] && S.tab === 'cases' && !S.pausedView) qfReplacePanel(i);
+    renderList(); renderActions(); qfSyncButton();
+  }
   function markListItem() { const m = document.querySelector('[data-draft="' + S.selected + '"]'); if (m) m.textContent = dirty() || hasDraft(S.selected) ? '✎ Draft' : ''; }
   const cap = s => String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1);
 
@@ -574,6 +780,7 @@
     if (stale(i)) out.push('<div class="notice err"><span class="grow"><b>This test case changed on the server after you started editing</b> (another tab, BA Update or a removal). Save is blocked so your edits do not overwrite the newer version. Copy what you need, then discard your draft to load the current version.</span><button class="btn sm" data-act="discard">Discard draft</button></div>');
     if (invalidated(i)) out.push('<div class="notice"><span class="grow">The test case changed after it was approved — a new QA decision is required.</span></div>');
     else if (review(i).edited && review(i).ba_update && statusOf(i) !== 'approved') out.push('<div class="notice"><span class="grow">Changed by BA Update ' + esc(review(i).ba_update.issue) + ' v' + esc(review(i).ba_update.decision_version) + ' — needs QA review. The changes are shown below; AI Reviewer Pass is not QA approval.</span></div>');
+    else if (review(i).qa_fix && statusOf(i) !== 'approved') out.push('<div class="notice"><span class="grow">✦ Changed by <b>Fix with AI</b> — needs QA review. Check the changes in Review below; AI Reviewer Pass is not QA approval.</span></div>');
     else if (review(i).edited && statusOf(i) !== 'approved') out.push('<div class="notice"><span class="grow">✎ Edited in the Dashboard — needs another review. Use the QA comment to note what to take into account.</span></div>');
     return out.join('');
   }
@@ -588,18 +795,20 @@
     if (!c0) { view.innerHTML = '<div class="empty">No test cases yet. Create <code>output/draft/cases.json</code> with Claude Code.</div>'; renderActions(); return; }
     const w = work(i), c = w.case, st = statusOf(i), edit = S.mode === 'edit';
     const pr = String(c.priority || '').toLowerCase(), n = stepCount(c), level = L.levelOf(c);
-    const meta = (k, v, cls) => v ? '<span class="pill ' + (cls || 'outline') + '" title="' + k + '"><span class="pk">' + k + '</span>' + esc(v) + '</span>' : '';
+    // V5: свойства кейса в View — сетка полей (редактируются в Edit через qaseFieldsEdit). Пустое значение — «Not set».
+    const prop = (k, v, dot) => '<div class="prop"><span class="prop-k">' + k + '</span><span class="prop-v">' + (dot && v ? '<span class="dot ' + dot + '" aria-hidden="true"></span>' : '') + (v ? esc(v) : '<span class="muted">Not set</span>') + '</span></div>';
     const head =
       '<div class="case-head" id="sec-overview">' +
         '<div class="eyebrow"><span>TC ' + (i + 1) + ' of ' + cases().length + '</span><span aria-hidden="true">·</span><code>' + esc(c.case_key || '') + '</code></div>' +
-        (edit ? '<label class="lbl" for="e-title">Title</label><textarea class="textarea auto" id="e-title" data-f="title" rows="1">' + esc(c.title) + '</textarea>'
-              : '<h1 class="case-title">' + esc(c.title || '(untitled)') + '</h1>') +
-        '<div class="meta"><span class="pill ' + st + '" title="QA decision">' + L.STATUS_LABEL[st] + '</span>' +
-          (edit ? '' : (pr && pr !== 'undefined' ? '<span class="pill prio-' + esc(pr) + '" title="Priority">' + esc(cap(pr)) + ' priority</span>' : '<span class="pill outline" title="Priority">Priority not set</span>') +
-            meta('Level', level) + meta('Layer', c.layer ? qLabel('layer', c.layer) : 'Not set') + meta('Type', c.type ? qLabel('type', c.type) : '') +
-            meta('Status', c.status ? qLabel('status', c.status) : '') + meta('Automation', 'Manual') + meta('Case Kind', L.caseKindOf(c, F().case_kind)) + meta('Platform', L.customOf(c, F().platform))) +
-        '</div>' +
-        (!edit && (c.tags || []).filter(t => t !== level).length ? '<div class="tags" title="Tags">' + (c.tags || []).filter(t => t !== level).map(t => '<span class="tag">' + esc(t) + '</span>').join('') + '</div>' : '') +
+        '<div class="ch-title"><label class="lbl"' + (edit ? ' for="e-title"' : '') + '>Title</label>' +
+        (edit ? '<textarea class="textarea auto" id="e-title" data-f="title" rows="1">' + esc(c.title) + '</textarea>'
+              : '<h1 class="case-title">' + esc(c.title || '(untitled)') + '</h1>') + '</div>' +
+        '<div class="meta"><span class="pill ' + st + '" title="QA decision">' + L.STATUS_LABEL[st] + '</span></div>' +
+        (edit ? '' : '<div class="props">' +
+          prop('Status', c.status ? qLabel('status', c.status) : '', 's-draft') + prop('Priority', pr && pr !== 'undefined' ? cap(pr) : '', 'p-' + esc(pr)) +
+          prop('Type', c.type ? qLabel('type', c.type) : '', 't-type') + prop('Level', level, 'l-level') + prop('Layer', c.layer ? qLabel('layer', c.layer) : '', 'y-layer') +
+          prop('Automation', 'Manual', '') + prop('Case Kind', L.caseKindOf(c, F().case_kind), '') + prop('Platform', L.customOf(c, F().platform), '') + '</div>') +
+        (!edit && (c.tags || []).filter(t => t !== level).length ? '<div class="ch-tags"><span class="lbl">Tags</span><div class="tags" title="Tags">' + (c.tags || []).filter(t => t !== level).map(t => '<span class="tag">' + esc(t) + '</span>').join('') + '</div></div>' : '') +
       '</div>';
     let body = '';
     if (edit) {
@@ -640,12 +849,12 @@
     const body = open
       ? '<div class="rv-lblrow"><label class="lbl" for="qa-comment">QA Comment</label>' + (unsaved ? '<span class="rv-unsaved">Unsaved</span>' : '') +
           (st !== 'needs_fix' ? '<button class="btn sm icon ghost rv-collapse" data-act="cmt-collapse" aria-label="Collapse QA comment" title="Collapse (the text is kept)">⌃</button>' : '') + '</div>' +
-        '<textarea class="textarea auto" id="qa-comment" rows="2" maxlength="2000" placeholder="Describe what to fix or take into account…">' + esc(text) + '</textarea>'
+        '<textarea class="textarea auto" id="qa-comment" rows="2" maxlength="2000" placeholder="Describe what to fix or take into account…"' + (qfRunningHere(i) ? ' readonly title="Fix with AI is running — the comment is locked until it finishes"' : '') + '>' + esc(text) + '</textarea>'
       : '<button class="rv-row" data-act="cmt-open" aria-expanded="false" aria-controls="sec-review" title="' + (text.trim() ? 'Edit QA comment' : 'Add QA comment') + '">' +
           '<span class="rv-ico" aria-hidden="true">▤</span>' +
           (text.trim() ? '<span class="rv-text">' + esc(text) + '</span>' + (unsaved ? '<span class="rv-unsaved">Unsaved</span>' : '') + '<span class="rv-act" aria-hidden="true">✎</span>'
                        : '<span class="rv-text muted">Add QA comment</span><span class="rv-act" aria-hidden="true">+</span>') + '</button>';
-    return '<section class="review-sec rv-' + st + (open ? ' open' : '') + '" id="sec-review" aria-label="Review">' + head + body + '</section>';
+    return '<section class="review-sec rv-' + st + (open ? ' open' : '') + '" id="sec-review" aria-label="Review">' + head + body + qfStartRow(i) + qfPanel(i) + '</section>';
   }
   function setCommentOpen(on, focus) {
     const k = keyOf(S.selected); S.cmtOpen[k] = !!on; renderMain(true);
@@ -763,13 +972,13 @@
     const st = statusOf(i), w = work(i), errs = L.validCase(L.normalizeCase(w.case));
     const order = L.filterCases(cases(), reviews(), S.filters, baData());
     const prev = L.neighbor(order, i, -1), next = L.neighbor(order, i, 1);
-    const b = S.busy ? ' disabled' : '';
+    const lock = qfRunningHere(i), b = S.busy || lock ? ' disabled' : '';
     bar.innerHTML =
       '<div class="ab-left"><span class="savestate" id="savestate" aria-live="polite"></span><span class="ab-sep" aria-hidden="true"></span>' + footerStats() + '</div>' +
       '<div class="ab-right"><button class="btn" data-act="prev"' + (prev == null || S.busy ? ' disabled' : '') + ' title="Previous (Alt+↑)" aria-label="Previous">←<span class="ab-t"> Previous</span></button>' +
-      '<button class="btn" id="btn-save" data-act="save" title="Ctrl/⌘+S">Save changes</button>' +
+      '<button class="btn" id="btn-save" data-act="save" title="' + (lock ? 'Fix with AI is running for this test case' : 'Ctrl/⌘+S') + '"' + (lock ? ' disabled' : '') + '>Save changes</button>' +
       '<span class="ab-gap"></span><button class="btn danger" data-act="needs-fix" aria-pressed="' + (st === 'needs_fix') + '"' + b + ' title="Mark: the test case needs rework">' + (st === 'needs_fix' ? '✗ Needs Fix' : 'Needs Fix') + '</button>' +
-      '<button class="btn success" data-act="approve-next" aria-pressed="' + (st === 'approved') + '"' + (errs.length || S.busy ? ' disabled' : '') + ' title="' + esc(errs.length ? 'Fix validation errors first: ' + errs.join('; ') : 'Save the Approved decision and open the next test case') + '">' + (st === 'approved' ? '✓ Approved · Next' : 'Approve &amp; Next') + '</button>' +
+      '<button class="btn success" data-act="approve-next" aria-pressed="' + (st === 'approved') + '"' + (errs.length || S.busy || lock ? ' disabled' : '') + ' title="' + esc(lock ? 'Fix with AI is running for this test case' : errs.length ? 'Fix validation errors first: ' + errs.join('; ') : 'Save the Approved decision and open the next test case') + '">' + (st === 'approved' ? '✓ Approved · Next' : 'Approve &amp; Next') + '</button>' +
       '<span class="ab-gap"></span><button class="btn" data-act="next"' + (next == null || S.busy ? ' disabled' : '') + ' title="Next (Alt+↓)" aria-label="Next"><span class="ab-t">Next </span>→</button></div>';
     renderSaveState();
   }
@@ -807,7 +1016,7 @@
         (ai ? '<div class="kv">' + (ai.comment ? esc(ai.comment) : '<span class="prose none">No comment</span>') + '</div>' + (ai.evidence ? '<div class="kv ev"><small>Evidence</small><span class="mono">' + esc(ai.evidence) + '</span></div>' : '')
             : '<div class="kv prose none">No AI Reviewer result for this test case (work/ai_review.json → scripts/reviewer_to_dashboard.py).</div>') +
         '<div class="hint">AI recommends, QA decides. AI Pass ≠ QA Approved.</div></section>' +
-      '<section class="card ins ins-val" aria-label="Validation" id="ins-val"></section>' +
+      '<section class="card ins ins-val" aria-label="Validation" id="ins-val"></section>' + qfHistoryCard(i) +
       '<section class="card ins ins-oq" id="ins-oq" aria-label="Open Questions"><h3><span class="grow">Open Questions</span><span class="pill ' + (oq.length ? 'warn' : '') + '">' + oq.length + '</span></h3>' +
         (oq.length ? '<ul>' + oq.slice(0, MAXQ).map(q => '<li>' + esc(q) + '</li>').join('') + '</ul>' + '<button class="link" data-act="goto-oq">' + (oq.length > MAXQ ? 'Show all ' + oq.length + ' in Open Questions' : 'Open in Open Questions') + ' →</button>' : '<div class="kv prose none">No open questions.</div>') + '</section>' +
       '<section class="card ins ins-qa" id="ins-qa" aria-label="QA Decision"><h3><span class="ins-tag qa">QA Decision</span><span class="grow"></span><span class="pill ' + st + '">' + L.STATUS_LABEL[st] + '</span></h3>' +
@@ -901,7 +1110,7 @@
     const hist = L.decisionHistory(g).filter(h => h.from), histHtml = hist.length ? '<details class="rq-hist"><summary>Previous decisions (' + hist.length + ')</summary>' +
       hist.map(h => '<div><span class="muted small">Replaced ' + esc(String(h.at).replace('T', ' ').slice(0, 16)) + (h.version ? ' by v' + h.version : '') + '</span><p>' + esc(h.from) + '</p></div>').join('') + '</details>' : '';
     const reconf = g.needs_reconfirmation ? '<div class="notice warn-n">Sources changed after this decision. Reconfirm it with BA, then Edit resolution and apply it again. Export stays blocked until then; the current decision stays in force.</div>' : '';
-    const id = esc(g.id), busy = !!(S.data && S.data.ba_update && S.data.ba_update.running);
+    const id = esc(g.id), busy = !!(S.data && ((S.data.ba_update && S.data.ba_update.running) || (S.data.qa_fix && S.data.qa_fix.running)));
     if (resolved && !edit) {
       const ref = String(g.decision_ref || ''), url = safeUrl(ref);
       return '<section class="rq-res"><div class="rq-q-h"><small>Agreed Implementation' + (g.decision_version ? ' · v' + g.decision_version : '') + (g.decided_at ? ' · ' + esc(String(g.decided_at).replace('T', ' ').slice(0, 16)) : '') + '</small>' +
@@ -1091,7 +1300,7 @@
     $('f-q').value = S.filters.q; $('f-status').value = S.filters.status; $('f-priority').value = S.filters.priority; $('f-ba').value = S.filters.ba || 'all';
     if (S.tab === 'questions') renderQuestions();
     renderMain(); renderSide();
-    maybeAutoExport(); pollTranslation(); pollBaUpdate();
+    maybeAutoExport(); pollTranslation(); pollBaUpdate(); pollQaFix();
   }
 
   // ---------------- Workspace menu ----------------
@@ -1116,7 +1325,7 @@
       case 'select': selectCase(+t.dataset.i); break;
       case 'open-case': await selectCase(+t.dataset.i); break;
       case 'tab': setTab(t.dataset.tab); break;
-      case 'mode': S.mode = t.dataset.mode; renderMain(); if (S.mode === 'edit') { const f = $('e-title'); if (f) f.focus(); } break;
+      case 'mode': if (t.dataset.mode === 'edit' && qfRunningHere(S.selected)) { toast('Fix with AI is running for this test case. Edit it after it finishes.', 'error'); break; } S.mode = t.dataset.mode; renderMain(); if (S.mode === 'edit') { const f = $('e-title'); if (f) f.focus(); } break;
       case 'goto-sec': if (S.tab !== 'cases') setTab('cases'); gotoSection(t.dataset.sec); if (t.dataset.sec === 'review') { if (!$('qa-comment')) setCommentOpen(true, true); else $('qa-comment').focus({ preventScroll: true }); } break;
       case 'open-insights': focusInsights(); break;
       case 'cmt-open': setCommentOpen(true, true); break;
@@ -1136,9 +1345,19 @@
       case 'rq-apply': applyUpdate(t); break;
       case 'goto-issue': S.oq = Object.assign({}, S.oq, { q: t.dataset.id, kind: 'all' }); persistUi(); setTab('questions'); break;
       case 'ba-full': S.baFull = t.dataset.v === '1'; renderMain(true); break;
+      case 'qf-start': qaFix('start'); break;
+      case 'qf-retry': qaFix('retry', { run_id: t.dataset.run }); break;
+      case 'qf-cancel': qaFixCancel(t.dataset.run); break;
+      case 'qf-view': qfView(t.dataset.run); break;
+      case 'qf-full': S.qf.full = t.dataset.v === '1'; renderMain(true); break;
+      case 'qf-hide': S.qf.hide[t.dataset.run] = true; delete S.qf.view[keyOf(S.selected)]; renderMain(true); break;
       case 'ba-remove': baRemoval(+t.dataset.i, 'confirm'); break;
       case 'ba-keep': baRemoval(+t.dataset.i, 'keep'); break;
-      case 'goto-gate': S.oq = { q: '', kind: 'tests_pending' }; persistUi(); setTab('questions'); break;
+      case 'goto-gate': {
+        const g = L.gateSummary(((S.data && S.data.requirements_gate) || {}).reasons), qf = g.find(x => x.qaFix && x.keys.length), only = g.every(x => x.qaFix);
+        if (qf && only) { const n = indexOfKey(qf.keys[0]); if (n >= 0) { await selectCase(n); if (S.tab !== 'cases') setTab('cases'); gotoSection('review'); } break; }
+        S.oq = { q: '', kind: 'tests_pending' }; persistUi(); setTab('questions'); break;
+      }
       case 'toggle-data': setShowData(!S.showData); break;
       case 'stat-filter': { S.filters.status = t.dataset.v; persistUi(); const d = t.closest('details'); if (d) d.open = false; $('f-status').value = S.filters.status; renderList(); renderActions(); break; }
       case 'export-download': downloadExport(); break;
@@ -1194,7 +1413,7 @@
       // Черновик решения хранится в памяти страницы, пока QA не нажмёт Apply & Update или Save resolution only.
       const id = t.dataset.id, box = t.closest('.rq-form'), e = S.rqEdit[id] || (S.rqEdit[id] = { decision: '', ref: '' });
       e.decision = box.querySelector('.rq-decision').value; e.ref = box.querySelector('.rq-ref').value;
-      const busy = !!(S.data && S.data.ba_update && S.data.ba_update.running);
+      const busy = !!(S.data && ((S.data.ba_update && S.data.ba_update.running) || (S.data.qa_fix && S.data.qa_fix.running)));
       box.querySelectorAll('[data-act=rq-save],[data-act=rq-apply]').forEach(b => {
         const off = !L.validResolution(e.decision) || (busy && b.dataset.act === 'rq-apply');
         b.disabled = off; b.title = !off ? '' : busy && L.validResolution(e.decision) ? 'Another test case update is running' : 'Enter the agreed implementation first';
@@ -1202,6 +1421,7 @@
       return;
     }
     if (!S.data || !cases()[S.selected]) return;
+    if (qfRunningHere(S.selected) && (t.id === 'qa-comment' || t.dataset.f || t.dataset.step != null)) return; // идёт Fix with AI: правки этого кейса не принимаются
     const w = work();
     if (t.id === 'qa-comment') { w.comment = t.value; autosize(t); onEdit(); return; }
     if (t.dataset.f) { w.case[t.dataset.f] = t.value; if (t.tagName === 'TEXTAREA') autosize(t); onEdit(); return; }
@@ -1247,6 +1467,7 @@
     if (e.target.getAttribute && e.target.getAttribute('role') === 'tab' && e.target.closest('.tabs') && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { const k = TABS.indexOf(S.tab), t = TABS[(k + (e.key === 'ArrowRight' ? 1 : -1) + TABS.length) % TABS.length]; setTab(t); $('tab-' + t).focus(); return; }
     if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && S.tab === 'cases' && (e.key === '[' || e.key === ']')) { e.preventDefault(); const side = e.key === '[' ? 'left' : 'right'; S.panels[side] = !S.panels[side]; persistUi(); applyPanels(); requestAnimationFrame(fitAll); return; }
     if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && S.tab === 'cases' && cases()[S.selected] && !S.pausedView) {
+      if ((e.key === 'e' || e.key === 'E' || e.key === 'у' || e.key === 'У') && qfRunningHere(S.selected) && S.mode !== 'edit') { e.preventDefault(); toast('Fix with AI is running for this test case. Edit it after it finishes.', 'error'); return; }
       if (e.key === 'e' || e.key === 'E' || e.key === 'у' || e.key === 'У') { e.preventDefault(); S.mode = S.mode === 'edit' ? 'view' : 'edit'; renderMain(); if (S.mode === 'edit') { const f = $('e-title'); if (f) f.focus(); } }
       else if (e.key === '1' || e.key === '2' || e.key === '3') { e.preventDefault(); gotoSection({ 1: 'overview', 2: 'steps', 3: 'review' }[e.key]); }
     }

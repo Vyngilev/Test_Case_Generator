@@ -437,6 +437,7 @@ def requirements_gate():
     for r in pending_removals():
         reasons.append(f"{r.get('key')}: removal proposed by BA Update ({r.get('issue')} v{r.get('decision_version')}) awaits a QA decision")
     reasons+=ba_unapproved()
+    reasons+=qa_fix_gate()
     return {'blocked':bool(reasons),'reasons':reasons}
 
 def gate_error():
@@ -471,6 +472,35 @@ def stale_check(payload,case,i,state=None):
         cur=effective_review(case,(state.get('reviews') or {}).get(ckey(case,i)) or {}).get('status','pending')
         if seen!=cur: return f'The QA decision of this test case was changed in another tab (now {cur}). Nothing was saved. Reload the test case.'
     return None
+
+def save_case(payload):
+    """Save из Dashboard (и шаг 1 «Save + Fix with AI»): правка QA → cases.json + cases_compact.json + review_state.json одной транзакцией.
+    (код, ответ). Ошибка → ничего не записано, правки остаются в форме. Вызывается под _data_lock."""
+    draft=load(DRAFT,{'project':'','cases':[]});i=payload.get('index')
+    if not isinstance(i,int) or not 0<=i<len(draft['cases']):return 400,{'error':'Invalid index'}
+    c=payload.get('case')
+    if not isinstance(c,dict):return 400,{'error':'Invalid case'}
+    err=stale_check({'key':payload.get('key'),'base_fingerprint':payload.get('base_fingerprint')},draft['cases'][i],i)
+    if err: return 409,{'error':err,'stale':True}
+    c['case_key']=draft['cases'][i].get('case_key',c.get('case_key'))
+    changed=case_fingerprint(c)!=case_fingerprint(draft['cases'][i])
+    state=load(STATE,{'reviews':{}});key=ckey(c,i);prev=state['reviews'].get(key) or {}
+    comment=payload.get('comment');comment=str(comment)[:2000] if comment is not None else None
+    # Пометка QA FIX (изменено AI, ждёт согласования) сохраняется при ручной правке: снимает её только Approve
+    if changed: state['reviews'][key]={'status':'pending','comment':comment if comment is not None else '','edited':True,**({'qa_fix':prev['qa_fix']} if prev.get('qa_fix') else {})}
+    elif comment is not None: state['reviews'][key]={**({'status':'pending'}|prev),'comment':comment}
+    files=[]
+    if changed:
+        code,res=compact_for_save(c,key)  # правка QA сохраняется и в work/cases_compact.json — build_qase.py её не затрёт
+        if code!=200: return code,res
+        draft['cases'][i]=c;files.append((DRAFT,draft))
+        if res: files.append((COMPACT,res))
+    if changed or comment is not None: files.append((STATE,state))
+    if files:
+        try: txn_write(ba_paths(ACTIVE_JOB),files,'save-'+time.strftime('%Y%m%d%H%M%S'))  # всё или ничего
+        except Exception as e: return 500,{'error':'Not saved: writing the files failed ('+str(e)[:200]+'); nothing was changed. Your edits stay in the form — try Save again.'}
+    drop_draft(key)
+    return 200,{'ok':True,'changed':changed,'validation':valid_case(c),'fingerprint':case_fingerprint(draft['cases'][i])}
 
 LEGACY_EDITED_COMMENT = 'Edited — needs review'  # старый автотекст; теперь вместо него флаг edited
 
@@ -614,18 +644,30 @@ def translation_status(draft,state,job=None):
         return {'state':'ready' if ok else 'stale',**info}
     return {'state':'failed' if fresh else 'stale',**info}
 
-def _claude_call(system,instruction,payload,timeout,model):
+def _claude_call(system,instruction,payload,timeout,model,meta=None):
     """Один вызов локального Claude Code CLI: JSON на вход, текст ответа на выход. Без инструментов и MCP, во временном каталоге
     (без CLAUDE.md проекта и без сохранения сессии). Используется переводом и BA Update."""
     import subprocess,tempfile
     exe=claude_bin()
     if not exe: raise RuntimeError('Claude Code CLI (claude) not found. Install Claude Code or run this step in chat with Claude.')
     with tempfile.TemporaryDirectory(prefix='qa-cli-') as tmp:
-        r=subprocess.run([exe,'-p','--model',model,'--tools','','--strict-mcp-config','--no-session-persistence',
-                          '--output-format','json','--system-prompt',system,instruction],
-                         input=json.dumps(payload,ensure_ascii=False),cwd=tmp,capture_output=True,text=True,timeout=timeout)
+        try:
+            r=subprocess.run([exe,'-p','--model',model,'--tools','','--strict-mcp-config','--no-session-persistence',
+                              '--output-format','json','--system-prompt',system,instruction],
+                             input=json.dumps(payload,ensure_ascii=False),cwd=tmp,capture_output=True,text=True,timeout=timeout)
+        except subprocess.TimeoutExpired:  # без командной строки (в ней системный промпт) — понятная причина для QA
+            raise RuntimeError(f'Claude Code CLI did not answer within {timeout} s (timeout). Nothing was changed by this call; try again later.') from None
     try: res=json.loads(r.stdout)
     except json.JSONDecodeError: raise RuntimeError('Claude Code CLI failed: '+((r.stderr or r.stdout).strip()[-500:] or f'exit code {r.returncode}'))
+    if meta is not None:  # QA FIX: число вызовов, токены и стоимость — только если CLI их вернул (usage / total_cost_usd)
+        meta['calls']=meta.get('calls',0)+1;u=res.get('usage') if isinstance(res.get('usage'),dict) else {}
+        mu=[v for v in (res.get('modelUsage') or {}).values() if isinstance(v,dict)] if isinstance(res.get('modelUsage'),dict) else []
+        if mu:  # usage — только основная модель; modelUsage — все модели вызова (CLI добавляет вспомогательную), как и total_cost_usd (Stage 6.4)
+            u={k:sum(v[c] for v in mu if isinstance(v.get(c),(int,float))) for k,c in (('input_tokens','inputTokens'),('output_tokens','outputTokens'),
+               ('cache_read_input_tokens','cacheReadInputTokens'),('cache_creation_input_tokens','cacheCreationInputTokens')) if any(isinstance(v.get(c),(int,float)) for v in mu)}
+        for k in ('input_tokens','output_tokens','cache_read_input_tokens','cache_creation_input_tokens'):
+            if isinstance(u.get(k),(int,float)): meta.setdefault('usage',{})[k]=meta.get('usage',{}).get(k,0)+u[k]
+        if isinstance(res.get('total_cost_usd'),(int,float)): meta['cost_usd']=round((meta.get('cost_usd') or 0)+res['total_cost_usd'],6)
     text=str(res.get('result') or '')
     if res.get('is_error') or r.returncode:
         if re.search(r'authenticat|log ?in|oauth|api key',text,re.I):
@@ -697,7 +739,6 @@ def start_translation():
 # Любая ошибка — кейсы не меняются, test_update=failed с причиной, Retry Update. В Qase ничего не отправляется.
 BA_TIMEOUT_S=int(os.environ.get('QA_BA_TIMEOUT_S','900'))
 BA_MODEL=os.environ.get('QA_BA_MODEL','sonnet')
-BA_RULE_SECTIONS=('Business rules','Case granularity','Suite structure','Case quality')
 BA_KEY_RE=re.compile(r'[A-Z][A-Z0-9]*(?:-[A-Z0-9]+){1,5}')
 BA_CASE_FIELDS={'key','ac','title','description','preconditions','postconditions','priority','level','layer','tags','open_questions','steps','suite','platform','work_item'}
 PLATFORM_SLUGS={o.get('slug') for o in (load(ROOT/'qa_config.json',{}).get('review_fields') or {}).get('platform',[]) if o.get('slug')}
@@ -708,7 +749,7 @@ def ba_paths(job):
     b=job_base(job)
     return {'draft':b/'output/draft/cases.json','compact':b/'work/cases_compact.json','state':b/'output/review_state.json','session':b/'output/review_session.json',
             'disc':b/'work/discrepancies.json','ba':b/'output/ba_updates.json','txn':b/'output/.ba_update_txn.json','ac':b/'work/ac.json','ai':b/'output/ai_reviews.json',
-            'removed':b/'output/removed_cases.json'}
+            'removed':b/'output/removed_cases.json','qa':b/'output/qa_fixes.json','req':b/'work/req_numbered.md'}
 
 def ac_tokens(ref):
     return {t.rstrip(':') for t in re.split(r'[;,\s]+',str(ref or '')) if t}
@@ -761,24 +802,18 @@ def impact_candidates(issue,current,linked,related,ba_doc,limit=5):
         if why: out.append((3*len(ac)+3*(k in by_rel)+len(hits),k,'; '.join(why)))
     return [{'key':k,'reason':why} for _,k,why in sorted(out,key=lambda x:(-x[0],x[1]))[:limit]]
 
-def ba_rules_excerpt():
-    text=(ROOT/'QA_AGENT_RULES.md').read_text(encoding='utf-8')
-    return '\n\n'.join(part.strip() for part in re.split(r'(?m)^(?=## )',text) if any(part.startswith('## '+h) for h in BA_RULE_SECTIONS))
-
 def ba_agent_prompt(name,mode):
-    """Системный промпт = существующий агент (.claude/agents/<name>.md) + выдержка QA_AGENT_RULES.md. Новых агентов нет."""
-    body=re.sub(r'\A---.*?---\s*','',(ROOT/f'.claude/agents/{name}.md').read_text(encoding='utf-8'),flags=re.S)
-    return (f'MODE: {mode}. Tool-less call: you cannot read files, run scripts or contact any service (Qase included); everything you need '
-            'is in the input JSON. Follow the «BA UPDATE» section of the instructions below and reply with exactly one JSON object, no prose.\n\n'
-            +body+'\n\n# QA_AGENT_RULES.md (excerpt)\n\n'+ba_rules_excerpt())
+    """Системный промпт = общие правила агента + раздел ТОЛЬКО выбранного режима + выдержка QA_AGENT_RULES.md.
+    Собирается scripts/qa_fix.py prompt (один код для BA Update и QA FIX; подпроцесс — как ba_update.py). Новых агентов и копий нет."""
+    return ba_script('prompt',{'agent':name,'mode':mode},ACTIVE_JOB,script='qa_fix.py')['system']
 
-def ba_script(cmd,payload,job):
+def ba_script(cmd,payload,job,script='ba_update.py'):
     import subprocess
     env=os.environ.copy()
     if job=='legacy': env.pop('QA_JOB',None)
     else: env['QA_JOB']=job
-    r=subprocess.run([sys.executable,'scripts/ba_update.py',cmd],input=json.dumps(payload,ensure_ascii=False),cwd=ROOT,env=env,capture_output=True,text=True,timeout=180)
-    if r.returncode: raise RuntimeError(f'ba_update.py {cmd} failed: '+(r.stderr or r.stdout).strip()[-800:])
+    r=subprocess.run([sys.executable,'scripts/'+script,cmd],input=json.dumps(payload,ensure_ascii=False),cwd=ROOT,env=env,capture_output=True,text=True,timeout=180)
+    if r.returncode: raise RuntimeError(f'{script} {cmd} failed: '+(r.stderr or r.stdout).strip()[-800:])
     return json.loads(r.stdout)
 
 def _file_hash(path):
@@ -878,6 +913,14 @@ def recover_ba_updates(job=None):
                 x['history']=(list(x.get('history') or [])+[{'at':now_iso(),'source':'ba_update','changes':{'test_update':{'from':'updating','to':'failed'}},'note':msg+(' Partial write rolled back.' if rolled else '')}])[-100:]
                 changed=True
         if changed: write(P['disc'],doc)
+        # QA FIX (Stage 6.1): незавершённый запуск → failed с Retry / Cancel; платный AI повторно не вызывается
+        qdoc=qa_runs(P);qchanged=False
+        for r in qdoc['runs']:
+            if r.get('status')=='running' and not (run and run.get('job')==job and run.get('run_id')==r.get('run_id')):
+                msg=(f"Fix with AI was interrupted at {r.get('phase') or 'start'} (Dashboard restarted or the process stopped). The AI was not called again; "
+                     +('the partial write was rolled back; ' if rolled else '')+'the test case was not changed by this run. Click Retry or Cancel.')
+                r.update(status='failed',error_phase=r.get('phase'),phase=r.get('phase'),finished_at=now_iso(),errors=[msg],interrupted=True);qchanged=True
+        if qchanged: write(P['qa'],qdoc)
 
 def ba_validate_generation(out,current,version,lossy,linked,allowed=None,platforms=None):
     """Детерминированная проверка ответа генератора (до ревьюера и до записи). current — все кейсы в компактном виде.
@@ -1146,6 +1189,250 @@ def start_ba_update(payload):
     threading.Thread(target=_ba_worker,args=(ACTIVE_JOB,iid,run_id),daemon=True).start()
     return 200,{'ok':True,'issue':issue}
 
+# ---------------- QA FIX (Fix with AI для одного кейса, Stage 6.1) ----------------
+# Save + Fix with AI: правки QA и комментарий сохраняются (save_case) → проверка fingerprint / Review Status → контекст
+# scripts/qa_fix.py context → Generator (QA_FIX) → qa_fix.py validate + lint только этого кейса → Reviewer (QA_FIX_REVIEW, если нужен)
+# → повторная проверка конфликтов → txn_write (cases.json, cases_compact.json, review_state.json, ai_reviews.json, qa_fixes.json).
+# Общая блокировка с BA Update (_ba['running']): одна операция изменения кейсов на сервер. История — output/qa_fixes.json
+# (не ba_updates.json, не часть кейса и fingerprint). Статус операции (status/phase) не смешивается с QA Review Status и Qase Status.
+QA_FIX_STATUSES=('running','completed','partial','no_changes','conflict','failed','cancelled')
+QA_FIX_PHASES=('generating','validating','reviewing','saving','done')
+QA_FIX_UNRESOLVED=('failed','conflict')   # блокируют экспорт, пока QA не нажмёт Retry или Cancel
+QA_FIX_DONE=('completed','partial','no_changes')
+QA_FIX_HISTORY_MAX=500
+
+def qa_runs(P):
+    doc=load(P['qa'],{'runs':[]})
+    return doc if isinstance(doc,dict) and isinstance(doc.get('runs'),list) else {'runs':[]}
+
+def qa_set_run(P,run_id,**fields):
+    with _data_lock:
+        doc=qa_runs(P);r=next((x for x in doc['runs'] if isinstance(x,dict) and x.get('run_id')==run_id),None)
+        if r is None: return None
+        r.update(fields);write(P['qa'],doc);return r
+
+def qa_unresolved(doc,key=None):
+    return [r for r in doc['runs'] if isinstance(r,dict) and r.get('status') in QA_FIX_UNRESOLVED and not r.get('resolution') and (key is None or r.get('key')==key)]
+
+def comment_hash(text): return hashlib.sha256(str(text or '').strip().encode()).hexdigest()[:16]
+
+def qa_decisions_sig(doc,key,ac_ids):
+    """Подпись решений Requirements Review по тем же AC / этому кейсу (как scripts/qa_fix.ba_decisions): изменилась за время запуска → conflict."""
+    out=[]
+    for x in (doc or {}).get('items') or []:
+        if not isinstance(x,dict): continue
+        cases={str(k.get('key') if isinstance(k,dict) else k) for k in x.get('affected_test_cases') or []}
+        if set(x.get('affected_requirements') or [])&set(ac_ids) or key in cases:
+            out.append([str(x.get('id')),x.get('status'),x.get('decision_version'),decision_hash(x.get('decision'))])
+    return sorted(out)
+
+def qa_fix_gate(job=None):
+    """Human Approval Gate (QA FIX): идёт Fix with AI; failed / conflict без Retry / Cancel; кейс изменён AI и не согласован QA
+    (в т.ч. Needs Fix). no_changes и cancelled не блокируют. Пометка qa_fix в review_state снимается только Approve."""
+    P=ba_paths(job or ACTIVE_JOB);doc=qa_runs(P);reasons=[]
+    draft=load(P['draft'],{'cases':[]});rv=(load(P['state'],{'reviews':{}}).get('reviews') or {})
+    cases={ckey(c,i):c for i,c in enumerate(draft.get('cases') or [])}
+    for r in doc['runs']:
+        if isinstance(r,dict) and r.get('status')=='running': reasons.append(f"{r.get('key')}: Fix with AI is running")
+    for r in qa_unresolved(doc):
+        if r.get('key') in cases: reasons.append(f"{r['key']}: Fix with AI ended with {r['status']} — click Retry or Cancel")
+    for k,c in cases.items():
+        rec=rv.get(k) or {}
+        if rec.get('qa_fix'):
+            st=effective_review(c,rec).get('status','pending')
+            if st!='approved': reasons.append(f"{k}: test case changed by Fix with AI awaits QA approval"+(' (Needs Fix)' if st=='needs_fix' else ''))
+    return reasons
+
+def qa_fix_status(key=None,history=False):
+    """Состояние QA FIX для Dashboard (Stage 6.2): текущий запуск, последний запуск по каждому кейсу, причины Gate; history — все запуски."""
+    P=ba_paths(ACTIVE_JOB);doc=qa_runs(P);run=_ba['running'] if (_ba['running'] or {}).get('kind')=='qa_fix' and _ba['running'].get('job')==ACTIVE_JOB else None
+    runs=[r for r in doc['runs'] if isinstance(r,dict) and (key is None or r.get('key')==key)]
+    latest={};hist={}
+    for r in runs:
+        latest[r.get('key')]=r
+        hist.setdefault(r.get('key'),[]).append(qa_run_summary(r))
+    out={'running':run,'latest':latest,'history':hist,'unresolved':[r.get('run_id') for r in qa_unresolved(doc,key)],'gate':qa_fix_gate()}
+    if history: out['runs']=list(reversed(runs))[:200]
+    return out
+
+QA_SUMMARY_FIELDS=('run_id','key','comment','status','phase','error_phase','started_at','finished_at','duration_s','changed_fields','applied','unapplied',
+                   'conflicts','rationale','errors','resolution','attempt','retry_of','forced','manual_edits_saved','ai_calls','usage','cost_usd','interrupted')
+def qa_run_summary(r):
+    """Строка истории QA FIX для Dashboard: без before / after (они в latest и в GET /api/qa_fix?key=)."""
+    out={k:r.get(k) for k in QA_SUMMARY_FIELDS if k in r}
+    rv=r.get('reviewer') or {}
+    out['reviewer']={'skipped':True,'reason':rv.get('reason')} if rv.get('skipped') else ({k:rv.get(k) for k in ('verdict','summary','comment_check')} if rv else None)
+    out['has_diff']=bool(r.get('before') and r.get('after'))
+    return out
+
+def qa_fix_action(payload):
+    action=payload.get('action') or 'start'
+    if action=='cancel': return cancel_qa_fix(payload)
+    if action not in ('start','retry'): return 400,{'error':'action must be start, retry or cancel'}
+    retry=action=='retry'
+    with _data_lock:
+        recover_ba_updates()
+        P=ba_paths(ACTIVE_JOB);doc=qa_runs(P)
+        rid=str(payload.get('request_id') or '')[:80] or None
+        if rid:  # повторно доставленный запрос: тот же запуск, без нового сохранения и без нового вызова AI
+            prev=next((r for r in doc['runs'] if isinstance(r,dict) and r.get('request_id')==rid),None)
+            if prev: return 200,{'ok':True,'already':True,'reason':'request_id','ai_called':False,'run':prev}
+        if _ba['running']:
+            what=f"Fix with AI ({_ba['running'].get('key')})" if _ba['running'].get('kind')=='qa_fix' else f"BA Update ({_ba['running'].get('issue')})"
+            return 409,{'error':f'Another test case update is running: {what}. Wait until it finishes. Nothing was saved.','saved':False,'ai_called':False}
+        if _translate['running'] or _qimport['running']: return 409,{'error':'Translation or Qase import is running. Try again when it finishes. Nothing was saved.','saved':False,'ai_called':False}
+        draft=load(DRAFT,{'cases':[]});i=payload.get('index')
+        if not isinstance(i,int) or not 0<=i<len(draft['cases']): return 400,{'error':'Invalid index'}
+        cur=draft['cases'][i];key=ckey(cur,i)
+        unresolved=qa_unresolved(doc,key);src=None
+        if retry:
+            src=next((r for r in unresolved if r.get('run_id')==payload.get('run_id')),None)
+            if src is None: return 409,{'error':'Nothing to retry: this Fix with AI run is not failed / conflict, or it was already retried or cancelled.'}
+        elif unresolved:
+            return 409,{'error':f'The previous Fix with AI for {key} ended with {unresolved[-1]["status"]}. Click Retry or Cancel first. Nothing was saved.','run':unresolved[-1],'saved':False,'ai_called':False}
+        err=stale_check({'key':payload.get('key'),'base_fingerprint':payload.get('base_fingerprint')},cur,i)
+        if err: return 409,{'error':err,'stale':True,'saved':False,'ai_called':False}
+        stored=str(((load(STATE,{'reviews':{}}).get('reviews') or {}).get(key) or {}).get('comment') or '').strip()
+        comment=(stored or str(src.get('comment') or '')) if retry else str(payload.get('comment') or '').strip()
+        if not comment: return 400,{'error':'Write a QA comment first: it tells the AI what to fix. Nothing was saved.','saved':False,'ai_called':False}
+        if len(comment)>2000: return 400,{'error':'QA comment is longer than 2000 characters. Nothing was saved.','saved':False,'ai_called':False}
+        edited=None if retry else payload.get('case')
+        if edited is not None and not isinstance(edited,dict): return 400,{'error':'Invalid case'}
+        if not COMPACT.exists(): return 409,{'error':'work/cases_compact.json not found: Fix with AI keeps cases.json and cases_compact.json in sync. Nothing was saved.','saved':False,'ai_called':False}
+        for f in ('.claude/agents/test-case-generator.md','.claude/agents/test-case-reviewer.md','QA_AGENT_RULES.md'):
+            if not (ROOT/f).exists(): return 409,{'error':f'{f} not found. Nothing was saved.','saved':False,'ai_called':False}
+        if not claude_bin(): return 409,{'error':'Claude Code CLI (claude) not found. Install Claude Code to run Fix with AI. Nothing was saved; your edits stay in the form.','saved':False,'ai_called':False}
+        ch=comment_hash(comment)
+        if not retry and payload.get('force') is not True:  # тот же кейс + тот же комментарий уже обработаны → без нового вызова AI (force — осознанный повтор QA)
+            target=case_fingerprint({**edited,'case_key':cur.get('case_key',edited.get('case_key'))}) if edited is not None else case_fingerprint(cur)
+            done=next((r for r in reversed(doc['runs']) if isinstance(r,dict) and r.get('key')==key and r.get('comment_hash')==ch and r.get('status') in QA_FIX_DONE
+                       and target==(r.get('after_fingerprint') if r.get('status')!='no_changes' else r.get('base_fingerprint'))),None)
+            if done and target==case_fingerprint(cur) and comment==stored: return 200,{'ok':True,'already':True,'reason':'same_comment','ai_called':False,'run':done}
+        # 1. Save: правки QA и комментарий — до AI, отдельной транзакцией (ошибка AI их не откатывает)
+        saved=False
+        if not retry and (edited is not None or comment!=stored):
+            code,r=save_case({'index':i,'key':payload.get('key'),'base_fingerprint':payload.get('base_fingerprint'),
+                              'case':edited if edited is not None else copy.deepcopy(cur),'comment':comment})
+            if code!=200: return code,{**r,'saved':False,'ai_called':False}
+            saved=bool(r.get('changed'));draft=load(DRAFT,{'cases':[]});cur=draft['cases'][i]
+        run_id='qf-'+time.strftime('%Y%m%d%H%M%S')+'-'+os.urandom(3).hex();now=now_iso()
+        run={'run_id':run_id,'request_id':rid,'key':key,'comment':comment,'comment_hash':ch,'status':'running','phase':'generating',
+             'started_at':now,'finished_at':None,'duration_s':None,'base_fingerprint':case_fingerprint(cur),'manual_edits_saved':saved,
+             'attempt':(int(src.get('attempt') or 1)+1) if retry else 1,'retry_of':src['run_id'] if retry else None,
+             'ai_calls':0,'usage':{},'cost_usd':None,'errors':[],'resolution':None,'forced':payload.get('force') is True and not retry}
+        if retry: src['resolution']={'action':'retried','at':now,'by_run':run_id}
+        doc['runs'].append(run)
+        if len(doc['runs'])>QA_FIX_HISTORY_MAX: doc['runs']=doc['runs'][-QA_FIX_HISTORY_MAX:]
+        write(P['qa'],doc)
+        _ba['running']={'job':ACTIVE_JOB,'issue':'QA FIX '+key,'kind':'qa_fix','key':key,'run_id':run_id}
+    threading.Thread(target=_qa_fix_worker,args=(ACTIVE_JOB,run_id),daemon=True).start()
+    return 200,{'ok':True,'run':run,'saved':saved,'fingerprint':run['base_fingerprint']}
+
+def cancel_qa_fix(payload):
+    """Cancel после ошибки: операция закрывается (cancelled), кейс и ручные правки не меняются, прежний Approval не восстанавливается."""
+    with _data_lock:
+        P=ba_paths(ACTIVE_JOB);doc=qa_runs(P)
+        r=next((x for x in doc['runs'] if isinstance(x,dict) and x.get('run_id')==payload.get('run_id')),None)
+        if r is None: return 404,{'error':'Fix with AI run not found'}
+        if r.get('status')=='running': return 409,{'error':'Fix with AI is running. Cancel is available after an error (failed / conflict).'}
+        if r.get('status') not in QA_FIX_UNRESOLVED or r.get('resolution'): return 409,{'error':'Only an unresolved failed / conflict run can be cancelled.'}
+        r['resolution']={'action':'cancelled','at':now_iso(),'from':r['status']};r['status']='cancelled'
+        write(P['qa'],doc)
+        return 200,{'ok':True,'run':r}
+
+def _qa_fix_worker(job,run_id):
+    P=ba_paths(job);t0=time.time();meta={'calls':0};ph={'v':'generating'};common={}
+    def phase(name): ph['v']=name;qa_set_run(P,run_id,phase=name);touch()
+    def stats(): return {'ai_calls':meta.get('calls',0),'usage':meta.get('usage',{}),'cost_usd':meta.get('cost_usd'),'duration_s':round(time.time()-t0,1),'finished_at':now_iso()}
+    def finish(status,**f):
+        qa_set_run(P,run_id,status=status,phase='done' if status in QA_FIX_DONE else ph['v'],**{**common,**f},**stats())
+        print(f'{"✓" if status in QA_FIX_DONE else "✗"} Fix with AI {run_id}: {status}'+(' — '+'; '.join(f.get('errors') or [])[:300] if f.get('errors') else ''),flush=True)
+    def fail(errors,**f): finish('failed',errors=[str(e)[:600] for e in errors][:30],error_phase=ph['v'],**f)
+    try:
+        run=next(r for r in qa_runs(P)['runs'] if isinstance(r,dict) and r.get('run_id')==run_id);key=run['key'];comment=run['comment']
+        cases=load(P['draft'],{'cases':[]}).get('cases') or []
+        idx=next((i for i,c in enumerate(cases) if ckey(c,i)==key),None)
+        if idx is None: return finish('conflict',errors=[f'{key} is no longer in the test cases. Nothing was changed.'])
+        case=cases[idx]
+        if case_fingerprint(case)!=run['base_fingerprint']: return finish('conflict',errors=[f'{key} was changed before the AI started. Nothing was changed; reload the test case.'])
+        compact=load(P['compact'],None)
+        if not isinstance(compact,dict) or key not in {x.get('key') for x in compact.get('cases') or [] if isinstance(x,dict)}:
+            return fail([f'{key} is not in work/cases_compact.json: build_qase.py would lose the change. Nothing was changed.'])
+        conv=ba_script('to_compact',{'cases':[case],'compact':compact},job);before=conv['cases'][0]
+        if (conv.get('lossy') or {}).get(key): return fail(['These fields cannot be stored in work/cases_compact.json without loss: '+', '.join(conv['lossy'][key][:8])])
+        cx=ba_script('context',{'key':key,'comment':comment,'case':before},job,script='qa_fix.py');ctx=cx['context']
+        ac_ids=list(before.get('ac') or [])
+        dsig=qa_decisions_sig(load(P['disc'],{'items':[]}),key,ac_ids);req_sig=[_file_hash(P['ac']),_file_hash(P['req'])]
+        c1={x.get('key'):x for x in compact.get('cases') or [] if isinstance(x,dict)}
+        qa_set_run(P,run_id,before=case,context_stats=cx.get('stats'))
+        # 2. Generator (QA_FIX)
+        system=ba_script('prompt',{'agent':'test-case-generator','mode':'QA_FIX'},job,script='qa_fix.py')['system']
+        out=_json_object(_claude_call(system,'QA FIX: apply the QA comment to this one test case. Input JSON:',ctx,BA_TIMEOUT_S,BA_MODEL,meta),'Generator answer')
+        # 3. Проверки Python (scope, защищённые поля, enum, open questions) и lint только этого кейса
+        phase('validating')
+        v=ba_script('validate',{'out':out,'before':before,'comment':comment,'context':ctx},job,script='qa_fix.py')
+        if v.get('errors'): return fail(['Generator answer rejected: '+e for e in v['errors']])
+        res=v['result']
+        common.update(rationale=res.get('rationale'),applied=res.get('applied') or [],unapplied=res.get('unapplied') or [],
+                      closed_questions=res.get('closed_questions') or [],conflicts=res.get('conflicts') or [],changed_fields=res.get('changed_fields') or [],
+                      generator={'outcome':out.get('outcome'),'status':res['status'],'needs_review':bool(res.get('needs_review'))})
+        if res['status']=='conflict':
+            return finish('conflict',errors=['The QA comment contradicts the requirements — nothing was changed: '+'; '.join(f"{c.get('source') or ''} {c.get('detail') or ''}".strip() for c in res.get('conflicts') or [])[:500]])
+        if res['status']=='no_changes': return finish('no_changes',after=None)
+        cand={**compact,'cases':[res['case'] if isinstance(x,dict) and x.get('key')==key else x for x in compact['cases']]}
+        base={**compact,'cases':[before if isinstance(x,dict) and x.get('key')==key else x for x in compact['cases']]}
+        lint=ba_script('lint',{'base':base,'cand':cand,'only':[key]},job)
+        if lint.get('new_errors'): return fail([f'Lint (lint_cases.py --only {key}): '+e for e in lint['new_errors']])
+        # 4. Reviewer (QA_FIX_REVIEW) — по фактическому diff; не нужен, только если изменились Priority и/или обычные теги
+        reviewer={'skipped':True,'reason':'Only Priority / tags changed — AI Reviewer is not required'}
+        if res.get('needs_review'):
+            phase('reviewing')
+            rin=ba_script('review_input',{'context':ctx,'result':res},job,script='qa_fix.py')
+            rsys=ba_script('prompt',{'agent':'test-case-reviewer','mode':'QA_FIX_REVIEW'},job,script='qa_fix.py')['system']
+            rev=_json_object(_claude_call(rsys,'QA FIX REVIEW: check only this change of one test case. Input JSON:',rin,BA_TIMEOUT_S,BA_MODEL,meta),'Reviewer answer')
+            rv=ba_script('review',{'review':rev,'result':res},job,script='qa_fix.py')
+            reviewer=rv.get('review') or {'verdict':rev.get('verdict') if isinstance(rev,dict) else None}
+            if not rv.get('accepted'): return fail(['Reviewer: '+r for r in rv.get('reasons') or []],reviewer=reviewer)
+        # 5. Запись: повторная проверка кейса, комментария, решений BA и требований под блокировкой, затем одна транзакция
+        phase('saving')
+        after=ba_script('to_draft',{'compact':cand,'keys':[key],'old':{key:case}},job)['cases'][key]
+        with _data_lock:
+            draft2=load(P['draft'],{'cases':[]});state2=load(P['state'],{'reviews':{}});sess=load(P['session'],{'drafts':{}})
+            cases2=draft2.get('cases') or [];idx2=next((i for i,c in enumerate(cases2) if ckey(c,i)==key),None);conflicts=[]
+            if idx2 is None: conflicts.append(f'{key} was removed during Fix with AI')
+            elif case_fingerprint(cases2[idx2])!=run['base_fingerprint']: conflicts.append(f'{key} was changed during Fix with AI (another tab, BA Update or removal)')
+            if key in (sess.get('drafts') or {}): conflicts.append(f'{key} has unsaved Dashboard edits — save or discard them')
+            if str(((state2.get('reviews') or {}).get(key) or {}).get('comment') or '').strip()!=comment: conflicts.append('the QA comment was changed during Fix with AI')
+            if qa_decisions_sig(load(P['disc'],{'items':[]}),key,ac_ids)!=dsig: conflicts.append('a related Requirements Review decision changed during Fix with AI')
+            if [_file_hash(P['ac']),_file_hash(P['req'])]!=req_sig: conflicts.append('the requirements (work/ac.json, work/req_numbered.md) changed during Fix with AI')
+            compact2=load(P['compact'],None) or {};c2={x.get('key'):x for x in compact2.get('cases') or [] if isinstance(x,dict)}
+            if any(compact2.get(f)!=compact.get(f) for f in ('platform','work_item','suite_path')) or c2.get(key)!=c1.get(key):
+                conflicts.append(f'{key} changed in work/cases_compact.json during Fix with AI')
+            if key in removed_keys(P): conflicts.append(f'{key} was removed (output/removed_cases.json)')
+            if conflicts: return finish('conflict',errors=['Conflict — nothing was written: '+c for c in conflicts],reviewer=reviewer)
+            status='partial' if res['status']=='partial' else 'completed'
+            new_cases=list(cases2);new_cases[idx2]=after
+            reviews=dict(state2.get('reviews') or {});prev=reviews.get(key) or {}
+            # Содержимое изменилось → Pending (Approval сброшен); пометка qa_fix держит Gate до Approve
+            reviews[key]={'status':'pending','comment':prev.get('comment',''),'edited':True,'qa_fix':{'run_id':run_id,'status':status}}
+            ai=load(P['ai'],{});ai=ai if isinstance(ai,dict) else {}
+            if not reviewer.get('skipped'):
+                ai[key]={'status':reviewer.get('verdict') or 'PASS','comment':'QA FIX Reviewer: '+str(reviewer.get('summary') or 'change follows the QA comment and the sources'),'evidence':run_id,'source':'qa_fix'}
+            qdoc=qa_runs(P);r=next(x for x in qdoc['runs'] if isinstance(x,dict) and x.get('run_id')==run_id)
+            r.update(**common,status=status,phase='done',after=after,before_fingerprint=run['base_fingerprint'],after_fingerprint=case_fingerprint(after),
+                     reviewer=reviewer,lint_warnings=(lint.get('warnings') or [])[:30],errors=[],**stats())
+            comp_new={**compact2,'cases':[res['case'] if isinstance(x,dict) and x.get('key')==key else x for x in compact2.get('cases') or []]}
+            try:
+                txn_write(P,[(P['compact'],comp_new),(P['draft'],{**draft2,'cases':new_cases}),(P['state'],{**state2,'reviews':reviews}),(P['ai'],ai),(P['qa'],qdoc)],run_id)
+            except Exception as e:
+                return fail(['Writing the files failed — the AI change was rolled back, earlier QA saves are kept: '+str(e)[:200]],reviewer=reviewer)
+        print(f'✓ Fix with AI {key}: {status}, changed {", ".join(common["changed_fields"])}. В Qase ничего не отправлено.',flush=True)
+    except Exception as e:
+        fail([str(e)])
+    finally:
+        if _ba['running'] and _ba['running'].get('run_id')==run_id: _ba['running']=None
+        touch()
+
 # ---------------- Импорт в Qase (Import to Qase, шаг 2) ----------------
 # Только после перевода (EN ready) и явного подтверждения в модальном окне. Токен — QASE_API_TOKEN (только на сервере).
 # Структура: «Feature Testing — In Progress» / «<ID> | <Фича>» / <логическая подпапка>. Состояние: output/approved/qase_import.json
@@ -1281,7 +1568,13 @@ class Handler(BaseHTTPRequestHandler):
             draft=load(DRAFT,{'project':'','cases':[]}); state=load(STATE,{'reviews':{}}); ai=load(AI_REVIEWS,{})
             rv=reviews_by_index(draft,state)
             discrepancies=load(DISCREPANCIES,{'items':[]})
-            self.reply({'draft':draft,'state':{'reviews':rv},'ba_changes':ba_changes(draft),'fingerprints':{str(i):case_fingerprint(c) for i,c in enumerate(draft.get('cases',[]))},'removed_cases':[{f:x.get(f) for f in ('key','qase_id','removed_at','reason','issue','decision_version','qa_comment')}|{'title':(x.get('case') or {}).get('title')} for x in (load(job_base(ACTIVE_JOB)/'output/removed_cases.json',{'cases':[]}).get('cases') or []) if isinstance(x,dict)],'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'requirements':requirements(),'discrepancies':discrepancies,'session':load_session(),'export':export_status(draft,state),'translation':translation_status(draft,state),'qase_import':qimport_status(draft,state),'requirements_gate':requirements_gate(),'ba_update':{'running':_ba['running'],'removals':pending_removals()},'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
+            self.reply({'draft':draft,'state':{'reviews':rv},'ba_changes':ba_changes(draft),'fingerprints':{str(i):case_fingerprint(c) for i,c in enumerate(draft.get('cases',[]))},'removed_cases':[{f:x.get(f) for f in ('key','qase_id','removed_at','reason','issue','decision_version','qa_comment')}|{'title':(x.get('case') or {}).get('title')} for x in (load(job_base(ACTIVE_JOB)/'output/removed_cases.json',{'cases':[]}).get('cases') or []) if isinstance(x,dict)],'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'requirements':requirements(),'discrepancies':discrepancies,'session':load_session(),'export':export_status(draft,state),'translation':translation_status(draft,state),'qase_import':qimport_status(draft,state),'requirements_gate':requirements_gate(),'ba_update':{'running':_ba['running'] if (_ba['running'] or {}).get('kind')!='qa_fix' else None,'removals':pending_removals()},'qa_fix':qa_fix_status(),'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
+        elif self.path.split('?',1)[0]=='/api/qa_fix':
+            if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
+            from urllib.parse import parse_qs,urlsplit
+            key=(parse_qs(urlsplit(self.path).query).get('key') or [None])[0]
+            recover_ba_updates()
+            return self.reply(qa_fix_status(key=key,history=True))
         elif self.path=='/api/export/download':
             # Выдаётся только актуальный и валидный Qase JSON; устаревший — 409 (нужно сформировать заново).
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
@@ -1325,7 +1618,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path in ('/api/save','/api/decision','/api/comment','/api/autosave','/api/requirements_issue','/api/requirements_resolution'):
                 _data_lock.acquire();self._locked=True  # освобождается в finally ниже
             if self.path in ('/api/job_select','/api/job_delete','/api/job_create') and _ba['running']:
-                return self.reply({'error':'Test cases are being updated (Apply & Update Test Cases). Switch the feature when it finishes.'},409)
+                what='Fix with AI' if _ba['running'].get('kind')=='qa_fix' else 'Apply & Update Test Cases'
+                return self.reply({'error':f'Test cases are being updated ({what}). Switch the feature when it finishes.'},409)
             if self.path=='/api/job_create':
                 job=create_job(str(payload.get('id','')).strip(),payload.get('title'))
                 return self.reply({'ok':True,'job':job,'active_job':ACTIVE_JOB,'jobs':jobs_data()})
@@ -1380,30 +1674,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/extend':
                 return self.reply(server_status(self.server.server_address[1]))
             if self.path=='/api/save':
-                draft=load(DRAFT,{'project':'','cases':[]});i=payload.get('index')
-                if not isinstance(i,int) or not 0<=i<len(draft['cases']):return self.reply({'error':'Invalid index'},400)
-                c=payload.get('case');
-                if not isinstance(c,dict):return self.reply({'error':'Invalid case'},400)
-                err=stale_check({'key':payload.get('key'),'base_fingerprint':payload.get('base_fingerprint')},draft['cases'][i],i)
-                if err: return self.reply({'error':err,'stale':True},409)
-                c['case_key']=draft['cases'][i].get('case_key',c.get('case_key'))
-                changed=case_fingerprint(c)!=case_fingerprint(draft['cases'][i])
-                state=load(STATE,{'reviews':{}});key=ckey(c,i);prev=state['reviews'].get(key) or {}
-                comment=payload.get('comment');comment=str(comment)[:2000] if comment is not None else None
-                if changed: state['reviews'][key]={'status':'pending','comment':comment if comment is not None else '','edited':True}
-                elif comment is not None: state['reviews'][key]={**({'status':'pending'}|prev),'comment':comment}
-                files=[]
-                if changed:
-                    code,res=compact_for_save(c,key)  # правка QA сохраняется и в work/cases_compact.json — build_qase.py её не затрёт
-                    if code!=200: return self.reply(res,code)
-                    draft['cases'][i]=c;files.append((DRAFT,draft))
-                    if res: files.append((COMPACT,res))
-                if changed or comment is not None: files.append((STATE,state))
-                if files:
-                    try: txn_write(ba_paths(ACTIVE_JOB),files,'save-'+time.strftime('%Y%m%d%H%M%S'))  # всё или ничего
-                    except Exception as e: return self.reply({'error':'Not saved: writing the files failed ('+str(e)[:200]+'); nothing was changed. Your edits stay in the form — try Save again.'},500)
-                drop_draft(key)
-                return self.reply({'ok':True,'changed':changed,'validation':valid_case(c),'fingerprint':case_fingerprint(draft['cases'][i])})
+                code,r=save_case(payload);return self.reply(r,code)
             if self.path=='/api/decision':
                 draft=load(DRAFT,{'cases':[]});i=payload.get('index');status=payload.get('status')
                 if not isinstance(i,int) or not 0<=i<len(draft['cases']) or status not in ('approved','needs_fix','pending'):return self.reply({'error':'Invalid decision'},400)
@@ -1412,8 +1683,12 @@ class Handler(BaseHTTPRequestHandler):
                 if err: return self.reply({'error':err,'stale':True},409)
                 if status=='approved' and valid_case(draft['cases'][i]):return self.reply({'error':'Fix validation errors before approval'},400)
                 key=ckey(draft['cases'][i],i);prev=state['reviews'].get(key) or {}
+                qr=_ba['running']
+                if qr and qr.get('kind')=='qa_fix' and qr.get('key')==key:  # иначе результат AI молча заменил бы решение QA на Pending (Stage 6.3)
+                    return self.reply({'error':f'Fix with AI is running for {key}. Approve or Needs Fix after it finishes — the result needs your review anyway.'},409)
                 rec={'status':status,'comment':str(payload.get('comment',''))[:2000], 'fingerprint':case_fingerprint(draft['cases'][i])}
                 if status!='approved' and (prev.get('edited') or prev.get('comment')==LEGACY_EDITED_COMMENT): rec['edited']=True
+                if status!='approved' and prev.get('qa_fix'): rec['qa_fix']=prev['qa_fix']
                 state['reviews'][key]=rec;write(STATE,state)
                 drop_draft(ckey(draft['cases'][i],i))
                 s=load_session()
@@ -1435,6 +1710,8 @@ class Handler(BaseHTTPRequestHandler):
                 code,r=ba_removal(payload);return self.reply(r,code)
             if self.path=='/api/requirements_apply':
                 code,r=start_ba_update(payload);return self.reply(r,code)
+            if self.path=='/api/qa_fix':
+                code,r=qa_fix_action(payload);return self.reply(r,code)
             if self.path=='/api/export':
                 if gate_error(): return self.reply({'error':gate_error()},409)
                 draft=load(DRAFT,{'project':'','cases':[]});state=load(STATE,{'reviews':{}})
@@ -1460,6 +1737,8 @@ if __name__=='__main__':
     try: httpd=ThreadingHTTPServer(('127.0.0.1',port),Handler)
     except OSError as e:
         print(f'Порт {port} занят ({e}). Возможно, Dashboard уже запущен: {url}\nДругой порт: QA_REVIEW_PORT=8766 python3 review/server.py',flush=True); sys.exit(1)
+    try: recover_ba_updates()  # незавершённые BA Update / Fix with AI после падения: откат записи, failed с Retry (без повторного вызова AI)
+    except Exception as e: print('! Recovery check failed: '+str(e)[:200],flush=True)
     print(f'✓ QA Review Dashboard развернут локально: {url}  (Ctrl+C — остановить)',flush=True)
     if IDLE_TIMEOUT_S:
         print(f'  Авто-остановка после {IDLE_TIMEOUT_S//60} мин бездействия; за {WARN_BEFORE_S//60} мин до неё Dashboard покажет предупреждение. '

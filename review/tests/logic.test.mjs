@@ -461,3 +461,97 @@ test('Requirements Review: сохранённый фильтр не из спи�
   assert.deepEqual(L.reqFilter(null), { q: '', kind: 'open' });
   assert.ok(L.REQ_FILTERS.every(([k]) => L.reqFilter({ kind: k }).kind === k));
 });
+
+// ---------------- Fix with AI (QA FIX, Stage 6.2) ----------------
+const qfBase = { comment: 'Добавь проверку тоста', runningHere: false, running: null, baRunning: false, busy: false, unresolved: null, stale: false };
+test('Fix with AI: доступность кнопки — комментарий, длина, конфликтующие операции', () => {
+  assert.equal(L.qaFixCheck(qfBase).ok, true);
+  for (const c of ['', '   ', null, undefined]) { const r = L.qaFixCheck({ ...qfBase, comment: c }); assert.equal(r.ok, false); assert.match(r.reason, /QA comment/); }
+  assert.equal(L.qaFixCheck({ ...qfBase, comment: 'x'.repeat(L.QF_COMMENT_MAX) }).ok, true);
+  const long = L.qaFixCheck({ ...qfBase, comment: 'x'.repeat(L.QF_COMMENT_MAX + 1) }); assert.equal(long.ok, false); assert.match(long.reason, /2000/);
+  assert.match(L.qaFixCheck({ ...qfBase, runningHere: true }).reason, /running for this test case/);
+  assert.match(L.qaFixCheck({ ...qfBase, running: 'K-2' }).reason, /another test case \(K-2\)/);
+  assert.match(L.qaFixCheck({ ...qfBase, baRunning: true }).reason, /BA Update/);
+  assert.equal(L.qaFixCheck({ ...qfBase, busy: true }).ok, false);
+  assert.match(L.qaFixCheck({ ...qfBase, unresolved: 'failed' }).reason, /Retry or Cancel/);
+  assert.match(L.qaFixCheck({ ...qfBase, stale: true }).reason, /changed on the server/);
+  // идёт работа над этим кейсом — важнее пустого комментария
+  assert.match(L.qaFixCheck({ ...qfBase, comment: '', runningHere: true }).reason, /running/);
+});
+
+test('Fix with AI: ошибки без traceback и длинного лога', () => {
+  assert.equal(L.qaFixError('Generator failed:\n  bad JSON Traceback (most recent call last):\n  File "x.py"'), 'Generator failed: bad JSON');
+  assert.equal(L.qaFixError('a'.repeat(1000)).length, 398);
+  assert.equal(L.qaFixError(null), '');
+});
+
+const qfBefore = mk('K-1', 'Fix: before', 'high', { steps: [{ position: 1, action: 'a1', data: '', expected_result: 'r1', steps: [] }, { position: 2, action: 'a2', data: '', expected_result: 'r2', steps: [] }] });
+const qfAfter = mk('K-1', 'Fix: after', 'high', { steps: [{ position: 1, action: 'a1', data: '', expected_result: 'r1 + тост', steps: [] }, { position: 2, action: 'a2', data: '', expected_result: 'r2', steps: [] }, { position: 3, action: 'a3', data: '', expected_result: 'r3', steps: [] }] });
+test('Fix with AI: completed — Diff только из сохранённых before/after, счётчики полей и шагов', () => {
+  const v = L.qaFixView({ status: 'completed', before: qfBefore, after: qfAfter, reviewer: { verdict: 'PASS', summary: 'ok' }, manual_edits_saved: true,
+    applied: [{ request: 'тост', change: 'шаг 1' }] });
+  assert.equal(v.title, 'QA Fix completed'); assert.equal(v.aiSaved, true); assert.equal(v.unresolved, false);
+  assert.equal(v.counts.fields, 1); assert.equal(v.counts.changed, 1); assert.equal(v.counts.added, 1); assert.equal(v.counts.removed, 0);
+  assert.ok(v.diff.changed >= 2); assert.equal(v.reviewer.kind, 'PASS'); assert.match(v.reviewer.text, /Pass — ok/);
+  assert.deepEqual(v.applied, [{ request: 'тост', change: 'шаг 1' }]);
+  // одинаковые before/after → пустой diff без изменений
+  const same = L.qaFixView({ status: 'completed', before: qfBefore, after: L.clone(qfBefore) });
+  assert.equal(same.counts.fields, 0); assert.equal(same.counts.steps, 0);
+});
+
+test('Fix with AI: partial, no_changes, reviewer skipped и не запускался', () => {
+  const p = L.qaFixView({ status: 'partial', before: qfBefore, after: qfAfter, reviewer: { skipped: true, reason: 'priority' },
+    unapplied: [{ request: 'смени Layer', reason: 'unsupported_field', detail: 'layer' }, { request: '?', reason: 'weird' }] });
+  assert.equal(p.title, 'QA Fix partially completed'); assert.equal(p.reviewer.kind, 'skipped'); assert.match(p.reviewer.text, /not required/);
+  assert.match(p.unapplied[0].text, /manually in Edit/); assert.equal(p.unapplied[1].text, 'weird');
+  const n = L.qaFixView({ status: 'no_changes', before: qfBefore, after: qfAfter, rationale: 'уже есть' });
+  assert.equal(n.diff, null); assert.equal(n.counts, null); assert.equal(n.reviewer, null); assert.equal(n.aiSaved, false); assert.equal(n.rationale, 'уже есть');
+  assert.equal(L.qaFixView({ status: 'completed', before: qfBefore, after: qfAfter, reviewer: null }).reviewer, null); // нет «AI Pass», если Reviewer не запускался
+  assert.equal(L.qaFixView(null), null);
+});
+
+test('Fix with AI: failed / conflict — нерешённые, без Diff, Retry-комментарий', () => {
+  const f = L.qaFixView({ status: 'failed', before: qfBefore, errors: ['Validation failed Traceback (most recent call last): boom'], manual_edits_saved: true });
+  assert.equal(f.unresolved, true); assert.equal(f.diff, null); assert.equal(f.aiSaved, false); assert.equal(f.manualSaved, true); assert.deepEqual(f.errors, ['Validation failed']);
+  const c = L.qaFixView({ status: 'conflict', conflicts: [{ request: 'лимит 5', source: 'US1-AC-02', detail: 'в AC лимит 3' }] });
+  assert.equal(c.title, 'Requirements conflict'); assert.equal(c.conflicts[0].source, 'US1-AC-02');
+  assert.equal(L.qaFixView({ status: 'failed', resolution: { action: 'cancelled' } }).unresolved, false);
+  assert.equal(L.qaFixView({ status: 'running', phase: 'reviewing' }).phaseLabel, 'AI Review');
+  assert.deepEqual(Object.values(L.QF_PHASE), ['Generating changes', 'Validating test case', 'AI Review', 'Saving result']);
+  // Retry: сервер берёт сохранённый комментарий, иначе — комментарий прошлой попытки
+  assert.deepEqual(L.qaFixRetryInfo({ comment: 'A' }, 'A', 'A'), { comment: 'A', changed: false, unsaved: false, previous: 'A' });
+  assert.equal(L.qaFixRetryInfo({ comment: 'A' }, 'B', 'B').changed, true);
+  assert.equal(L.qaFixRetryInfo({ comment: 'A' }, '', '').comment, 'A');
+  assert.equal(L.qaFixRetryInfo({ comment: 'A' }, 'A', 'C').unsaved, true);
+});
+
+test('Fix with AI: отметка в списке — из истории, сохраняется после Approve', () => {
+  assert.equal(L.qaFixMarker([], 'pending', false), null);
+  assert.equal(L.qaFixMarker([{ status: 'running', phase: 'validating' }], 'pending').label, 'AI fixing…');
+  assert.equal(L.qaFixMarker([{ status: 'failed' }], 'pending').label, 'AI Fix · Failed');
+  assert.equal(L.qaFixMarker([{ status: 'conflict' }], 'pending').cls, 'qf-err');
+  assert.equal(L.qaFixMarker([{ status: 'failed', resolution: { action: 'cancelled' } }], 'pending'), null);
+  assert.equal(L.qaFixMarker([{ status: 'no_changes' }], 'pending'), null);
+  const h = [{ status: 'completed', finished_at: '2026-12-04T10:00:00' }];
+  assert.equal(L.qaFixMarker(h, 'pending', true).label, 'AI Fixed · Pending Review');
+  assert.equal(L.qaFixMarker(h, 'needs_fix', true).cls, 'qf-pending');
+  assert.equal(L.qaFixMarker(h, 'approved', false).label, 'AI Fixed'); // история остаётся после Approve
+  assert.equal(L.qaFixMarker([...h, { status: 'failed', resolution: { action: 'cancelled' } }], 'approved', false).label, 'AI Fixed');
+});
+
+test('Gate: группы причин QA FIX + BA Update + Requirements Review', () => {
+  const g = L.gateSummary(['OQ-1 open', 'K-2: Fix with AI ended with failed — click Retry or Cancel', 'K-1: Fix with AI is running',
+    'K-3: test case changed by Fix with AI awaits QA approval (Needs Fix)', 'BA-7: BA Update awaits QA approval', 'K-4: Fix with AI ended with conflict — click Retry or Cancel']);
+  assert.deepEqual(g.map(x => x.id), ['qf_running', 'qf_conflict', 'qf_failed', 'qf_approval', 'ba', 'rr']);
+  assert.deepEqual(g.map(x => x.label), ['AI fix in progress', 'Requirements conflict', 'AI fix failed', 'QA approval required', 'BA Update review', 'Requirements Review']);
+  assert.deepEqual(g[0].keys, ['K-1']); assert.equal(g[0].qaFix, true); assert.equal(g[5].qaFix, false);
+  assert.deepEqual(L.gateSummary([]), []); assert.deepEqual(L.gateSummary(undefined), []);
+});
+
+test('Fix with AI: сводка изменений — только ненулевые показатели', () => {
+  assert.equal(L.qaFixSummary({ fields: 0, steps: 2, changed: 1, added: 1, removed: 0, moved: 0 }), '1 step updated · 1 step added');
+  assert.equal(L.qaFixSummary({ fields: 2, steps: 3, changed: 0, added: 0, removed: 2, moved: 1 }), '2 fields updated · 2 steps removed · 1 step moved');
+  assert.equal(L.qaFixSummary({ fields: 0, steps: 0, changed: 0, added: 0, removed: 0, moved: 0 }), 'No changes required');
+  assert.equal(L.qaFixSummary(null), 'No changes required');
+  assert.ok(!/\b0 /.test(L.qaFixSummary({ fields: 1, changed: 0, added: 0, removed: 0, moved: 0 })));
+});
