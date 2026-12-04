@@ -170,7 +170,7 @@
     if (typeof u.leftW === 'number') S.leftW = Math.min(LEFT_W.max, Math.max(LEFT_W.min, u.leftW));
     S.showData = u.showData === true;
     if (u.sections) Object.assign(S.sections, u.sections);
-    if (u.oq) Object.assign(S.oq, u.oq);
+    if (u.oq) S.oq = L.reqFilter(u.oq);
     if (u.filters) Object.assign(S.filters, u.filters);
     if (u.panels) Object.assign(S.panels, u.panels);
     if (u.density === 'compact' || u.density === 'comfortable') S.density = u.density;
@@ -851,7 +851,7 @@
     root.innerHTML =
       '<section class="oq-summary"><div class="cv-title"><div><h2>Requirements Review</h2><p class="muted small">Questions to resolve before development. Test execution questions remain in Test Cases.</p></div><div class="row"><button class="btn sm" data-act="req-copy">Copy questions</button><button class="btn sm primary" data-act="req-export">Export Questions</button></div></div>' +
         '<div class="oq-metrics"><span><b>' + sm.total + '</b> Total Issues</span><span><b>' + sm.open + '</b> Open</span><span class="err-t"><b>' + sm.blocking + '</b> Blocking</span><span class="ok-t"><b>' + sm.resolved + '</b> Resolved</span></div>' +
-        '<div class="cv-tools2"><div class="chips" role="group" aria-label="Requirements issue filter">' + [['all', 'All'], ['open', 'Open'], ['blocking', 'Blocking'], ['resolved', 'Resolved'], ['accepted_risk', 'Accepted Risk'], ['rejected', 'Rejected'], ['reconfirm', 'Needs reconfirmation'], ['tests_pending', 'Cases not updated'], ['discrepancy', 'Discrepancy'], ['missing_requirement', 'Missing Requirement'], ['ambiguity', 'Ambiguity'], ['untestable_requirement', 'Untestable']].map(([k, l]) =>
+        '<div class="cv-tools2"><div class="chips" role="group" aria-label="Requirements issue filter">' + L.REQ_FILTERS.map(([k, l]) =>
           '<button class="chip" data-act="oq-kind" data-v="' + k + '" aria-pressed="' + (S.oq.kind === k) + '">' + l + ' <b>' + cnt(k) + '</b></button>').join('') + '</div>' +
           '<label class="sr-only" for="oq-q">Search requirements issues</label><input class="input" id="oq-q" type="search" placeholder="Search ID, question, source, AC or story" value="' + esc(S.oq.q) + '" autocomplete="off"><span class="list-meta" id="oq-count"></span></div></section>' +
       '<div class="oq-scroll" id="oq-scroll"></div>';

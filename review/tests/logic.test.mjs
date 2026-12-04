@@ -454,3 +454,10 @@ test('Stage 5: uncovered-AC note (ac.json) is not a second RR issue when an expl
   assert.ok(ids.includes('Q1'), 'test-case open questions are never hidden by this rule');
   assert.ok(L.discrepancies(cs, items, { items: [] }).map(x => x.id).includes('US1-AC-05'), 'without explicit issues the legacy note is shown as before');
 });
+
+test('Requirements Review: сохранённый фильтр не из списка кнопок сбрасывается на Open', () => {
+  assert.deepEqual(L.reqFilter({ q: '', kind: 'wiki' }), { q: '', kind: 'open' });
+  assert.deepEqual(L.reqFilter({ q: 'C3', kind: 'ambiguity' }), { q: 'C3', kind: 'ambiguity' });
+  assert.deepEqual(L.reqFilter(null), { q: '', kind: 'open' });
+  assert.ok(L.REQ_FILTERS.every(([k]) => L.reqFilter({ kind: k }).kind === k));
+});

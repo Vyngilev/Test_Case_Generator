@@ -404,6 +404,13 @@
     return (list || []).filter(d => (kind === 'all' || (kind === 'open' && !CLOSED_REQ_STATUS.includes(d.status)) || (kind === 'reconfirm' && d.needs_reconfirmation) || (kind === 'tests_pending' && testUpdateView(d).pending) || (kind === 'blocking' ? (!CLOSED_REQ_STATUS.includes(d.status) && (d.blocks_development || d.severity === 'blocking')) : ( d.kind === kind || d.type === kind || d.issue_type === kind || d.status === kind || d.severity === kind || (d.owner_roles || []).includes(kind) || (d.sources || []).some(s => s.kind === kind)))) &&
       (!q || [d.id, d.type, d.status, d.severity, d.owner, d.decision].concat(d.texts || [], (d.sources || []).flatMap(s => [s.label, s.ref, s.quote]), (d.reqs || []).map(r => r.id || r.raw)).some(v => norm(v).includes(q))));
   }
+  /** Кнопки-фильтры Requirements Review. Сохранённый в браузере фильтр, которого нет среди кнопок (например, из старой версии
+   *  интерфейса), сбрасывается на Open — иначе список фильтровался бы незаметно, без подсвеченной кнопки. */
+  const REQ_FILTERS = [['all', 'All'], ['open', 'Open'], ['blocking', 'Blocking'], ['resolved', 'Resolved'], ['accepted_risk', 'Accepted Risk'], ['rejected', 'Rejected'], ['reconfirm', 'Needs reconfirmation'], ['tests_pending', 'Cases not updated'], ['discrepancy', 'Discrepancy'], ['missing_requirement', 'Missing Requirement'], ['ambiguity', 'Ambiguity'], ['untestable_requirement', 'Untestable']];
+  function reqFilter(saved) {
+    const f = saved && typeof saved === 'object' ? saved : {};
+    return { q: typeof f.q === 'string' ? f.q : '', kind: REQ_FILTERS.some(([k]) => k === f.kind) ? f.kind : 'open' };
+  }
   function requirementsSummary(list) {
     const unique = [...new Map((list || []).map(x => [x.id, x])).values()];
     return { total: unique.length, open: unique.filter(x => !CLOSED_REQ_STATUS.includes(x.status)).length,
@@ -642,7 +649,7 @@
   return { esc, ckey, clone, norm, STATUSES, STATUS_LABEL, PRIORITIES, INVALIDATED_MSG, AI_STATUSES, statusOf, counts, matchesQuery,
     filterCases, neighbor, normalizeCase, stable, sameCase, hash, caseHash, validCase, moveItem, emptyStep, storyOf, deriveMeta,
     acKey, fmtTime,
-    stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, requirementsSummary, refinementMarkdown, questionMessage, markValues, highlightParts, affectedCases, issueStories, testUpdateView, TEST_UPDATE_LABEL, BA_STEP_LABEL, decisionHistory, validResolution, SOURCE_LABEL, REQ_TYPES, REQ_STATUS, CLOSED_REQ_STATUS, ISSUE_TYPE_LABEL, exportView, translationView, qaseImportView, commentExpanded,
+    stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, REQ_FILTERS, reqFilter, requirementsSummary, refinementMarkdown, questionMessage, markValues, highlightParts, affectedCases, issueStories, testUpdateView, TEST_UPDATE_LABEL, BA_STEP_LABEL, decisionHistory, validResolution, SOURCE_LABEL, REQ_TYPES, REQ_STATUS, CLOSED_REQ_STATUS, ISSUE_TYPE_LABEL, exportView, translationView, qaseImportView, commentExpanded,
     fieldOptions, optionLabel, reservedTags, freeTags, setLevel, setLayer, addTags, removeTag, caseKindOf, setCaseKind, customOf, setCustom, tagWarnings, DEFAULT_FIELDS, fieldsOr, suiteOf, withSuiteHeaders,
     BA_FILTERS, baView, baMatches, textDiff, stepsDiff, caseDiff, baDiffView };
 });
