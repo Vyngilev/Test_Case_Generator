@@ -1,4 +1,10 @@
-# Valetax QA Agent — rules (single source of truth, v2)
+# Valetax QA Agent — workflow and quality rules (v2)
+
+## Rule ownership
+- This file is the normative source for agent workflow, requirements analysis, case quality, human approval and import safeguards.
+- `qa_config.json` is the machine-readable source for Python defaults, enums, field metadata and limits. The agent does not need to read it directly.
+- `CLAUDE.md` is the entry point and holds task-orchestration and Valetax/Azure intake details. Keep the full case contract here rather than copying it into `CLAUDE.md`.
+- Runtime code may contain UI fallbacks or validation constants. When changing a value, check its config, server, browser and tests so the behavior stays aligned.
 
 ## Workflow (orchestrated by the main session)
 - **Requirements Review Only:** complete linked-source intake and Requirements Analysis, write schema-v2 issue candidates, then run `python3 scripts/requirements_review.py --input <run.json> [--job FEATURE-ID]`. Stop before Test Case Plan and case generation. This uses the same analysis as the full workflow; do not analyze the requirements twice.
