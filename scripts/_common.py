@@ -73,13 +73,21 @@ def load(path, default=None):
 def save(path, value, compact=False):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + '.tmp')
     if compact:
         text = json.dumps(value, ensure_ascii=False, separators=(',', ':'))
     else:
         text = json.dumps(value, ensure_ascii=False, indent=2)
-    tmp.write_text(text + '\n', encoding='utf-8')
-    tmp.replace(path)
+    # Уникальный временный файл: параллельные записи одного файла (Dashboard и CLI) не смешивают содержимое.
+    import tempfile
+    fd, tmp = tempfile.mkstemp(prefix=path.name + '.', suffix='.tmp', dir=str(path.parent))
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write(text + '\n')
+        os.replace(tmp, path)
+    except BaseException:
+        try: os.unlink(tmp)
+        except OSError: pass
+        raise
 
 
 def rel(path):

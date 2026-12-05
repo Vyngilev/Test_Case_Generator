@@ -95,6 +95,25 @@ def ensure_suite(code, title, parent_id, description=''):
     return call('POST', f'/suite/{code}', body)['id'], True
 
 
+
+def suite_cases(code, suite_id):
+    """Все кейсы папки (GET /case/{code}?suite_id=…; limit ≤ 100, постранично) — для защиты от дублей при продолжении импорта."""
+    out, off = [], 0
+    while True:
+        res = call('GET', f'/case/{code}', query={'suite_id': suite_id, 'limit': 100, 'offset': off})
+        ents = res.get('entities') or []
+        out += ents
+        if len(ents) < 100: return out
+        off += 100
+
+
+def same_case(existing, body):
+    """Кейс в Qase — тот, что импорт создал раньше: совпадают заголовок, описание и действия шагов (папка проверяется вызывающим)."""
+    norm = lambda v: str(v or '').strip()
+    if norm(existing.get('title')) != norm(body.get('title')) or norm(existing.get('description')) != norm(body.get('description')):
+        return False
+    return [norm(s.get('action')) for s in existing.get('steps') or []] == [norm(s.get('action')) for s in body.get('steps') or []]
+
 # Кастомные поля-списки, которые переносит импорт. Обязательное (Case Kind) без поля в проекте блокирует импорт;
 # необязательное (Platform — сейчас только в VALETAX) в проекте без такого поля просто не передаётся.
 CUSTOM_FIELDS = ('Case Kind', 'Platform')

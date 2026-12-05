@@ -114,6 +114,8 @@ Requirements Review holds only questions about **expected product behavior** tha
 ## v2.1 safety additions
 - Human approval is bound to a content SHA-256 fingerprint. Any regenerated/edited case needs re-approval. Old v2 approvals without fingerprints are treated as pending until re-approved.
 - Reviewer also writes structured `work/ai_review.json`; `scripts/reviewer_to_dashboard.py` exposes notes in Dashboard independently from human decisions.
-- `prepare.py` archives previous `work/` before clearing it. Run only one generation at a time in a given project; use separate project copies for concurrent MFA and Sumsub jobs.
+- `prepare.py` archives previous `work/` before clearing it. Run only one generation at a time per feature workspace; concurrent features use separate `jobs/<FEATURE-ID>/` (`--job`). A new requirements package (`work/req_numbered.md` changed) invalidates earlier approvals of that feature.
+- Do not run CLI scripts that write a feature's files (`build_qase.py`, `requirements_review.py`, generator edits) while the Dashboard runs Apply & Update, Fix with AI, translation or import for the same feature: the Dashboard lock is in-process only.
+- The Dashboard API accepts only same-origin requests with its CSRF token and the tab's feature ID; Qase import skips a case that the interrupted run already created (same folder, title, description and step actions).
 - Before translation merge, `scripts/translation_quality.py` checks structure, missing expected results, and numeric parity. This is not a semantic translation review; request an independent meaning check by AI/human before Qase import.
 - Do not import into Qase without explicit approval.

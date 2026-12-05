@@ -92,8 +92,30 @@
   document.addEventListener('DOMContentLoaded', () => enhanceSelects(document));
 
   // ---------------- API ----------------
-  async function api(path, body) {
-    const r = await fetch('/api/' + path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+  // Защита локального API (аудит 2026-12-05): каждый запрос несёт CSRF-токен сервера и ID фичи, которую показывает вкладка.
+  // Сервер отклоняет запрос, если фичу переключили в другой вкладке (409 job_mismatch) или токен устарел (403 csrf — токен
+  // перечитывается и запрос повторяется один раз; так бывает после запуска сервера заново).
+  let csrfToken = null;
+  async function ensureCsrf(force) {
+    if (csrfToken && !force) return;
+    const r = await fetch('/api/csrf', { cache: 'no-store' });
+    const j = await r.json(); csrfToken = j.token || null;
+  }
+  const activeJob = () => (S.data && S.data.active_job) || null;
+  function apiHeaders() {
+    const h = { 'Content-Type': 'application/json' };
+    if (csrfToken) h['X-QA-CSRF'] = csrfToken;
+    if (activeJob()) h['X-QA-Job'] = activeJob();
+    return h;
+  }
+  window.qaApiHeaders = apiHeaders; // для ручных smoke-скриптов (ui_smoke.js, qf_smoke.js)
+  async function api(path, body, retried) {
+    if (body) await ensureCsrf();
+    const r = await fetch('/api/' + path, { method: body ? 'POST' : 'GET', headers: apiHeaders(), body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+    if (r.status === 403 && body && !retried) {
+      let e = {}; try { e = await r.clone().json(); } catch (x) { /* не JSON */ }
+      if (e.csrf) { await ensureCsrf(true); return api(path, body, true); }
+    }
     let j = {};
     try { j = await r.json(); } catch (e) { /* не JSON */ }
     if (!r.ok) { const err = new Error(j.error || ('HTTP ' + r.status)); err.data = j; err.status = r.status; throw err; } // data.errors — подробности для toast
@@ -1786,7 +1808,7 @@
         '<div class="qdlg-tree">' + order.map(g => '<div class="qdlg-g"><div class="qdlg-gname">' + '📁 ' + esc(g ? S.qi.feature + ' / ' + g : S.qi.feature) + '</div><ul>' +
           groups[g].map(c => '<li><span class="qdlg-key">' + esc(c.case_key) + '</span>' + esc(titles.get(c.case_key) || c.title || '') + '</li>').join('') + '</ul></div>').join('') + '</div>' +
         '<p class="cdlg-note">Existing folders with the same names are reused. Already imported test cases are not created again.</p>' +
-        '<p class="cdlg-note"><a href="/api/translate/download" download>Download English JSON</a> to review the full text.</p>';
+        '<p class="cdlg-note"><a href="/api/translate/download?job=' + encodeURIComponent(activeJob() || '') + '" download>Download English JSON</a> to review the full text.</p>';
       foot = '<button class="btn" data-act="qi-back">Back</button><button class="btn primary" data-act="qi-confirm">Import ' + cs.length + ' test cases</button>';
     } else if (st === 'importing') {
       body = head('Importing to Qase', S.qi.projectTitle + ' / ' + QI_ROOT + ' / ' + S.qi.feature) + loader(q.step ? 'Import: ' + q.step + '…' : 'Starting…') + '<p class="cdlg-note">Do not close Dashboard until the import finishes.</p>';
@@ -1848,7 +1870,7 @@
   const downloadExport = () => downloadFile('/api/export/download', 'qase_approved_ru.json', 'Downloaded {name}. Import it into Qase manually — nothing is sent automatically.');
   async function downloadFile(url, fallback, msg) {
     try {
-      const r = await fetch(url, { cache: 'no-store' });
+      const r = await fetch(url, { cache: 'no-store', headers: apiHeaders() });
       if (!r.ok) { let j = {}; try { j = await r.json(); } catch (e) { /* не JSON */ } await reload(); render(); throw new Error(j.error || 'HTTP ' + r.status); }
       const blob = await r.blob(), a = document.createElement('a');
       const name = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [])[1] || fallback;
@@ -1863,7 +1885,9 @@
   async function ping() {
     if (S.restarting) return;
     try {
-      const r = await fetch('/api/ping', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active }) });
+      await ensureCsrf();
+      const r = await fetch('/api/ping', { method: 'POST', headers: apiHeaders(), body: JSON.stringify({ active }) });
+      if (r.status === 403) csrfToken = null; // сервер запущен заново — токен перечитается на следующем опросе
       if (!r.ok) throw new Error();
       const j = await r.json(); active = false;
       const prev = srv.state;
@@ -1938,7 +1962,11 @@
     try { await flushAll(); }
     catch (e) { if (!confirm('Could not save edits (' + e.message + '). The draft stays in autosave. Restart anyway?')) return; await autosave(); }
     S.restarting = true; drawSrv();
-    try { await api('restart', {}); } catch (e) { /* сервер уже закрывает соединение */ }
+    try { await api('restart', {}); }
+    catch (e) {
+      if (e.status === 409) { S.restarting = false; drawSrv(); toast('Not restarted: ' + e.message, 'error', 10000); return; } // идёт импорт / перевод / обновление кейсов
+      /* иначе сервер уже закрывает соединение */
+    }
     for (let t = 0; t < 40; t++) {
       await new Promise(r => setTimeout(r, 750));
       try {

@@ -87,9 +87,19 @@ class ServerCase(unittest.TestCase):
         p = self.tmp / rel
         return json.loads(p.read_text(encoding='utf-8')) if p.exists() else default
 
+    def api_headers(self, path, body=None):
+        """Заголовки, которые шлёт Dashboard: CSRF-токен (POST) и ID текущей фичи — если запрос сам не указал фичу.
+        Токен читается при каждом вызове: после /api/restart или повторного start() он может смениться."""
+        h = {'Content-Type': 'application/json'}
+        if body is None and '/download' not in path: return h
+        info = json.loads(urllib.request.urlopen(f'http://127.0.0.1:{self.port}/api/csrf', timeout=5).read())
+        if body is not None: h['X-QA-CSRF'] = info['token']
+        if not (isinstance(body, dict) and 'job' in body): h['X-QA-Job'] = info['active_job']
+        return h
+
     def raw(self, path, body=None):
         req = urllib.request.Request(f'http://127.0.0.1:{self.port}{path}', data=None if body is None else json.dumps(body).encode(),
-                                     method='GET' if body is None else 'POST', headers={'Content-Type': 'application/json'})
+                                     method='GET' if body is None else 'POST', headers=self.api_headers(path, body))
         try:
             with urllib.request.urlopen(req, timeout=5) as r: return r.status, r.headers, r.read()
         except urllib.error.HTTPError as e: return e.code, e.headers, e.read()
@@ -562,6 +572,12 @@ class FakeQase:
         if path.startswith('/v1/suite/') and method == 'POST':
             self.next_id += 1; self.suites.append({'id': self.next_id, 'title': body['title'], 'parent_id': body.get('parent_id'), 'description': body.get('description')})
             return ok({'id': self.next_id})
+        if path.startswith('/v1/case/') and method == 'GET':  # поиск кейсов папки (защита от дублей при продолжении импорта)
+            sid = int(q['suite_id']) if q.get('suite_id') else None
+            hits = [{'id': c['id'], 'title': c['title'], 'description': c.get('description'), 'suite_id': c.get('suite_id'), 'steps': c.get('steps') or []}
+                    for c in self.cases if sid is None or c.get('suite_id') == sid]
+            off, lim = int(q.get('offset', 0)), min(int(q.get('limit', 10)), 100)
+            return ok({'total': len(hits), 'filtered': len(hits), 'count': len(hits[off:off + lim]), 'entities': hits[off:off + lim]})
         if path.startswith('/v1/case/') and method == 'POST':
             if not isinstance(body.get('isManual', 0), int) or isinstance(body.get('isManual'), bool) or body.get('isManual', 0) not in (0, 1):
                 return h.send({'status': False, 'errorMessage': 'The selected field value is invalid. Allowed values: 0, 1.'}, 422)  # как реальный Qase

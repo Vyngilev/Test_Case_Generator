@@ -62,7 +62,7 @@
     ok('Edit mode blocked while running', S.mode !== 'edit', S.mode);
     ok('Gate: AI fix in progress', /AI fix in progress/.test(gateText()) || !q('.rq-gate'), gateText());
     // второй «таб»: параллельный запуск отклоняется сервером
-    const second = await of('/api/qa_fix', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'start', index: 4, key: keyOf(4), base_fingerprint: S.data.fingerprints['4'], comment: 'параллельно', request_id: 'smoke-2nd-tab' }) });
+    const second = await of('/api/qa_fix', { method: 'POST', headers: window.qaApiHeaders(), body: JSON.stringify({ action: 'start', index: 4, key: keyOf(4), base_fingerprint: S.data.fingerprints['4'], comment: 'параллельно', request_id: 'smoke-2nd-tab' }) });
     ok('Second tab: parallel run → 409', second.status === 409, second.status);
     // навигация во время работы
     await open(4);
@@ -170,7 +170,7 @@
     const k9 = keyOf(9), c9 = JSON.parse(JSON.stringify(S.data.draft.cases[9]));
     type($('e-title'), c9.title + ' [mine]'); await comment('Уточни шаг 1 (stale)');
     c9.description = c9.description + ' (другая вкладка)';
-    const other = await of('/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ index: 9, key: k9, base_fingerprint: S.data.fingerprints['9'], case: c9, comment: '' }) });
+    const other = await of('/api/save', { method: 'POST', headers: window.qaApiHeaders(), body: JSON.stringify({ index: 9, key: k9, base_fingerprint: S.data.fingerprints['9'], case: c9, comment: '' }) });
     ok('Other tab saved', other.ok, other.status);
     const p2 = posts; click(btn()); await wait(1200);
     ok('Stale: 409, no run started', posts - p2 === 1 && !(S.data.qa_fix.history[k9] || []).length);

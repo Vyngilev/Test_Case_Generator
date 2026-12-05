@@ -6,7 +6,7 @@ v2: статусы ревью хранятся по case_key (стабильно
 """
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
-import json, copy, os, re, shutil, sys, threading, webbrowser, hashlib, time
+import json, copy, os, re, shutil, sys, threading, webbrowser, hashlib, hmac, tempfile, time
 ROOT=Path(__file__).resolve().parents[1]
 JOBS_ROOT=ROOT/'jobs'
 JOBS_INDEX=JOBS_ROOT/'index.json'
@@ -44,12 +44,11 @@ def set_active_job(job, persist=True):
 def job_summary(base,draft):
     state=load(base/'output/review_state.json',{'reviews':{}});rv=state.get('reviews',{})
     counts={'approved':0,'needs_fix':0,'pending':0}
-    in_qase=0
+    in_qase=0;job='legacy' if base==ROOT else base.name
     for i,c in enumerate(draft.get('cases',[])):
-        st=effective_review(c,rv.get(ckey(c,i),{})).get('status','pending')
+        st=effective_review(c,rv.get(ckey(c,i),{}),job).get('status','pending')
         counts[st if st in counts else 'pending']+=1
         if c.get('id') is not None or c.get('qase_id') is not None or str(c.get('case_key','')).startswith('QASE-'): in_qase+=1
-    job='legacy' if base==ROOT else base.name
     ex=export_status(draft,state,job)
     export={'failed':'stale'}.get(ex['state'],ex['state'])  # карточка фичи: ready / unconfirmed / invalid / stale / none
     # Ссылка на папку фичи в Qase (после импорта из Dashboard) — для кнопки на странице Features.
@@ -57,7 +56,7 @@ def job_summary(base,draft):
     url=qi.get('feature_suite_url') if qi.get('cases') and str(qi.get('feature_suite_url','')).startswith('https://') else None
     # outdated: кейсы или решения QA изменились после импорта — копия в Qase НЕ обновлена (обновление не поддерживается)
     qase={'url':url,'count':len(qi.get('cases') or {}),'path':' / '.join(x for x in (qi.get('project_title'),'Feature Testing — In Progress',qi.get('feature_title')) if x),
-          'outdated':qi.get('fingerprint')!=export_fingerprint(draft,state),'state':qimport_status(draft,state,job)['state']} if url else None
+          'outdated':qi.get('fingerprint')!=export_fingerprint(draft,state,job),'state':qimport_status(draft,state,job)['state']} if url else None
     return {**counts,'in_qase':in_qase,'export':export,'export_errors':(ex.get('errors') or [])[:5] if ex['state']=='invalid' else [],'qase':qase}
 
 def jobs_data():
@@ -122,6 +121,29 @@ _restart={'requested':False}
 _standby={'on':False,'since':None}
 STANDBY_ALLOWED_POST=('/api/ping','/api/start','/api/restart','/api/shutdown','/api/stop')
 
+# --- Защита локального API (аудит 2026-12-05) ---
+# Посторонняя страница в браузере не должна менять данные: проверяются Host (защита от DNS rebinding), Origin и
+# Sec-Fetch-Site (только этот же адрес), Content-Type: application/json (иначе «простой» cross-origin POST без preflight)
+# и CSRF-токен в заголовке X-QA-CSRF. Токен выдаёт GET /api/csrf (прочитать его чужой странице не даёт CORS);
+# он переживает «Перезапустить сервер» (execv) через переменную окружения QA_REVIEW_CSRF.
+CSRF_TOKEN=os.environ.pop('QA_REVIEW_CSRF',None) or os.urandom(24).hex()
+CSRF_HEADER='X-QA-CSRF'
+JOB_HEADER='X-QA-Job'
+JOB_REQUIRED=('/api/export','/api/export_qase','/api/translate','/api/qase/import','/api/export/download','/api/translate/download')
+JOB_FREE=('/api/ping','/api/stop','/api/start','/api/restart','/api/shutdown','/api/extend','/api/job_select','/api/job_create','/api/job_delete',
+          '/','/api/status','/api/csrf','/api/data','/api/qase/projects')
+# Запросы, которые выполняются целиком под _data_lock: записи данных, экспорт/перевод/импорт (проверка фичи и захват операции
+# атомарны) и переключение фичи (не происходит посреди чужого запроса).
+LOCKED_POST=('/api/save','/api/decision','/api/comment','/api/autosave','/api/requirements_issue','/api/requirements_resolution',
+             '/api/export','/api/export_qase','/api/translate','/api/qase/import','/api/job_select','/api/job_delete','/api/job_create')
+
+def busy_operation():
+    """Идущая фоновая операция (её нельзя прерывать перезапуском или остановкой процесса) или None."""
+    if _qimport['running']: return f"Qase import ({_qimport['running']})"
+    if _translate['running']: return f"translation ({_translate['running']})"
+    if _ba['running']: return 'Fix with AI' if _ba['running'].get('kind')=='qa_fix' else f"Apply & Update Test Cases ({_ba['running'].get('issue')})"
+    return None
+
 def touch():
     with _lock: _activity['last']=time.time(); _activity['warned']=False
 
@@ -140,6 +162,7 @@ def watchdog(httpd):
         time.sleep(1)
         r=remaining()
         if r is None: return
+        if busy_operation(): touch(); continue  # фоновая операция (перевод, импорт, BA Update, Fix with AI) не прерывается
         if r<=WARN_BEFORE_S and not _activity['warned'] and not _standby['on']:
             _activity['warned']=True
             print(f'⚠ Нет активности: сервер остановится через {r//60}:{r%60:02d}. Действие в Dashboard продлит работу.',flush=True)
@@ -152,10 +175,17 @@ def load(path,default):
     except FileNotFoundError: return copy.deepcopy(default)
 
 def write(path,value):
+    """Атомарная запись JSON. Временный файл уникален для каждой записи: параллельные записи одного файла не мешают
+    друг другу (общий *.tmp давал FileNotFoundError и смешанное содержимое — аудит 2026-12-05)."""
     path.parent.mkdir(parents=True,exist_ok=True)
-    temp=path.with_suffix(path.suffix+'.tmp')
-    temp.write_text(json.dumps(value,ensure_ascii=False,indent=2),encoding='utf-8')
-    temp.replace(path)
+    fd,tmp=tempfile.mkstemp(prefix=path.name+'.',suffix='.tmp',dir=str(path.parent))
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8') as f: f.write(json.dumps(value,ensure_ascii=False,indent=2))
+        os.replace(tmp,path)
+    except BaseException:
+        try: os.unlink(tmp)
+        except OSError: pass
+        raise
 
 def load_session():
     s=load(SESSION,{'drafts':{},'session':{}})
@@ -506,11 +536,27 @@ def save_case(payload):
 
 LEGACY_EDITED_COMMENT = 'Edited — needs review'  # старый автотекст; теперь вместо него флаг edited
 
-def effective_review(case, record):
+_pkg_cache={}
+def package_id(job=None):
+    """Пакет требований фичи: sha256 work/req_numbered.md (пишет prepare.py). None — пакета нет (старый формат, кейсы из Qase)."""
+    p=job_base(job or ACTIVE_JOB)/'work/req_numbered.md'
+    try: st=p.stat()
+    except OSError: return None
+    sig=(st.st_mtime_ns,st.st_size);hit=_pkg_cache.get(str(p))
+    if hit and hit[0]==sig: return hit[1]
+    try: v=hashlib.sha256(p.read_bytes()).hexdigest()[:16]
+    except OSError: return None
+    _pkg_cache[str(p)]=(sig,v);return v
+
+def effective_review(case, record, job=None):
+    """Approve действует только для той версии кейса (fingerprint) и того пакета требований (package), которые видел QA.
+    Записи без поля package (сделаны до 2026-12-05) пакетом не ограничиваются."""
     if record.get('comment') == LEGACY_EDITED_COMMENT:
         record = {**record, 'comment': '', 'edited': True}
     if record.get('status') == 'approved' and record.get('fingerprint') != case_fingerprint(case):
         return {'status':'pending','comment':'Содержание изменилось: требуется повторное утверждение'}
+    if record.get('status') == 'approved' and 'package' in record and record.get('package') != package_id(job):
+        return {'status':'pending','comment':'Пакет требований пересоздан (prepare.py): требуется повторное утверждение'}
     return record
 
 def reviews_by_index(draft,state):
@@ -682,15 +728,19 @@ def export_readiness(job=None,draft=None):
     job=job or ACTIVE_JOB;base=job_base(job)
     if draft is None: draft=load(base/'output/draft/cases.json',{'cases':[]})
     lint=lint_status(job);sets=case_set_problems(base,draft);ws=export_warnings(job)
+    if not (base/'work/cases_compact.json').exists() and (base/'work/req_numbered.md').exists() and \
+       any(not ckey(c,i).startswith(('QASE-','IMPORTED-')) for i,c in enumerate(draft.get('cases') or [])):
+        sets=sets+['work/cases_compact.json is missing although a requirements package exists (prepare.py cleared work/) — '
+                   'the test cases belong to the previous package: generate and build them again (scripts/build_qase.py)']
     problems=([f"Lint: {lint['error_count']} error(s) in the current test cases — {'; '.join(lint['errors'][:3])}"+('…' if lint['error_count']>3 else '')] if lint['state'] in ('failed','error') else [])+sets
     doc=load(base/'work/discrepancies.json',{'items':[]});items=(doc.get('items') or []) if isinstance(doc,dict) else []
     other=sum(1 for x in items if isinstance(x,dict) and not x.get('blocks_development') and x.get('status') not in CLOSED_REQ_STATUSES)
     return {'lint':lint,'problems':problems,'warnings':ws,'warnings_sig':warnings_sig(ws),'open_questions':other}
 
-def export_fingerprint(draft,state):
+def export_fingerprint(draft,state,job=None):
     """Отпечаток всех кейсов и решений QA: любое изменение содержания или решения делает экспорт устаревшим."""
     rv=state.get('reviews',{})
-    rows=[[ckey(c,i),case_fingerprint(c),effective_review(c,rv.get(ckey(c,i),{})).get('status','pending')] for i,c in enumerate(draft.get('cases',[]))]
+    rows=[[ckey(c,i),case_fingerprint(c),effective_review(c,rv.get(ckey(c,i),{}),job).get('status','pending')] for i,c in enumerate(draft.get('cases',[]))]
     return hashlib.sha256(json.dumps([draft.get('suite_path',[]),rows],ensure_ascii=False).encode()).hexdigest()
 
 def export_status(draft,state,job=None,readiness=None):
@@ -701,7 +751,7 @@ def export_status(draft,state,job=None,readiness=None):
     job=job or ACTIVE_JOB;base=job_base(job)
     meta=load(base/'output/approved/export_meta.json',{})
     if not meta: return {'state':'none'}
-    fresh=meta.get('fingerprint')==export_fingerprint(draft,state)
+    fresh=meta.get('fingerprint')==export_fingerprint(draft,state,job)
     ok=meta.get('valid') and (base/'output/approved/qase_approved_ru.json').exists()
     st=('ready' if fresh else 'stale') if ok else ('failed' if fresh else 'stale')
     out={k:meta.get(k) for k in ('generated_at','count','total','partial','errors','path')}
@@ -732,7 +782,7 @@ def confirmation_needed(rd,ack):
                     'Nothing was exported. Review them and confirm the export explicitly.',
             'errors':[w['text'] for w in rd['warnings']]}
 
-def build_qase_export(ack=None):
+def build_qase_export(ack=None,internal=False):
     """Программная сборка Qase JSON существующими скриптами (без LLM, без отправки в Qase):
     approved_cases.json (как /api/export) → dashboard_adapter.py approved → validate_qase_cases.py.
     Перед сборкой: текущий lint и сверка наборов кейсов (ошибка — failed), предупреждения — только с подтверждением QA
@@ -746,6 +796,8 @@ def build_qase_export(ack=None):
         meta['errors']=errors[:50];write(EXPORT_META,meta);return {'ok':False,'export':export_status(draft,state),'errors':meta['errors']}
     if gate_error():  # бизнес-ограничение, а не ошибка сборки: export_meta (готовый/устаревший JSON) не трогаем
         return {'ok':False,'blocked':True,'export':export_status(draft,state),'errors':[gate_error()]}
+    if not internal and (_translate['running'] or _qimport['running']):  # RU JSON сейчас читают перевод / импорт
+        return {'ok':False,'blocked':True,'export':export_status(draft,state),'errors':[f'{busy_operation()} is running — build the Qase JSON when it finishes']}
     if not approved: return fail(['No approved test cases'])
     if invalid: return fail(['Structural validation failed: '+x for x in invalid])
     rd=export_readiness(ACTIVE_JOB,draft)
@@ -796,7 +848,7 @@ def translation_status(draft,state,job=None):
     if meta.get('state')=='running':
         # Сервер перезапущен во время перевода — задача прервана.
         return {'state':'running',**info} if _translate['running']==job else {'state':'failed',**info,'errors':['Translation was interrupted (server restarted). Run it again.']}
-    fresh=meta.get('fingerprint')==export_fingerprint(draft,state)
+    fresh=meta.get('fingerprint')==export_fingerprint(draft,state,job)
     if meta.get('state')=='ready':
         ok=fresh and tp['en'].exists()
         if ok and meta.get('sha256')!=file_sha(tp['en']):  # EN JSON изменён вне Dashboard (вручную / translate.py merge) — не импортируем его
@@ -880,18 +932,28 @@ def _translate_worker(job,fp,started):
     finally: _translate['running']=None;touch()
 
 def start_translation(ack=None):
-    """Только когда ВСЕ кейсы Approved. RU Qase JSON пересобирается, если он не актуален (с подтверждением QA, если нужно)."""
-    if _translate['running'] or _qimport['running']: return {'ok':False,'error':'Translation or Qase import is already running'}
+    """Только когда ВСЕ кейсы Approved. RU Qase JSON пересобирается, если он не актуален (с подтверждением QA, если нужно).
+    Проверка «уже идёт» и захват операции — атомарно под _data_lock (параллельные запросы не запускают два перевода)."""
+    with _data_lock:
+        if busy_operation(): return {'ok':False,'error':f'{busy_operation()} is already running'}
+        _translate['running']=ACTIVE_JOB
+    started=False
+    try:
+        r=_start_translation(ack);started=bool(r.get('ok'));return r
+    finally:
+        if not started: _translate['running']=None
+
+def _start_translation(ack=None):
     if gate_error(): return {'ok':False,'error':gate_error()}
     draft=load(DRAFT,{'cases':[]});state=load(STATE,{'reviews':{}});rv=state.get('reviews',{})
     cs=draft.get('cases',[]);appr=sum(effective_review(c,rv.get(ckey(c,i),{})).get('status')=='approved' for i,c in enumerate(cs))
     if not cs or appr!=len(cs): return {'ok':False,'error':f'Approve all test cases first: {appr} of {len(cs)} approved'}
     if not claude_bin(): return {'ok':False,'error':'Claude Code CLI (claude) not found. Install Claude Code or ask Claude in chat to translate the approved cases.'}
     if export_status(draft,state)['state']!='ready':
-        r=build_qase_export(ack)
+        r=build_qase_export(ack,internal=True)
         if r.get('needs_confirmation'): return r
         if not r['ok']: return {'ok':False,'error':'Qase JSON not built: '+'; '.join(r.get('errors') or [])[:800]}
-    job=ACTIVE_JOB;_translate['running']=job;started=now_iso()
+    job=ACTIVE_JOB;started=now_iso()  # _translate['running'] уже захвачен в start_translation
     write(translate_paths(job)['meta'],{'state':'running','fingerprint':export_fingerprint(draft,state),'started_at':started,'step':'starting','errors':[]})
     threading.Thread(target=_translate_worker,args=(job,export_fingerprint(draft,state),started),daemon=True).start()
     return {'ok':True,'translation':translation_status(draft,state,job)}
@@ -1032,13 +1094,31 @@ def txn_write(P,files,run_id):
             os.replace(f['tmp'],f['path'])
     except Exception:
         txn_rollback(P);raise
-    for f in journal['files']:
-        if f['backup']: Path(f['backup']).unlink(missing_ok=True)
+    # Все файлы записаны: транзакция зафиксирована. Отметка в журнале до очистки бэкапов — восстановление после падения
+    # на этом шаге не откатывает уже записанные данные (аудит 2026-12-05).
+    try: write(P['txn'],{**journal,'committed':True})
+    except OSError: pass  # данные уже на месте; txn_committed распознает фиксацию по отсутствию *.ba-new
+    if hook=='crash:committed': os._exit(3)
+    txn_cleanup(P,journal)
+
+def txn_cleanup(P,journal):
+    for f in journal.get('files') or []:
+        if f.get('backup'): Path(f['backup']).unlink(missing_ok=True)
+        Path(f['tmp']).unlink(missing_ok=True)
     P['txn'].unlink(missing_ok=True)
 
+def txn_committed(journal):
+    """Зафиксирована ли транзакция: явная отметка или все временные файлы уже перенесены на место (журнал пишется,
+    когда все *.ba-new созданы, поэтому отсутствие всех *.ba-new значит, что каждый os.replace выполнен)."""
+    files=journal.get('files') or []
+    return bool(journal.get('committed')) or (bool(files) and not any(Path(f['tmp']).exists() for f in files))
+
 def txn_rollback(P):
+    """Откат незавершённой транзакции. Зафиксированная (см. txn_committed) не откатывается — только очистка. → откатили ли."""
     journal=load(P['txn'],None)
     if not journal: return False
+    if txn_committed(journal):
+        txn_cleanup(P,journal);return False
     for f in journal.get('files') or []:
         path=Path(f['path'])
         if f.get('backup') and Path(f['backup']).exists(): os.replace(f['backup'],path)
@@ -1618,7 +1698,7 @@ def qimport_status(draft,state,job=None):
     info['cases']=[{'case_key':k,**v} for k,v in (m.get('cases') or {}).items()]
     st=m.get('state')
     if st=='running' and _qimport['running']!=job: st='failed';info['errors']=['Import was interrupted (server restarted). Click Import to Qase to continue — already created cases are kept.']
-    if st=='done' and m.get('fingerprint')!=export_fingerprint(draft,state): st='changed'
+    if st=='done' and m.get('fingerprint')!=export_fingerprint(draft,state,job): st='changed'
     return {'state':st,**info}
 
 def _en_cases(job):
@@ -1670,12 +1750,23 @@ def _qimport_worker(job,plan):
                 parent=suites.get(name,parent)
         save(root_suite_id=root,feature_suite_id=feat,feature_suite_url=QI.suite_url(code,feat),suites=suites,created_suites=created)
         # 3) Кейсы по одному; ID сохраняется сразу после создания.
-        done=dict(m.get('cases') or {})
+        # Защита от дублей (аудит 2026-12-05): ответ на POST мог потеряться (обрыв, таймаут, перезапуск) — кейс уже в Qase,
+        # но не в журнале. Ключа идемпотентности у Qase API нет, поэтому перед созданием кейс ищется в своей папке:
+        # тот же заголовок, описание и действия шагов, ID ещё не в журнале → кейс принимается (adopted), повторно не создаётся.
+        done=dict(m.get('cases') or {});known={v.get('qase_id') for v in done.values()};in_suite={}
         for n,(k,c) in enumerate(todo,1):
             save(step=f'creating cases {n}/{len(todo)}');touch()
             g=' / '.join(rel[k]);sid=suites[g] if g else feat
-            qid=QI.call('POST',f'/case/{code}',QI.case_payload(c,maps,customs,sid))['id']
-            done[k]={'qase_id':qid,'title':c['title'],'suite':g,'url':QI.case_url(code,qid)};save(cases=done)
+            body=QI.case_payload(c,maps,customs,sid)
+            if sid not in in_suite: in_suite[sid]=QI.suite_cases(code,sid)
+            hits=[e for e in in_suite[sid] if e.get('id') not in known and QI.same_case(e,body)]
+            if len(hits)>1:
+                raise QI.QaseError(f'{k}: {len(hits)} identical cases already exist in this Qase folder (ids {", ".join(str(e.get("id")) for e in hits)}). '
+                                   'Remove the duplicates in Qase, then click Import to Qase to continue.')
+            adopted=bool(hits)
+            qid=hits[0]['id'] if hits else QI.call('POST',f'/case/{code}',body)['id']
+            known.add(qid)
+            done[k]={'qase_id':qid,'title':c['title'],'suite':g,'url':QI.case_url(code,qid),**({'adopted':True} if adopted else {})};save(cases=done)
         save(state='done',step='done',finished_at=now_iso(),errors=[])
         print(f'✓ Импорт в Qase: {len(done)} кейсов → {code} / {QI.ROOT_SUITE} / {ft}',flush=True)
     except Exception as e:
@@ -1684,7 +1775,17 @@ def _qimport_worker(job,plan):
     finally: _qimport['running']=None;touch()
 
 def start_qase_import(payload):
-    if _qimport['running'] or _translate['running']: return {'ok':False,'error':'Another translation or import is running'}
+    """Проверка «уже идёт» и захват — атомарно под _data_lock: параллельные запросы не запускают второй импорт (дубли в Qase)."""
+    with _data_lock:
+        if busy_operation(): return {'ok':False,'error':f'{busy_operation()} is already running'}
+        _qimport['running']=ACTIVE_JOB
+    started=False
+    try:
+        r=_start_qase_import(payload);started=bool(r.get('ok'));return r
+    finally:
+        if not started: _qimport['running']=None
+
+def _start_qase_import(payload):
     if gate_error(): return {'ok':False,'error':gate_error()}
     draft=load(DRAFT,{'cases':[]});state=load(STATE,{'reviews':{}})
     tr=translation_status(draft,state)
@@ -1710,7 +1811,7 @@ def start_qase_import(payload):
               'groups':groups,'fingerprint':fp,'started_at':now_iso(),'finished_at':None,'errors':[]})
     em=load(EXPORT_META,{})  # что QA подтвердил для этого набора кейсов — сохраняется вместе с записью об импорте
     m['confirmed_warnings']={'warnings_sig':em.get('warnings_ack'),'at':em.get('warnings_ack_at'),'items':em.get('acknowledged_items') or em.get('acknowledged_warnings') or []} if em.get('warnings_ack') else None
-    write(path,m);job=ACTIVE_JOB;_qimport['running']=job
+    write(path,m);job=ACTIVE_JOB  # _qimport['running'] уже захвачен в start_qase_import
     threading.Thread(target=_qimport_worker,args=(job,{'project':code,'feature_title':ft,'groups':groups}),daemon=True).start()
     return {'ok':True,'qase_import':qimport_status(draft,state,job)}
 
@@ -1721,9 +1822,42 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,fmt,*args):
         if '/api/status' in str(args[:1]) or '/api/ping' in str(args[:1]): return
         super().log_message(fmt,*args)
+    def request_problem(self,api,post):
+        """Защита от запросов посторонних страниц (CSRF) и DNS rebinding → (код, текст) или None."""
+        port=self.server.server_address[1];hosts={f'127.0.0.1:{port}',f'localhost:{port}'}
+        if (self.headers.get('Host') or '') not in hosts: return 403,'Unexpected Host header'
+        if not api: return None  # страница и статика: только Host (ссылка на Dashboard из другого приложения должна открываться)
+        origin=self.headers.get('Origin')
+        if origin is not None and origin not in {'http://'+h for h in hosts}: return 403,'Cross-origin request rejected'
+        site=self.headers.get('Sec-Fetch-Site')
+        if site is not None and site not in ('same-origin','none'): return 403,'Cross-site request rejected'
+        if post:
+            if (self.headers.get('Content-Type') or '').split(';')[0].strip().lower()!='application/json': return 415,'Content-Type must be application/json'
+            if not hmac.compare_digest(self.headers.get(CSRF_HEADER) or '',CSRF_TOKEN): return 403,'csrf'
+        return None
+    def job_problem(self,path,payload=None,query_job=None):
+        """Запрос вкладки относится к той фиче, с которой сейчас работает сервер (аудит 2026-12-05): ID фичи — заголовок
+        X-QA-Job, поле job или ?job=. Для экспорта, скачивания, перевода и импорта он обязателен; в остальных запросах проверяется,
+        если передан."""
+        if path in JOB_FREE: return None
+        given=[str(v) for v in (self.headers.get(JOB_HEADER),query_job,payload.get('job') if isinstance(payload,dict) else None) if v is not None]
+        if not given:
+            return 'Feature ID is missing in the request (X-QA-Job). Nothing was done. Reload the page.' if path in JOB_REQUIRED else None
+        other=next((j for j in given if j!=ACTIVE_JOB),None)  # любое расхождение (заголовок, ?job=, поле job) — отказ
+        if other is not None:
+            return f'This tab shows feature {other}, but the Dashboard now works with {ACTIVE_JOB} (switched in another tab). Nothing was done. Reload the page.'
+        return None
     def do_GET(self):
-        if self.path=='/api/status':
+        from urllib.parse import parse_qs,urlsplit
+        path=self.path.split('?',1)[0];query=parse_qs(urlsplit(self.path).query)
+        bad=self.request_problem(path.startswith('/api/'),False)
+        if bad: return self.reply({'error':bad[1]},bad[0])
+        if path=='/api/status':
             return self.reply(server_status(self.server.server_address[1]))
+        if path=='/api/csrf':
+            return self.reply({'token':CSRF_TOKEN,'active_job':ACTIVE_JOB})
+        jerr=self.job_problem(path,query_job=(query.get('job') or [None])[0])
+        if jerr: return self.reply({'error':jerr,'job_mismatch':True},409)
         if not _standby['on']: touch()
         if self.path=='/':
             b=HTML.read_bytes();self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
@@ -1745,7 +1879,7 @@ class Handler(BaseHTTPRequestHandler):
             key=(parse_qs(urlsplit(self.path).query).get('key') or [None])[0]
             recover_ba_updates()
             return self.reply(qa_fix_status(key=key,history=True))
-        elif self.path=='/api/export/download':
+        elif path=='/api/export/download':
             # Выдаётся только актуальный и валидный Qase JSON; устаревший — 409 (нужно сформировать заново).
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
             st=export_status(load(DRAFT,{'cases':[]}),load(STATE,{'reviews':{}}))
@@ -1757,7 +1891,7 @@ class Handler(BaseHTTPRequestHandler):
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
             try: return self.reply({'ok':True,'projects':QI.projects(qase_hidden_projects()),'root_suite':QI.ROOT_SUITE})
             except QI.QaseError as e: return self.reply({'error':str(e)},502)
-        elif self.path=='/api/translate/download':
+        elif path=='/api/translate/download':
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
             st=translation_status(load(DRAFT,{'cases':[]}),load(STATE,{'reviews':{}}))
             if gate_error(): return self.reply({'error':gate_error()},409)
@@ -1771,7 +1905,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             n=int(self.headers.get('Content-Length','0'))
             if n>2_000_000: return self.reply({'error':'Too large'},413)
+            bad=self.request_problem(True,True)
+            if bad: return self.reply({'error':'Request rejected: '+bad[1] if bad[1]!='csrf' else 'Request rejected: the page session expired. Reload the page.','csrf':bad[1]=='csrf'},bad[0])
             payload=json.loads(self.rfile.read(n))
+            if not isinstance(payload,dict): return self.reply({'error':'JSON object expected'},400)
             if self.path=='/api/ping':
                 if payload.get('active') and not _standby['on']: touch()
                 return self.reply(server_status(self.server.server_address[1]))
@@ -1787,11 +1924,12 @@ class Handler(BaseHTTPRequestHandler):
                 print('▶ Сервер снова работает (Start server в Dashboard).',flush=True)
                 return self.reply({'ok':True,**server_status(self.server.server_address[1])})
             if not payload.get('auto'): touch()
-            if self.path in ('/api/save','/api/decision','/api/comment','/api/autosave','/api/requirements_issue','/api/requirements_resolution'):
+            if self.path in LOCKED_POST:
                 _data_lock.acquire();self._locked=True  # освобождается в finally ниже
-            if self.path in ('/api/job_select','/api/job_delete','/api/job_create') and _ba['running']:
-                what='Fix with AI' if _ba['running'].get('kind')=='qa_fix' else 'Apply & Update Test Cases'
-                return self.reply({'error':f'Test cases are being updated ({what}). Switch the feature when it finishes.'},409)
+            jerr=self.job_problem(self.path,payload)  # под _data_lock: фича не переключится между проверкой и действием
+            if jerr: return self.reply({'error':jerr,'job_mismatch':True},409)
+            if self.path in ('/api/job_select','/api/job_delete','/api/job_create') and busy_operation():
+                return self.reply({'error':f'{busy_operation()} is running. Switch the feature when it finishes.'},409)
             if self.path=='/api/job_create':
                 job=create_job(str(payload.get('id','')).strip(),payload.get('title'))
                 return self.reply({'ok':True,'job':job,'active_job':ACTIVE_JOB,'jobs':jobs_data()})
@@ -1839,6 +1977,8 @@ class Handler(BaseHTTPRequestHandler):
                 if s['session'].get('status')=='paused': s['session']['status']='active';s['session']['resumed_at']=now_iso();write(SESSION,s)
                 return self.reply({'ok':True,'session':s['session']})
             if self.path in ('/api/restart','/api/shutdown'):
+                if busy_operation():  # перезапуск убил бы фоновую операцию (импорт в Qase → дубли, аудит 2026-12-05)
+                    return self.reply({'error':f'{busy_operation()} is running. Restart or stop the server when it finishes.','busy':True},409)
                 restart=self.path=='/api/restart';_restart['requested']=restart
                 print(('⟳ Перезапуск сервера по запросу из Dashboard. ' if restart else '■ Остановка сервера по запросу из Dashboard. ')+drafts_note(),flush=True)
                 self.reply({'ok':True,'restart':restart})
@@ -1858,7 +1998,7 @@ class Handler(BaseHTTPRequestHandler):
                 qr=_ba['running']
                 if qr and qr.get('kind')=='qa_fix' and qr.get('key')==key:  # иначе результат AI молча заменил бы решение QA на Pending (Stage 6.3)
                     return self.reply({'error':f'Fix with AI is running for {key}. Approve or Needs Fix after it finishes — the result needs your review anyway.'},409)
-                rec={'status':status,'comment':str(payload.get('comment',''))[:2000], 'fingerprint':case_fingerprint(draft['cases'][i])}
+                rec={'status':status,'comment':str(payload.get('comment',''))[:2000], 'fingerprint':case_fingerprint(draft['cases'][i]),'package':package_id()}
                 if status!='approved' and (prev.get('edited') or prev.get('comment')==LEGACY_EDITED_COMMENT): rec['edited']=True
                 if status!='approved' and prev.get('qa_fix'): rec['qa_fix']=prev['qa_fix']
                 state['reviews'][key]=rec;write(STATE,state)
@@ -1929,4 +2069,5 @@ if __name__=='__main__':
     if _restart['requested']:
         # Тот же процесс/порт; браузер не открываем повторно — открытая вкладка переподключится сама.
         os.environ['QA_REVIEW_NO_BROWSER']='1'
+        os.environ['QA_REVIEW_CSRF']=CSRF_TOKEN  # открытая вкладка продолжает работать с тем же токеном
         os.execv(sys.executable,[sys.executable,str(Path(__file__).resolve())]+sys.argv[1:])

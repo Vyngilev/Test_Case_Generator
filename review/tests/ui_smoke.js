@@ -82,13 +82,13 @@
     const xLabel = qiv.imported ? '✓ In Qase (' + ((S.data.qase_import || {}).cases || []).length + ')' : qiv.changed ? '⚠ Qase copy outdated' : 'Import to Qase (' + nAppr + '/' + nTot + ')';
     ok('S1: Import to Qase (N/T) shows current N/T', xb.textContent.includes(xLabel), xb.textContent + ' ≠ ' + xLabel);
     ok('S1: Import to Qase disabled until all approved', xb.disabled === (nAppr !== nTot));
-    await of('/api/export_qase', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); click('.panel-head [data-act=reload]'); await wait(1500);
+    await of('/api/export_qase', { method: 'POST', headers: window.qaApiHeaders(), body: '{}' }); click('.panel-head [data-act=reload]'); await wait(1500);
     // RU JSON — промежуточный: после перевода или импорта в шапке только статус EN / Qase; готовность RU JSON видна в данных
     const exv = window.__qa.L.exportView(window.__qa.L.counts(S.data.draft.cases, S.data.state.reviews), S.data.export), trv = window.__qa.L.translationView(S.data.translation), qiv2 = window.__qa.L.qaseImportView(S.data.qase_import);
     ok('S1: partial export (API) → JSON ready + Download', exv.ready && (trv.state !== 'none' || qiv2.state !== 'none'
       ? !document.querySelector('[data-act=export-download]') && !/JSON ready/.test($('export-box').textContent)
       : /JSON ready/.test($('export-box').textContent) && !!document.querySelector('[data-act=export-download]')), $('export-box').textContent);
-    const dl = await of('/api/export/download'); ok('S1: download serves current JSON', dl.status === 200);
+    const dl = await of('/api/export/download', { headers: window.qaApiHeaders() }); ok('S1: download serves current JSON', dl.status === 200);
     // V2: Workspace menu, density, quick navigation, Review Insights
     click('#btn-menu'); await wait(100);
     ok('V2: workspace menu opens with server controls', !$('ws-menu').hidden && !!$('btn-restart') && !$('btn-pause') && /Auto-stop|No auto-stop/.test($('menu-srv').textContent));
@@ -214,7 +214,7 @@
     {
       const i = S.selected, k = S.data.draft.cases[i].case_key || String(i);
       const d = await (await of('/api/data')).json(); const c = JSON.parse(JSON.stringify(d.draft.cases[i])); c.title += ' (другая вкладка)';
-      const sv = await of('/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ index: i, key: k, base_fingerprint: d.fingerprints[String(i)], case: c }) });
+      const sv = await of('/api/save', { method: 'POST', headers: window.qaApiHeaders(), body: JSON.stringify({ index: i, key: k, base_fingerprint: d.fingerprints[String(i)], case: c }) });
       click('[data-act=approve-next]'); await wait(900);
       const d2 = await (await of('/api/data')).json();
       ok('Stage 5: Approve of an outdated version is rejected and not saved', sv.ok && (d2.state.reviews[String(i)] || {}).status !== 'approved' &&
