@@ -1091,11 +1091,11 @@
     const chips = (label, list) => '<div class="rq-fgroup"><span class="rq-flabel" aria-hidden="true">' + label + '</span><div class="chips" role="group" aria-label="' + label + ' filter">' + list.map(([k, l]) =>
       '<button class="chip" data-act="oq-kind" data-v="' + k + '" aria-pressed="' + (S.oq.kind === k) + '">' + l + ' <b>' + cnt(k) + '</b></button>').join('') + '</div></div>';
     root.innerHTML =
-      '<section class="oq-summary"><div class="cv-title"><div><h2>Requirements Review</h2><p class="muted small">Findings from comparing requirements and related sources. Test execution questions stay in Test Cases.</p></div><div class="row"><button class="btn sm" data-act="req-copy">Copy questions</button><button class="btn sm primary" data-act="req-export">Export Questions</button></div></div>' +
-        rqRunLine() +
+      '<section class="oq-summary"><div class="rq-top"><h2 title="Findings from comparing requirements and related sources. Test execution questions stay in Test Cases.">Requirements Review</h2>' + rqRunLine() +
         '<div class="oq-metrics" aria-label="Requirements findings"><span><b>' + sm.total + '</b> Findings</span><span><b>' + sm.open + '</b> Open</span><span class="err-t"><b>' + sm.blocking + '</b> Blocking</span><span class="ok-t"><b>' + sm.resolved + '</b> Resolved</span></div>' +
-        '<div class="cv-tools2 rq-filters">' + chips('Status', L.REQ_STATUS_FILTERS) + chips('Type', L.REQ_TYPE_FILTERS) +
-          '<label class="sr-only" for="oq-q">Search requirements findings</label><input class="input" id="oq-q" type="search" placeholder="Search ID, question, source, AC or story" value="' + esc(S.oq.q) + '" autocomplete="off"><span class="list-meta" id="oq-count"></span></div>' +
+        '<div class="row rq-actions"><button class="btn sm" data-act="req-copy">Copy questions</button><button class="btn sm primary" data-act="req-export">Export Questions</button></div></div>' +
+        '<div class="rq-filters">' + chips('Status', L.REQ_STATUS_FILTERS) + chips('Type', L.REQ_TYPE_FILTERS) +
+          '<div class="rq-search"><label class="sr-only" for="oq-q">Search requirements findings</label><input class="input" id="oq-q" type="search" placeholder="Search ID, question, source, AC or story" value="' + esc(S.oq.q) + '" autocomplete="off"><span class="list-meta" id="oq-count"></span></div></div>' +
         rqCoverage() + '</section>' +
       '<div class="oq-scroll" id="oq-scroll"></div>';
     renderQuestionTable();
@@ -1110,7 +1110,7 @@
   function rqRunLine() {
     const r = L.reviewRun(S.data && S.data.discrepancies);
     if (!r.ran) return '<p class="rq-run warn-t small">Requirements Review not run for this feature. Findings appear after a Requirements Review run (Requirements Review Only or Full Analysis).</p>';
-    return '<p class="rq-run small muted">Last run ' + esc(fmtDay(r.at) || '—') + (r.status && r.status !== 'completed' ? ' · ' + esc(r.status) : '') + ' · ' + plural(r.count, 'finding') + ' in the registry</p>';
+    return '<span class="rq-run small muted">Last run ' + esc(fmtDay(r.at) || '—') + (r.status && r.status !== 'completed' ? ' · ' + esc(r.status) : '') + '</span>';
   }
   /** Source coverage: which linked sources were read; unavailable ones are analysis limitations, not findings. */
   function rqCoverage() {

@@ -624,15 +624,23 @@ details.sec[data-sec=description]>.prose{padding:0}
 /* Discrepancy Registry */
 .questions{display:flex;flex-direction:column;gap:8px;padding:var(--s2) var(--s5) var(--s3);overflow:hidden;min-height:0;flex:1}
 @media (max-width:1024px),(max-height:639px){.questions{overflow:visible}}
-.oq-summary{display:flex;align-items:center;gap:16px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r3);padding:8px 14px;flex-wrap:wrap}
-.oq-metrics{display:flex;gap:14px;font-size:var(--fs-sm);color:var(--text-2)}
+.oq-summary{display:flex;flex-direction:column;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r3);padding:8px 12px}
+.rq-top{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap}
+.rq-top h2{font-size:var(--fs-lg);margin:0;cursor:help}
+.rq-actions{margin-left:auto;gap:6px}
+.oq-metrics{display:flex;gap:12px;font-size:var(--fs-sm);color:var(--text-2)}
 .oq-metrics b{color:var(--text);font-variant-numeric:tabular-nums}
-.rq-run{margin:0;flex-basis:100%}
-.rq-filters{flex-direction:column;align-items:stretch;justify-content:flex-start;flex-basis:100%}
-.rq-fgroup{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.rq-flabel{min-width:48px;font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-2)}
-.rq-filters .input{align-self:flex-start}
-.rq-cov{flex-basis:100%;font-size:var(--fs-sm)}
+.rq-run{margin:0;white-space:nowrap}
+p.rq-run{flex-basis:100%}
+.rq-filters{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+.rq-fgroup{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.rq-flabel{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--text-2)}
+.rq-filters .chips{gap:4px}
+.rq-filters .chip{height:24px;padding:0 8px;gap:4px;font-size:var(--fs-xs)}
+.rq-search{display:flex;align-items:center;gap:8px;margin-left:auto}
+.rq-search .input{width:220px;min-height:28px;height:28px;font-size:var(--fs-sm)}
+.rq-search .list-meta{white-space:nowrap;font-size:var(--fs-xs)}
+.rq-cov{font-size:var(--fs-sm)}
 .rq-cov summary{cursor:pointer}
 .rq-cov-list{margin:6px 0 0;padding-left:18px;display:grid;gap:6px}
 .rq-cov-list a{font-size:var(--fs-xs)}
