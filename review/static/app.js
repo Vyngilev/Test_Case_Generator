@@ -1087,12 +1087,13 @@
   function renderQuestions() {
     const root = $('view-questions'); if (!root) return;
     if (S.loadError) { root.innerHTML = '<div class="notice err">Data not loaded: ' + esc(S.loadError) + '</div>'; return; }
-    const all = questions(), cnt = k => L.filterDiscrepancies(all, { kind: k }).length, sm = L.requirementsSummary(all);
-    const chips = (label, list) => '<div class="rq-fgroup"><span class="rq-flabel" aria-hidden="true">' + label + '</span><div class="chips" role="group" aria-label="' + label + ' filter">' + list.map(([k, l]) =>
+    const all = questions(), cnt = k => L.filterDiscrepancies(all, { kind: k }).length;
+    // Нулевые чипы скрыты (кроме All / Open / Blocking и выбранного): числа те же, что в фильтре, без шума.
+    const keep = k => ['all', 'open', 'blocking'].includes(k) || S.oq.kind === k || cnt(k) > 0;
+    const chips = (label, list) => '<div class="rq-fgroup"><span class="rq-flabel" aria-hidden="true">' + label + '</span><div class="chips" role="group" aria-label="' + label + ' filter">' + list.filter(([k]) => keep(k)).map(([k, l]) =>
       '<button class="chip" data-act="oq-kind" data-v="' + k + '" aria-pressed="' + (S.oq.kind === k) + '">' + l + ' <b>' + cnt(k) + '</b></button>').join('') + '</div></div>';
     root.innerHTML =
       '<section class="oq-summary"><div class="rq-top"><h2><span title="Findings from comparing requirements and related sources. Test execution questions stay in Test Cases.">Requirements Review</span></h2>' + rqRunLine() +
-        '<div class="oq-metrics" aria-label="Requirements findings"><span><b>' + sm.total + '</b> Findings</span><span><b>' + sm.open + '</b> Open</span><span class="err-t"><b>' + sm.blocking + '</b> Blocking</span><span class="ok-t"><b>' + sm.resolved + '</b> Resolved</span></div>' +
         '<div class="row rq-actions"><button class="btn sm" data-act="req-copy">Copy questions</button><button class="btn sm primary" data-act="req-export">Export Questions</button></div></div>' +
         '<div class="rq-filters">' + chips('Status', L.REQ_STATUS_FILTERS) + chips('Type', L.REQ_TYPE_FILTERS) +
           '<div class="rq-search"><label class="sr-only" for="oq-q">Search requirements findings</label><input class="input" id="oq-q" type="search" placeholder="Search ID, question, source, AC or story" value="' + esc(S.oq.q) + '" autocomplete="off"><span class="list-meta" id="oq-count"></span></div></div>' +
@@ -1102,9 +1103,11 @@
   }
   /** One chip per source kind with a count (Wiki ×2), not a repeated chip per quoted fragment. */
   function srcChips(sources) {
-    const n = new Map(); (sources || []).forEach(s => { const k = (L.SOURCE_LABEL || {})[s.kind] || s.kind || 'Source'; n.set(k, (n.get(k) || 0) + 1); });
-    return [...n].map(([k, c]) => '<span class="ev-chip">' + esc(k) + (c > 1 ? ' ×' + c : '') + '</span>').join('');
+    const n = new Map(); (sources || []).forEach(s => { const k = s.kind || 'unknown'; n.set(k, (n.get(k) || 0) + 1); });
+    return [...n].map(([k, c]) => '<span class="ev-chip" title="' + esc((L.SOURCE_LABEL || {})[k] || k) + '">' + esc(SRC_SHORT[k] || (L.SOURCE_LABEL || {})[k] || k) + (c > 1 ? ' ×' + c : '') + '</span>').join('');
   }
+  const SRC_SHORT = { story: 'US', acceptance_criteria: 'AC', business_analysis: 'BA', implementation: 'UI', document: 'Doc', unknown: '?' };
+  const fmtStamp = v => { const s = String(v || ''), t = /T(\d{2}:\d{2})/.exec(s); return fmtDay(s) + (t ? ' ' + t[1] : ''); };
   const fmtDay = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? m[3] + '.' + m[2] + '.' + m[1] : String(v || ''); };
   /** «Was Requirements Review run for this feature?» — an empty list must not look the same as a run with zero findings. */
   function rqRunLine() {
@@ -1136,51 +1139,78 @@
       : '<div class="empty"><b>No requirements findings yet.</b><br>Run Requirements Review Only or Full Analysis; test cases are not required. Test case open questions stay in Test Cases.</div>'; return; }
     if (!list.length) { sc.innerHTML = '<div class="empty">No requirements findings match the search or filters.</div>'; return; }
     const st = g => g.status.replaceAll('_', ' ');
-    sc.innerHTML = '<table class="tm oq-tbl"><thead><tr><th scope="col" class="c-oid">ID</th><th scope="col" class="c-oq">Question / Title</th><th scope="col" class="c-otype">Type</th><th scope="col" class="c-osev">Severity</th><th scope="col" class="c-oown">Owner</th><th scope="col" class="c-ost">Status</th><th scope="col" class="c-osrc">Sources</th></tr></thead><tbody>' +
-      list.map(g => '<tr class="' + (g.blocks_development ? 'oq-conflict' : '') + '"><td class="c-oid"><b class="mono">' + esc(g.id) + '</b></td><td><details class="rq-detail" data-rq="' + esc(g.id) + '"' + (S.rqOpen[g.id] ? ' open' : '') + '><summary><b>' + esc(g.title || g.question || g.texts[0] || '—') + '</b>' + (g.title && g.question ? '<span class="rq-sub">' + esc(g.question) + '</span>' : '') + '</summary></details></td>' +
-        '<td>' + esc(g.typeLabel || (L.ISSUE_TYPE_LABEL || {})[g.type] || g.type) + '</td><td>' + (g.severity ? '<span class="sev-pill dq-' + esc(g.severity) + '">' + esc(g.severity) + '</span>' : '<span class="dash" title="Not rated: set after a Requirements Review run">—</span>') + (g.blocks_development ? '<small class="err-t"> Blocking</small>' : '') + '</td><td>' + esc((g.owner_roles || []).join(', ') || '—') + '</td><td>' + esc(st(g)) +
+    // Открытые блокирующие — первыми (стабильная сортировка сохраняет порядок внутри групп).
+    const blk = g => !L.CLOSED_REQ_STATUS.includes(g.status) && (g.blocks_development || g.severity === 'blocking');
+    const rows = list.map((g, i) => [g, i]).sort((a, b) => (blk(b[0]) - blk(a[0])) || (a[1] - b[1])).map(x => x[0]);
+    const rowCls = g => blk(g) ? 'oq-blocking' : (g.blocks_development ? 'oq-conflict' : '');
+    sc.innerHTML = '<table class="tm oq-tbl"><thead><tr><th scope="col" class="c-oid">ID</th><th scope="col" class="c-oq">Question / Title</th><th scope="col" class="c-otype">Type</th><th scope="col" class="c-osev">Severity</th><th scope="col" class="c-ost">Status</th><th scope="col" class="c-osrc">Sources</th></tr></thead><tbody>' +
+      rows.map(g => '<tr class="' + rowCls(g) + '"><td class="c-oid"><b class="mono">' + esc(g.id) + '</b></td><td><details class="rq-detail" data-rq="' + esc(g.id) + '"' + (S.rqOpen[g.id] ? ' open' : '') + '><summary><b>' + esc(g.title || g.question || g.texts[0] || '—') + '</b></summary></details></td>' +
+        '<td>' + esc(g.typeLabel || (L.ISSUE_TYPE_LABEL || {})[g.type] || g.type) + '</td><td>' + (g.severity ? '<span class="sev-pill dq-' + esc(g.severity) + '">' + esc(g.severity) + '</span>' : '<span class="dash" title="Not rated: set after a Requirements Review run">—</span>') + (g.blocks_development ? '<small class="err-t"> Blocking</small>' : '') + '</td><td>' + esc(st(g)) +
         (g.needs_reconfirmation ? '<small class="warn-t rq-flag">reconfirm</small>' : '') + (L.testUpdateView(g).pending ? '<small class="warn-t rq-flag">cases not updated</small>' : '') + '</td><td>' + srcChips(g.sources) + '</td></tr>' +
-        (S.rqOpen[g.id] ? '<tr class="rq-card-row' + (g.blocks_development ? ' oq-conflict' : '') + '"><td></td><td colspan="6">' + reqCard(g) + '</td></tr>' : '')).join('') +
+        (S.rqOpen[g.id] ? '<tr class="rq-card-row ' + rowCls(g) + '"><td></td><td colspan="5">' + reqCard(g) + '</td></tr>' : '')).join('') +
       '</tbody></table>' + (list.some(g => !g.explicit) ? '<p class="tbl-note">Rows without severity come from AC analysis notes (CONFLICT / NEEDS_CLARIFICATION); a Requirements Review run turns them into findings with sources.</p>' : '');
   }
   const safeUrl = u => /^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '';
   const marked = (text, values) => L.highlightParts(text, values).map(p => p.hit ? '<mark class="rq-val">' + esc(p.t) + '</mark>' : esc(p.t)).join('');
-  function rqSource(s) {
-    const url = safeUrl(s.url), kind = (L.SOURCE_LABEL || {})[s.kind] || s.kind || 'Source';
-    const head = '<div class="rq-src-h"><b>' + esc(kind) + '</b>' + (s.label && s.label !== kind ? '<span>' + esc(s.label) + '</span>' : '') +
-      (s.ref && s.ref !== s.url ? '<span class="mono">' + esc(s.ref) + '</span>' : '') + (s.version ? '<span class="muted">' + esc(s.version) + '</span>' : '') +
-      (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Open ↗</a>' : '') + '</div>';
-    const body = s.quote ? '<span class="rq-kind q">Quote</span><blockquote>' + marked(s.quote, s.values) + '</blockquote>'
-      : s.visual_description ? '<span class="rq-kind ai" title="Written by the AI from the design. Not a quote.">AI description of design</span><p class="rq-ai">' + marked(s.visual_description, s.values) + '</p>'
+  const AI_LABEL = { implementation: ['AI description of screenshot', 'Written by the AI from a screenshot of the current build. Not a quote.'],
+    figma: ['AI description of design', 'Written by the AI from the design. Not a quote.'] };
+  /** Источник (или несколько с одинаковой цитатой): одна строка меты, ссылка-иконка, цитата или AI-описание. */
+  function rqSource(grp) {
+    const s = grp[0], kinds = [...new Set(grp.map(x => (L.SOURCE_LABEL || {})[x.kind] || x.kind || 'Source'))];
+    const meta = grp.map(x => [x.label && !kinds.includes(x.label) ? x.label : '', x.ref && x.ref !== x.url ? x.ref : '', x.version ? fmtDay(x.version) : ''].filter(Boolean).join(' · ')).filter(Boolean);
+    const links = grp.map(x => safeUrl(x.url)).filter(Boolean).map((u, i, a) => '<a class="rq-open" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer" title="Open source' + (a.length > 1 ? ' ' + (i + 1) : '') + '" aria-label="Open source">↗</a>').join('');
+    const head = '<div class="rq-src-h"><b>' + esc(kinds.join(' + ')) + '</b>' + (grp.length > 1 ? '<span class="rq-same">same wording</span>' : '') + '<span class="rq-links">' + links + '</span></div>' +
+      (meta.length ? '<div class="rq-src-m" title="' + esc(meta.join('\n')) + '">' + meta.map(esc).join('<br>') + '</div>' : '');
+    const ai = AI_LABEL[s.kind] || ['AI description', 'Written by the AI. Not a quote.'];
+    const body = s.quote ? '<blockquote>' + marked(s.quote, s.values) + '</blockquote>'
+      : s.visual_description ? '<span class="rq-kind ai" title="' + ai[1] + '">' + ai[0] + '</span><p class="rq-ai">' + marked(s.visual_description, s.values) + '</p>'
       : '<p class="dash">No requirement text recorded for this source.</p>';
     return '<div class="rq-src">' + head + body + '</div>';
   }
+  /** Источники с одинаковой цитатой (Wiki и User Story слово в слово) показываются одной карточкой. */
+  function groupSources(list) {
+    const out = [], by = new Map();
+    list.forEach(s => { const k = s.quote ? String(s.quote).replace(/\s+/g, ' ').trim().toLowerCase() : ''; if (k && by.has(k)) by.get(k).push(s); else { const g = [s]; out.push(g); if (k) by.set(k, g); } });
+    return out;
+  }
+  /** «Ожидаемо» (требования) vs «Фактически» (сборка), если есть обе стороны; иначе — обычная сетка. */
+  function rqSources(list) {
+    if (!list.length) return '';
+    const act = list.filter(s => s.kind === 'implementation'), exp = list.filter(s => s.kind !== 'implementation');
+    const col = (t, xs) => '<div class="rq-col"><span class="rq-col-h">' + t + '</span>' + groupSources(xs).map(rqSource).join('') + '</div>';
+    return '<section><small>Source comparison</small>' + (act.length && exp.length
+      ? '<div class="rq-vs">' + col('Expected', exp) + '<span class="rq-vs-sep" aria-hidden="true">vs</span>' + col('Actual', act) + '</div>'
+      : '<div class="rq-sources">' + groupSources(list).map(rqSource).join('') + '</div>') + '</section>';
+  }
   function reqCard(g) {
     const stories = L.issueStories(g), tu = L.testUpdateView(g), resolved = g.status === 'resolved' && !!String(g.decision || '').trim();
-    const edit = S.rqEdit[g.id], typeLabel = g.typeLabel || (L.ISSUE_TYPE_LABEL || {})[g.type] || g.type;
+    const edit = S.rqEdit[g.id];
     const ctxLabel = { discrepancy: 'Difference', missing_requirement: 'What is missing', ambiguity: 'Why it is ambiguous', untestable_requirement: 'Why it cannot be verified' }[g.issue_type || g.type] || 'Context';
-    const head = '<div class="rq-head"><b class="mono">' + esc(g.id) + '</b>' + stories.map(x => '<span class="mono rq-us">' + esc(x) + '</span>').join('') +
-      '<span class="pill">' + esc(typeLabel) + '</span><span class="pill ' + (resolved ? 'approved' : '') + '">' + esc(g.status.replaceAll('_', ' ')) + '</span>' +
-      (g.needs_reconfirmation ? '<span class="pill warn">Needs reconfirmation</span>' : '') + (tu.label ? '<span class="pill ' + (tu.pending ? 'warn' : 'approved') + '">' + esc(tu.label) + '</span>' : '') + '</div>';
-    const sources = (g.sources || []).length ? '<section><small>Source comparison</small><div class="rq-sources">' + g.sources.map(rqSource).join('') + '</div></section>' : '';
+    // ID, тип, статус и заголовок уже в строке таблицы — в карточке только то, чего там нет.
+    const flags = stories.map(x => '<span class="mono rq-us">' + esc(x) + '</span>').join('') +
+      (g.needs_reconfirmation ? '<span class="pill warn">Needs reconfirmation</span>' : '') + (tu.label ? '<span class="pill ' + (tu.pending ? 'warn' : 'approved') + '">' + esc(tu.label) + '</span>' : '');
+    const head = '<div class="rq-head">' + flags + rqCases(g) + rqTriage(g) + '</div>';
     const ctx = g.context ? '<section><small>' + ctxLabel + '</small><p>' + esc(g.context) + '</p></section>' : '';
     const q = '<section class="rq-q"><div class="rq-q-h"><small>Question to BA</small><button class="btn sm" data-act="rq-copy-one" data-id="' + esc(g.id) + '">⧉ Copy question</button></div><p>' + esc(g.question || g.title || '') + '</p>' +
       ((g.impact || []).length ? '<p class="muted small">Impact: ' + g.impact.map(esc).join(' · ') + '</p>' : '') + '</section>';
-    return '<div class="req-card rq2">' + head + (g.title && g.title !== g.question ? '<h4 class="rq-title">' + esc(g.title) + '</h4>' : '') + sources + ctx + q + rqResolution(g, resolved, edit, tu) + rqCases(g) + rqTriage(g) + '</div>';
+    return '<div class="req-card rq2">' + head + rqSources(g.sources || []) + ctx + q + rqResolution(g, resolved, edit, tu) + '</div>';
   }
   function rqResolution(g, resolved, edit, tu) {
     if (!g.explicit) return '<section class="rq-res"><p class="muted small">From AC analysis notes. A decision is recorded after a Requirements Review run adds this finding to the registry.</p></section>';
     const hist = L.decisionHistory(g).filter(h => h.from), histHtml = hist.length ? '<details class="rq-hist"><summary>Previous decisions (' + hist.length + ')</summary>' +
-      hist.map(h => '<div><span class="muted small">Replaced ' + esc(String(h.at).replace('T', ' ').slice(0, 16)) + (h.version ? ' by v' + h.version : '') + '</span><p>' + esc(h.from) + '</p></div>').join('') + '</details>' : '';
+      hist.map(h => '<div><span class="muted small">Replaced ' + esc(fmtStamp(h.at)) + (h.version ? ' by v' + h.version : '') + '</span><p>' + esc(h.from) + '</p></div>').join('') + '</details>' : '';
     const reconf = g.needs_reconfirmation ? '<div class="notice warn-n">Sources changed after this decision. Reconfirm it with BA, then Edit resolution and apply it again. Export stays blocked until then; the current decision stays in force.</div>' : '';
     const id = esc(g.id), busy = !!(S.data && ((S.data.ba_update && S.data.ba_update.running) || (S.data.qa_fix && S.data.qa_fix.running)));
     if (resolved && !edit) {
       const ref = String(g.decision_ref || ''), url = safeUrl(ref);
-      return '<section class="rq-res"><div class="rq-q-h"><small>Agreed Implementation' + (g.decision_version ? ' · v' + g.decision_version : '') + (g.decided_at ? ' · ' + esc(String(g.decided_at).replace('T', ' ').slice(0, 16)) : '') + '</small>' +
+      return '<section class="rq-res"><div class="rq-q-h"><small>Agreed Implementation' + (g.decision_version ? ' · v' + g.decision_version : '') + (g.decided_at ? ' · ' + esc(fmtStamp(g.decided_at)) : '') + '</small>' +
         (tu.running ? '' : '<button class="btn sm" data-act="rq-edit" data-id="' + id + '">Edit resolution</button>') + '</div>' + reconf +
         '<p class="rq-decision-text">' + esc(g.decision) + '</p>' + (ref ? '<p class="small">Decision reference: ' + (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(ref) + '</a>' : esc(ref)) + '</p>' : '') +
         rqUpdate(g, tu, busy) + histHtml + '</section>';
     }
+    // Пока BA не ответил, форма свёрнута в одну кнопку; черновик (S.rqEdit) раскрывает её.
+    if (!edit && !resolved) return '<section class="rq-res rq-res-c">' + reconf + '<div class="row"><button class="btn sm" data-act="rq-edit" data-id="' + id + '">Record BA decision ▸</button>' +
+      '<span class="muted small">When BA / PO / Designer answers: record the agreed behavior and update the affected test cases.</span></div>' + histHtml + '</section>';
     const d = edit || { decision: g.decision || '', ref: g.decision_ref || '' }, ok = L.validResolution(d.decision);
     const dis = (ok && !busy) ? '' : ' disabled title="' + (busy ? 'Another test case update is running' : 'Enter the agreed implementation first') + '"';
     return '<section class="rq-res rq-form" data-id="' + id + '"><small>Agreed Implementation</small>' + reconf +
@@ -1188,8 +1218,8 @@
       '<label class="rq-ref-l">Decision Reference <span class="muted">(optional)</span><input class="input rq-ref" data-id="' + id + '" value="' + esc(d.ref) + '" placeholder="Link to Azure DevOps comment, Wiki or chat message"></label>' +
       '<div class="row"><button class="btn primary sm" data-act="rq-apply" data-id="' + id + '"' + dis + '>Apply &amp; Update Test Cases</button>' +
       '<button class="btn sm" data-act="rq-save" data-id="' + id + '"' + (ok ? '' : ' disabled title="Enter the agreed implementation first"') + '>Save resolution only</button>' +
-      (resolved ? '<button class="btn sm ghost" data-act="rq-cancel" data-id="' + id + '">Cancel</button>' : '') + '</div>' +
-      '<p class="muted small">Apply saves the decision (Resolved, new version) and updates the affected test cases with AI Generator → Python validation → AI Reviewer. Changed cases go back to QA review.</p>' + histHtml + '</section>';
+      '<button class="btn sm ghost" data-act="rq-cancel" data-id="' + id + '">Cancel</button>' +
+      '<span class="rq-info" tabindex="0" role="note" title="Apply saves the decision (Resolved, new version) and updates the affected test cases with AI Generator → Python validation → AI Reviewer. Changed cases go back to QA review. Save resolution only does not touch test cases.">ⓘ</span></div>' + histHtml + '</section>';
   }
   /** Блок актуализации тест-кейсов (test_update): состояние, итог, ошибки, Retry. */
   function rqUpdate(g, tu, busy) {
@@ -1222,16 +1252,16 @@
     const list = L.affectedCases(g, cases(), reviews()), tu = L.testUpdateView(g), mark = new Map();
     tu.changed.forEach(k => mark.set(String(k), 'changed')); tu.created.forEach(k => mark.set(String(k), 'new')); tu.removals.forEach(r => mark.set(String(r.key), 'removal proposed'));
     cases().forEach((c, i) => { const k = String(c.case_key || i); if (mark.has(k) && !list.some(x => x.key === k)) list.push({ index: i, key: k, title: c.title || '', status: L.statusOf(reviews(), i), via: 'update' }); });
-    return '<section><small>Affected test cases (' + list.length + ')</small>' + (list.length ? '<div class="rq-cases">' + list.map(x =>
-      '<div class="rq-case"><button class="tc-link mono" data-act="open-case" data-i="' + x.index + '" title="Open the test case">' + esc(x.key) + '</button><span class="rq-case-t">' + esc(x.title) + '</span><span class="rq-case-p">' +
-      (mark.has(x.key) ? '<span class="pill warn">' + esc(mark.get(x.key)) + '</span>' : '') + '<span class="pill ' + esc(x.status) + '">' + esc(L.STATUS_LABEL[x.status] || x.status) + '</span></span></div>').join('') + '</div>'
-      : '<p class="muted">No linked test cases: this question has no AC or test case links. Apply &amp; Update still checks whether a new scenario is needed.</p>') + '</section>';
+    if (!list.length) return '<span class="rq-cases-c muted small" title="This question has no AC or test case links. Apply &amp; Update still checks whether a new scenario is needed.">No linked test cases</span>';
+    return '<span class="rq-cases-c"><span class="muted small">Cases:</span>' + list.map(x =>
+      '<button class="rq-case-chip" data-act="open-case" data-i="' + x.index + '" title="' + esc(x.key + ' — ' + x.title) + '"><span class="mono">' + esc(x.key) + '</span>' +
+      (mark.has(x.key) ? '<span class="pill warn">' + esc(mark.get(x.key)) + '</span>' : '') + '<span class="pill ' + esc(x.status) + '">' + esc(L.STATUS_LABEL[x.status] || x.status) + '</span></button>').join('') + '</span>';
   }
   function rqTriage(g) {
     if (!g.explicit) return '';
     const opts = (vals, cur) => vals.map(v => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(v.replaceAll('_', ' ')) + '</option>').join('');
     const statuses = (L.REQ_STATUS || []).filter(v => v !== 'resolved' || g.status === 'resolved');
-    return '<details class="req-edit rq-triage"><summary>Triage: severity and status</summary><div class="row"><label>Severity<select class="select req-severity">' + opts(['blocking', 'major', 'minor'], g.severity) + '</select></label><label>Status<select class="select req-status">' + opts(statuses, g.status) + '</select></label></div>' +
+    return '<details class="req-edit rq-triage"><summary>Severity &amp; status</summary><div class="row"><label>Severity<select class="select req-severity">' + opts(['blocking', 'major', 'minor'], g.severity) + '</select></label><label>Status<select class="select req-status">' + opts(statuses, g.status) + '</select></label></div>' +
       '<label>Rationale (required for Accepted Risk and Rejected)<textarea class="input req-decision" rows="2">' + esc(['accepted_risk', 'rejected'].includes(g.status) ? g.decision || '' : '') + '</textarea></label><button class="btn sm" data-act="req-save" data-id="' + esc(g.id) + '">Save triage</button></details>';
   }
   function refinementText() {
