@@ -1193,7 +1193,8 @@
     const ctx = g.context ? '<section><small>' + ctxLabel + '</small><p>' + esc(g.context) + '</p></section>' : '';
     const q = '<section class="rq-q"><div class="rq-q-h"><small>Question to BA</small><button class="btn sm" data-act="rq-copy-one" data-id="' + esc(g.id) + '">⧉ Copy question</button></div><p>' + esc(g.question || g.title || '') + '</p>' +
       ((g.impact || []).length ? '<p class="muted small">Impact: ' + g.impact.map(esc).join(' · ') + '</p>' : '') + '</section>';
-    return '<div class="req-card rq2">' + head + rqSources(g.sources || []) + ctx + q + rqResolution(g, resolved, edit, tu) + '</div>';
+    const collapse = '<div class="rq-foot"><button class="btn sm ghost" data-act="rq-collapse" data-id="' + esc(g.id) + '">▴ Collapse</button></div>';
+    return '<div class="req-card rq2">' + head + rqSources(g.sources || []) + ctx + q + rqResolution(g, resolved, edit, tu) + collapse + '</div>';
   }
   function rqResolution(g, resolved, edit, tu) {
     if (!g.explicit) return '<section class="rq-res"><p class="muted small">From AC analysis notes. A decision is recorded after a Requirements Review run adds this finding to the registry.</p></section>';
@@ -1412,6 +1413,11 @@
 
   // ---------------- Events ----------------
   document.addEventListener('click', async e => {
+    // Requirements Review: вся строка находки (не только заголовок) раскрывает / сворачивает карточку.
+    const rqRow = e.target.closest('.oq-tbl tbody tr:not(.rq-card-row)');
+    if (rqRow && !e.target.closest('summary, a, button, input, select, textarea, label')) {
+      const d = rqRow.querySelector('details.rq-detail[data-rq]'); if (d && !String(getSelection() || '')) { d.open = !d.open; return; }
+    }
     const t = e.target.closest('[data-act]'); if (!t || t.disabled) return;
     const a = t.dataset.act;
     if (t.closest('#ws-menu') && !['density'].includes(a)) toggleMenu(false);
@@ -1438,6 +1444,7 @@
       case 'rq-copy-one': copyOneQuestion(t.dataset.id); break;
       case 'rq-save': saveResolution(t); break;
       case 'rq-edit': { const g = questions().find(x => x.id === t.dataset.id); if (g) { S.rqEdit[g.id] = { decision: g.decision || '', ref: g.decision_ref || '' }; S.rqOpen[g.id] = true; renderQuestionTable(); const f = document.getElementById('rq-dec-' + g.id); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } } break; }
+      case 'rq-collapse': { const id = t.dataset.id; delete S.rqOpen[id]; renderQuestionTable(); const d = document.querySelector('details.rq-detail[data-rq="' + CSS.escape(id) + '"]'); if (d) d.closest('tr').scrollIntoView({ block: 'nearest' }); break; }
       case 'rq-cancel': delete S.rqEdit[t.dataset.id]; renderQuestionTable(); break;
       case 'rq-nochange': markNoTestChanges(t); break;
       case 'rq-apply': applyUpdate(t); break;
