@@ -559,6 +559,14 @@ def requirements():
                       'reason':reason,'conflict':any(m.lower() in reason.lower() for m in DISPUTED_MARKERS)})
     return {'source':ac_doc.get('source',''),'items':items}
 
+COVERAGE_FIELDS=('id','type','ref','status','relevance','note','blocks','depth')
+def source_coverage():
+    """Linked-source statuses of the active feature (work/source_registry.json, read only) for Requirements Review →
+    Source coverage. An unavailable source is an analysis limitation, not a finding. No registry → empty list."""
+    doc=load(job_base(ACTIVE_JOB)/'work/source_registry.json',{})
+    rows=doc.get('sources') if isinstance(doc,dict) else None
+    return [{k:s.get(k) for k in COVERAGE_FIELDS} for s in (rows if isinstance(rows,list) else []) if isinstance(s,dict)]
+
 def export_fingerprint(draft,state):
     """Отпечаток всех кейсов и решений QA: любое изменение содержания или решения делает экспорт устаревшим."""
     rv=state.get('reviews',{})
@@ -1568,7 +1576,7 @@ class Handler(BaseHTTPRequestHandler):
             draft=load(DRAFT,{'project':'','cases':[]}); state=load(STATE,{'reviews':{}}); ai=load(AI_REVIEWS,{})
             rv=reviews_by_index(draft,state)
             discrepancies=load(DISCREPANCIES,{'items':[]})
-            self.reply({'draft':draft,'state':{'reviews':rv},'ba_changes':ba_changes(draft),'fingerprints':{str(i):case_fingerprint(c) for i,c in enumerate(draft.get('cases',[]))},'removed_cases':[{f:x.get(f) for f in ('key','qase_id','removed_at','reason','issue','decision_version','qa_comment')}|{'title':(x.get('case') or {}).get('title')} for x in (load(job_base(ACTIVE_JOB)/'output/removed_cases.json',{'cases':[]}).get('cases') or []) if isinstance(x,dict)],'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'requirements':requirements(),'discrepancies':discrepancies,'session':load_session(),'export':export_status(draft,state),'translation':translation_status(draft,state),'qase_import':qimport_status(draft,state),'requirements_gate':requirements_gate(),'ba_update':{'running':_ba['running'] if (_ba['running'] or {}).get('kind')!='qa_fix' else None,'removals':pending_removals()},'qa_fix':qa_fix_status(),'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
+            self.reply({'draft':draft,'state':{'reviews':rv},'ba_changes':ba_changes(draft),'fingerprints':{str(i):case_fingerprint(c) for i,c in enumerate(draft.get('cases',[]))},'removed_cases':[{f:x.get(f) for f in ('key','qase_id','removed_at','reason','issue','decision_version','qa_comment')}|{'title':(x.get('case') or {}).get('title')} for x in (load(job_base(ACTIVE_JOB)/'output/removed_cases.json',{'cases':[]}).get('cases') or []) if isinstance(x,dict)],'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'requirements':requirements(),'discrepancies':discrepancies,'source_coverage':source_coverage(),'session':load_session(),'export':export_status(draft,state),'translation':translation_status(draft,state),'qase_import':qimport_status(draft,state),'requirements_gate':requirements_gate(),'ba_update':{'running':_ba['running'] if (_ba['running'] or {}).get('kind')!='qa_fix' else None,'removals':pending_removals()},'qa_fix':qa_fix_status(),'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
         elif self.path.split('?',1)[0]=='/api/qa_fix':
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
             from urllib.parse import parse_qs,urlsplit

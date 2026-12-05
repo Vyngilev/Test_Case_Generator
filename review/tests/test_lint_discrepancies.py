@@ -24,6 +24,16 @@ def run(items):
     return lint_cases.lint_discrepancies({'schema_version': 2, 'items': items}, AC, REQ, {'TC-1'})
 
 
+class TestReviewRunWarning(unittest.TestCase):
+    def test_warns_only_when_cases_exist_without_a_run(self):
+        w = lint_cases.review_run_warnings({'items': []}, {'TC-1'})
+        self.assertEqual(len(w), 1); self.assertIn('не выполнялся', w[0])
+        self.assertEqual(lint_cases.review_run_warnings({'analysis': {'analyzed_at': '2026-12-05'}, 'items': []}, {'TC-1'}), [], 'a run with zero findings is fine')
+        self.assertEqual(lint_cases.review_run_warnings({'items': []}, set()), [], 'no cases yet → no warning')
+        self.assertEqual(lint_cases.review_run_warnings(None, {'TC-1'}), [], 'missing file is reported by lint_discrepancies')
+        self.assertEqual(len(lint_cases.review_run_warnings({'analysis': {}, 'items': []}, {'TC-1'})), 1)
+
+
 class TestLintDiscrepancies(unittest.TestCase):
     def test_valid_registry_and_shipped_example(self):
         self.assertEqual(run([item()]), ([], []))

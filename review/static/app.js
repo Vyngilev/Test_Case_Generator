@@ -586,7 +586,7 @@
     const un = v.unapplied.length ? '<div class="qf-list qf-un"><span class="lbl">Unapplied requests — check before Approve</span><ul>' + v.unapplied.map(u => '<li>✗ ' + esc(u.request) + ' — <b>' + esc(u.text) + '</b>' + (u.detail ? '<div class="muted small">' + esc(u.detail) + '</div>' : '') + '</li>').join('') + '</ul></div>' : '';
     return ap + un;
   }
-  const issueRef = src => { const q = questions().find(x => String(src).includes(x.id)); return q ? '<button class="tc-link mono" data-act="goto-issue" data-id="' + esc(q.id) + '" title="Open in Requirements Review">' + esc(src) + '</button>' : '<code>' + esc(src) + '</code>'; };
+  const issueRef = src => { const q = L.findIssueRef(questions(), src); return q ? '<button class="tc-link mono" data-act="goto-issue" data-id="' + esc(q.id) + '" title="Open in Requirements Review">' + esc(src) + '</button>' : '<code>' + esc(src) + '</code>'; };
   function qfPanel(i) {
     const k = keyOf(i), latest = qfLatest(i);
     if (!latest || latest.status === 'cancelled' || S.qf.hide[latest.run_id]) return '<div id="qf-panel"></div>' + qfDiffBlock(i);
@@ -1057,28 +1057,56 @@
     const root = $('view-questions'); if (!root) return;
     if (S.loadError) { root.innerHTML = '<div class="notice err">Data not loaded: ' + esc(S.loadError) + '</div>'; return; }
     const all = questions(), cnt = k => L.filterDiscrepancies(all, { kind: k }).length, sm = L.requirementsSummary(all);
+    const chips = (label, list) => '<div class="rq-fgroup"><span class="rq-flabel" aria-hidden="true">' + label + '</span><div class="chips" role="group" aria-label="' + label + ' filter">' + list.map(([k, l]) =>
+      '<button class="chip" data-act="oq-kind" data-v="' + k + '" aria-pressed="' + (S.oq.kind === k) + '">' + l + ' <b>' + cnt(k) + '</b></button>').join('') + '</div></div>';
     root.innerHTML =
-      '<section class="oq-summary"><div class="cv-title"><div><h2>Requirements Review</h2><p class="muted small">Questions to resolve before development. Test execution questions remain in Test Cases.</p></div><div class="row"><button class="btn sm" data-act="req-copy">Copy questions</button><button class="btn sm primary" data-act="req-export">Export Questions</button></div></div>' +
-        '<div class="oq-metrics"><span><b>' + sm.total + '</b> Total Issues</span><span><b>' + sm.open + '</b> Open</span><span class="err-t"><b>' + sm.blocking + '</b> Blocking</span><span class="ok-t"><b>' + sm.resolved + '</b> Resolved</span></div>' +
-        '<div class="cv-tools2"><div class="chips" role="group" aria-label="Requirements issue filter">' + L.REQ_FILTERS.map(([k, l]) =>
-          '<button class="chip" data-act="oq-kind" data-v="' + k + '" aria-pressed="' + (S.oq.kind === k) + '">' + l + ' <b>' + cnt(k) + '</b></button>').join('') + '</div>' +
-          '<label class="sr-only" for="oq-q">Search requirements issues</label><input class="input" id="oq-q" type="search" placeholder="Search ID, question, source, AC or story" value="' + esc(S.oq.q) + '" autocomplete="off"><span class="list-meta" id="oq-count"></span></div></section>' +
+      '<section class="oq-summary"><div class="cv-title"><div><h2>Requirements Review</h2><p class="muted small">Findings from comparing requirements and related sources. Test execution questions stay in Test Cases.</p></div><div class="row"><button class="btn sm" data-act="req-copy">Copy questions</button><button class="btn sm primary" data-act="req-export">Export Questions</button></div></div>' +
+        rqRunLine() +
+        '<div class="oq-metrics" aria-label="Requirements findings"><span><b>' + sm.total + '</b> Findings</span><span><b>' + sm.open + '</b> Open</span><span class="err-t"><b>' + sm.blocking + '</b> Blocking</span><span class="ok-t"><b>' + sm.resolved + '</b> Resolved</span></div>' +
+        '<div class="cv-tools2 rq-filters">' + chips('Status', L.REQ_STATUS_FILTERS) + chips('Type', L.REQ_TYPE_FILTERS) +
+          '<label class="sr-only" for="oq-q">Search requirements findings</label><input class="input" id="oq-q" type="search" placeholder="Search ID, question, source, AC or story" value="' + esc(S.oq.q) + '" autocomplete="off"><span class="list-meta" id="oq-count"></span></div>' +
+        rqCoverage() + '</section>' +
       '<div class="oq-scroll" id="oq-scroll"></div>';
     renderQuestionTable();
+  }
+  /** One chip per source kind with a count (Wiki ×2), not a repeated chip per quoted fragment. */
+  function srcChips(sources) {
+    const n = new Map(); (sources || []).forEach(s => { const k = (L.SOURCE_LABEL || {})[s.kind] || s.kind || 'Source'; n.set(k, (n.get(k) || 0) + 1); });
+    return [...n].map(([k, c]) => '<span class="ev-chip">' + esc(k) + (c > 1 ? ' ×' + c : '') + '</span>').join('');
+  }
+  const fmtDay = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? m[3] + '.' + m[2] + '.' + m[1] : String(v || ''); };
+  /** «Was Requirements Review run for this feature?» — an empty list must not look the same as a run with zero findings. */
+  function rqRunLine() {
+    const r = L.reviewRun(S.data && S.data.discrepancies);
+    if (!r.ran) return '<p class="rq-run warn-t small">Requirements Review not run for this feature. Findings appear after a Requirements Review run (Requirements Review Only or Full Analysis).</p>';
+    return '<p class="rq-run small muted">Last run ' + esc(fmtDay(r.at) || '—') + (r.status && r.status !== 'completed' ? ' · ' + esc(r.status) : '') + ' · ' + plural(r.count, 'finding') + ' in the registry</p>';
+  }
+  /** Source coverage: which linked sources were read; unavailable ones are analysis limitations, not findings. */
+  function rqCoverage() {
+    const c = L.sourceCoverage(S.data && S.data.source_coverage);
+    if (!c.total) return '';
+    const row = s => { const url = safeUrl(s.ref); return '<li><b class="mono">' + esc(s.id) + '</b> <span class="pill">' + esc(String(s.type || '').replaceAll('_', ' ')) + '</span> ' +
+      (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Open ↗</a> ' : '<span class="mono">' + esc(s.ref || '') + '</span> ') + '<span class="muted">' + esc(s.status) + '</span>' +
+      (s.note ? '<div class="small">' + esc(s.note) + '</div>' : '') + '</li>'; };
+    const lim = c.unavailable.concat(c.other);
+    return '<details class="rq-cov"><summary><b>Source coverage</b> <span class="muted small">Read ' + c.read + ' · Unavailable ' + c.unavailable.length + ' · Skipped ' + c.skipped + (c.other.length ? ' · Other ' + c.other.length : '') + '</span></summary>' +
+      (lim.length ? '<p class="small muted">Analysis limitations: these sources were not compared. They are not findings.</p><ul class="rq-cov-list">' + lim.map(row).join('') + '</ul>'
+        : '<p class="small muted">All relevant linked sources were read.</p>') + '</details>';
   }
   function renderQuestionTable() {
     const sc = $('oq-scroll'); if (!sc) return;
     const all = questions(), list = L.filterDiscrepancies(all, S.oq);
     $('oq-count').textContent = list.length + ' of ' + all.length;
-    if (!all.length) { sc.innerHTML = '<div class="empty"><b>No requirements issues yet.</b><br>Run Requirements Review Only or Full Analysis; test cases are not required.</div>'; return; }
-    if (!list.length) { sc.innerHTML = '<div class="empty">No requirements issues match the search or filters.</div>'; return; }
+    if (!all.length) { sc.innerHTML = L.reviewRun(S.data && S.data.discrepancies).ran ? '<div class="empty"><b>No requirements findings.</b><br>The last Requirements Review run found no discrepancies, gaps or ambiguities.</div>'
+      : '<div class="empty"><b>No requirements findings yet.</b><br>Run Requirements Review Only or Full Analysis; test cases are not required. Test case open questions stay in Test Cases.</div>'; return; }
+    if (!list.length) { sc.innerHTML = '<div class="empty">No requirements findings match the search or filters.</div>'; return; }
     const st = g => g.status.replaceAll('_', ' ');
     sc.innerHTML = '<table class="tm oq-tbl"><thead><tr><th scope="col" class="c-oid">ID</th><th scope="col" class="c-oq">Question / Title</th><th scope="col" class="c-otype">Type</th><th scope="col" class="c-osev">Severity</th><th scope="col" class="c-oown">Owner</th><th scope="col" class="c-ost">Status</th><th scope="col" class="c-osrc">Sources</th></tr></thead><tbody>' +
       list.map(g => '<tr class="' + (g.blocks_development ? 'oq-conflict' : '') + '"><td class="c-oid"><b class="mono">' + esc(g.id) + '</b></td><td><details class="rq-detail" data-rq="' + esc(g.id) + '"' + (S.rqOpen[g.id] ? ' open' : '') + '><summary><b>' + esc(g.title || g.question || g.texts[0] || '—') + '</b>' + (g.title && g.question ? '<span class="rq-sub">' + esc(g.question) + '</span>' : '') + '</summary></details></td>' +
-        '<td>' + esc(g.typeLabel || (L.ISSUE_TYPE_LABEL || {})[g.type] || g.type) + '</td><td><span class="sev-pill dq-' + esc(g.severity) + '">' + esc(g.severity) + '</span>' + (g.blocks_development ? '<small class="err-t"> blocks development</small>' : '') + '</td><td>' + esc((g.owner_roles || []).join(', ') || '—') + '</td><td>' + esc(st(g)) +
-        (g.needs_reconfirmation ? '<small class="warn-t rq-flag">reconfirm</small>' : '') + (L.testUpdateView(g).pending ? '<small class="warn-t rq-flag">cases not updated</small>' : '') + '</td><td>' + (g.sources || []).map(s => '<span class="ev-chip">' + esc((L.SOURCE_LABEL || {})[s.kind] || s.kind) + '</span>').join('') + '</td></tr>' +
+        '<td>' + esc(g.typeLabel || (L.ISSUE_TYPE_LABEL || {})[g.type] || g.type) + '</td><td>' + (g.severity ? '<span class="sev-pill dq-' + esc(g.severity) + '">' + esc(g.severity) + '</span>' : '<span class="dash" title="Not rated: set after a Requirements Review run">—</span>') + (g.blocks_development ? '<small class="err-t"> Blocking</small>' : '') + '</td><td>' + esc((g.owner_roles || []).join(', ') || '—') + '</td><td>' + esc(st(g)) +
+        (g.needs_reconfirmation ? '<small class="warn-t rq-flag">reconfirm</small>' : '') + (L.testUpdateView(g).pending ? '<small class="warn-t rq-flag">cases not updated</small>' : '') + '</td><td>' + srcChips(g.sources) + '</td></tr>' +
         (S.rqOpen[g.id] ? '<tr class="rq-card-row' + (g.blocks_development ? ' oq-conflict' : '') + '"><td></td><td colspan="6">' + reqCard(g) + '</td></tr>' : '')).join('') +
-      '</tbody></table><p class="tbl-note">Structured issues are stored in work/discrepancies.json. Legacy open_questions remain visible; test-execution questions stay in Test Cases.</p>';
+      '</tbody></table>' + (list.some(g => !g.explicit) ? '<p class="tbl-note">Rows without severity come from AC analysis notes (CONFLICT / NEEDS_CLARIFICATION); a Requirements Review run turns them into findings with sources.</p>' : '');
   }
   const safeUrl = u => /^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '';
   const marked = (text, values) => L.highlightParts(text, values).map(p => p.hit ? '<mark class="rq-val">' + esc(p.t) + '</mark>' : esc(p.t)).join('');
@@ -1106,7 +1134,7 @@
     return '<div class="req-card rq2">' + head + (g.title && g.title !== g.question ? '<h4 class="rq-title">' + esc(g.title) + '</h4>' : '') + sources + ctx + q + rqResolution(g, resolved, edit, tu) + rqCases(g) + rqTriage(g) + '</div>';
   }
   function rqResolution(g, resolved, edit, tu) {
-    if (!g.explicit) return '<section class="rq-res"><small>Agreed Implementation</small><p class="muted">This legacy question comes from test case open questions. Move it to work/discrepancies.json (Requirements Review run) to record a decision.</p></section>';
+    if (!g.explicit) return '<section class="rq-res"><p class="muted small">From AC analysis notes. A decision is recorded after a Requirements Review run adds this finding to the registry.</p></section>';
     const hist = L.decisionHistory(g).filter(h => h.from), histHtml = hist.length ? '<details class="rq-hist"><summary>Previous decisions (' + hist.length + ')</summary>' +
       hist.map(h => '<div><span class="muted small">Replaced ' + esc(String(h.at).replace('T', ' ').slice(0, 16)) + (h.version ? ' by v' + h.version : '') + '</span><p>' + esc(h.from) + '</p></div>').join('') + '</details>' : '';
     const reconf = g.needs_reconfirmation ? '<div class="notice warn-n">Sources changed after this decision. Reconfirm it with BA, then Edit resolution and apply it again. Export stays blocked until then; the current decision stays in force.</div>' : '';

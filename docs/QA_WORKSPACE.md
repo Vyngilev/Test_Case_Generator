@@ -361,6 +361,24 @@ UI поверх backend Stage 6.1; новых страниц, сервисов �
 
 **Ограничения:** качество измерено на одном синтетическом наборе из 5 кейсов; сравнения со старым (полным) системным промптом не проводилось; Fix with AI требует входа в отдельный Claude CLI (`claude` → `/login`; `claude auth status` → `loggedIn: true`) — вход приложения Claude на него не распространяется.
 
+## Requirements Review: только находки анализа требований (2026-12-05)
+
+**Проблема.** Для фичи без прогона Requirements Review страница показывала `open_questions` тест-кейсов как находки: тип угадывался по тексту (почти всегда Ambiguity), severity — minor, источники — регуляркой по тексту (обычно пусто). На US-44378 так получилось 24 «находки» из 29 заметок кейсов при пустом `discrepancies.json`.
+
+**Что показывает страница теперь.**
+- Находки = записи `work/discrepancies.json` + пометки `CONFLICT` / `NEEDS_CLARIFICATION` из `ac.json.uncovered`. Тип такой пометки — из маркера (CONFLICT → Discrepancy, иначе Ambiguity), severity не назначается («—»). `open_questions` кейсов остаются в кейсах (счётчик Questions) и не попадают ни в список, ни в счётчик вкладки, ни в Copy / Export Questions.
+- Строка прогона из `discrepancies.json → analysis`: «Last run DD.MM.YYYY · N findings» или «Requirements Review not run for this feature». Прогон с нулём находок отличается от отсутствия прогона.
+- **Source coverage** (`/api/data.source_coverage` ← `work/source_registry.json`, только чтение): Read / Unavailable / Skipped; недоступные источники — ограничения анализа с причиной и решением QA, не находки.
+- Фильтры двумя группами Status / Type (один сохраняемый ключ `kind` — старые значения работают). Подпись `Blocking` вместо `blocks development`. Один чип источника на тип со счётчиком (Wiki ×3). У записей из `ac.json` вместо блока решения — пояснение, что решение фиксируется после прогона Review.
+- Ссылка на находку в блоке Fix with AI ищется по точному ID (`REQ-001` ≠ `REQ-0010`).
+- `lint_cases.py`: WARN, если кейсы есть, а в `discrepancies.json` нет блока `analysis` (прогон не выполнялся). Отсутствие файла по-прежнему сообщается отдельной строкой.
+
+**Не меняется:** схема `discrepancies.json`, `requirements_review.py`, карточка явной находки, Agreed Implementation, Human Approval Gate (он и раньше учитывал только записи реестра).
+
+**Проверено:** `node --test` 52/52, `unittest` 235/235. Браузер, копии данных (порт 8768): US-44378 с 6 находками и с пустым реестром; старая задача (архив RP-47491, без прогона, 1 CONFLICT в `ac.json`) — плашка «not run», C7 как Discrepancy «—», заметки кейсов не показываются; 1024 px без горизонтальной прокрутки. `ui_smoke.js` на свежей копии US-44378: 63 прошли, 2 упали (`Review: Pending without comment is compact`, затем исключение `no [data-act=cmt-open]`) — **так же на коде до изменения** (коммит 84547f2), т. е. существующий дефект теста/блока QA Comment; проверки после исключения (Header V2 counters, XSS) в этом прогоне не выполнились.
+
+**Отложено:** происхождение AC (`origin` в `ac.json`: Story AC / Story TODO / Wiki-раздел) — меняет контракт генератора, отдельная задача.
+
 
 ## Инварианты при изменении кода Dashboard
 
