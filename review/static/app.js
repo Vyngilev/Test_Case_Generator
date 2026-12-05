@@ -826,20 +826,21 @@
     if (!c0) { view.innerHTML = '<div class="empty">No test cases yet. Create <code>output/draft/cases.json</code> with Claude Code.</div>'; renderActions(); return; }
     const w = work(i), c = w.case, st = statusOf(i), edit = S.mode === 'edit';
     const pr = String(c.priority || '').toLowerCase(), n = stepCount(c), level = L.levelOf(c);
-    // V5: свойства кейса в View — сетка полей (редактируются в Edit через qaseFieldsEdit). Пустое значение — «Not set».
-    const prop = (k, v, dot) => '<div class="prop"><span class="prop-k">' + k + '</span><span class="prop-v">' + (dot && v ? '<span class="dot ' + dot + '" aria-hidden="true"></span>' : '') + (v ? esc(v) : '<span class="muted">Not set</span>') + '</span></div>';
+    // Свойства кейса в View — одна компактная строка «ключ значение» (редактируются в Edit через qaseFieldsEdit).
+    // Пустое значение — «Not set» (предупреждающим цветом: lint требует поле).
+    const prop = (k, v, dot) => '<span class="prop"><span class="prop-k">' + k + '</span><span class="prop-v">' + (dot && v ? '<span class="dot ' + dot + '" aria-hidden="true"></span>' : '') + (v ? esc(v) : '<span class="warn-t">Not set</span>') + '</span></span>';
+    const tags = (c.tags || []).filter(t => t !== level);
     const head =
-      '<div class="case-head" id="sec-overview">' +
-        '<div class="eyebrow"><span>TC ' + (i + 1) + ' of ' + cases().length + '</span><span aria-hidden="true">·</span><code>' + esc(c.case_key || '') + '</code></div>' +
-        '<div class="ch-title"><label class="lbl"' + (edit ? ' for="e-title"' : '') + '>Title</label>' +
-        (edit ? '<textarea class="textarea auto" id="e-title" data-f="title" rows="1">' + esc(c.title) + '</textarea>'
+      '<div class="case-head' + (edit ? '' : ' ch-compact') + '" id="sec-overview">' +
+        '<div class="eyebrow"><span>TC ' + (i + 1) + ' of ' + cases().length + '</span><span aria-hidden="true">·</span><code>' + esc(c.case_key || '') + '</code>' +
+          (edit ? '' : '<span class="pill ' + st + '" title="QA decision">' + L.STATUS_LABEL[st] + '</span>') + '</div>' +
+        '<div class="ch-title">' + (edit ? '<label class="lbl" for="e-title">Title</label><textarea class="textarea auto" id="e-title" data-f="title" rows="1">' + esc(c.title) + '</textarea>'
               : '<h1 class="case-title">' + esc(c.title || '(untitled)') + '</h1>') + '</div>' +
-        '<div class="meta"><span class="pill ' + st + '" title="QA decision">' + L.STATUS_LABEL[st] + '</span></div>' +
-        (edit ? '' : '<div class="props">' +
+        (edit ? '<div class="meta"><span class="pill ' + st + '" title="QA decision">' + L.STATUS_LABEL[st] + '</span></div>' : '<div class="props">' +
           prop('Status', c.status ? qLabel('status', c.status) : '', 's-draft') + prop('Priority', pr && pr !== 'undefined' ? cap(pr) : '', 'p-' + esc(pr)) +
           prop('Type', c.type ? qLabel('type', c.type) : '', 't-type') + prop('Level', level, 'l-level') + prop('Layer', c.layer ? qLabel('layer', c.layer) : '', 'y-layer') +
-          prop('Automation', 'Manual', '') + prop('Case Kind', L.caseKindOf(c, F().case_kind), '') + prop('Platform', L.customOf(c, F().platform), '') + '</div>') +
-        (!edit && (c.tags || []).filter(t => t !== level).length ? '<div class="ch-tags"><span class="lbl">Tags</span><div class="tags" title="Tags">' + (c.tags || []).filter(t => t !== level).map(t => '<span class="tag">' + esc(t) + '</span>').join('') + '</div></div>' : '') +
+          prop('Automation', 'Manual', '') + prop('Case Kind', L.caseKindOf(c, F().case_kind), '') + prop('Platform', L.customOf(c, F().platform), '') +
+          (tags.length ? '<span class="prop ch-tags"><span class="prop-k">Tags</span><span class="tags">' + tags.map(t => '<span class="tag">' + esc(t) + '</span>').join('') + '</span></span>' : '') + '</div>') +
       '</div>';
     let body = '';
     if (edit) {

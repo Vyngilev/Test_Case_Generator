@@ -1068,3 +1068,15 @@ textarea[readonly]#qa-comment{background:var(--muted-bg);cursor:not-allowed}
 /* Читаемая длина строки для текста карточки; сравнение источников остаётся на всю ширину. */
 .req-card.rq2 section>p,.req-card.rq2 .rq-q>p,.req-card.rq2 .rq-decision-text,.req-card.rq2 .rq-ai-note{max-width:110ch}
 .req-card.rq2 .rq-res textarea,.req-card.rq2 .rq-ref-l{max-width:110ch}
+
+/* Компактная шапка кейса в View: заголовок без рамки, свойства и теги одной строкой «ключ значение». */
+.ch-compact{padding-bottom:var(--s3);margin-bottom:var(--s3)}
+.ch-compact .eyebrow{margin-bottom:2px}.ch-compact .eyebrow .pill{height:20px;margin-left:4px}
+.ch-compact .ch-title .case-title{padding:0;border:0;background:none;font-size:18px;line-height:1.35;margin:0 0 8px}
+.ch-compact .props{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
+.ch-compact .prop{flex-direction:row;align-items:center;gap:6px}
+.ch-compact .prop-k{font-size:10px}
+.ch-compact .prop-v{min-height:0;padding:0;border:0;background:none;gap:5px;font-size:var(--fs-sm)}
+.ch-compact .ch-tags{margin:0}.ch-compact .ch-tags .tags{display:inline-flex;flex-wrap:wrap;gap:4px;margin:0;padding:0;border:0;background:none}
+.ch-compact .ch-tags .tag{font-size:11px;padding:1px 7px}
+body.density-compact .ch-compact .prop-v{min-height:0}
