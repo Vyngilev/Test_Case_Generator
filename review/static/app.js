@@ -1138,14 +1138,14 @@
     if (!all.length) { sc.innerHTML = L.reviewRun(S.data && S.data.discrepancies).ran ? '<div class="empty"><b>No requirements findings.</b><br>The last Requirements Review run found no discrepancies, gaps or ambiguities.</div>'
       : '<div class="empty"><b>No requirements findings yet.</b><br>Run Requirements Review Only or Full Analysis; test cases are not required. Test case open questions stay in Test Cases.</div>'; return; }
     if (!list.length) { sc.innerHTML = '<div class="empty">No requirements findings match the search or filters.</div>'; return; }
-    const st = g => g.status.replaceAll('_', ' ');
+    const st = g => { const t = g.status.replaceAll('_', ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
     // Открытые блокирующие — первыми (стабильная сортировка сохраняет порядок внутри групп).
     const blk = g => !L.CLOSED_REQ_STATUS.includes(g.status) && (g.blocks_development || g.severity === 'blocking');
     const rows = list.map((g, i) => [g, i]).sort((a, b) => (blk(b[0]) - blk(a[0])) || (a[1] - b[1])).map(x => x[0]);
     const rowCls = g => blk(g) ? 'oq-blocking' : (g.blocks_development ? 'oq-conflict' : '');
     sc.innerHTML = '<table class="tm oq-tbl"><thead><tr><th scope="col" class="c-oid">ID</th><th scope="col" class="c-oq">Question / Title</th><th scope="col" class="c-otype">Type</th><th scope="col" class="c-osev">Severity</th><th scope="col" class="c-ost">Status</th><th scope="col" class="c-osrc">Sources</th></tr></thead><tbody>' +
       rows.map(g => '<tr class="' + rowCls(g) + '"><td class="c-oid"><b class="mono">' + esc(g.id) + '</b></td><td><details class="rq-detail" data-rq="' + esc(g.id) + '"' + (S.rqOpen[g.id] ? ' open' : '') + '><summary><b>' + esc(g.title || g.question || g.texts[0] || '—') + '</b></summary></details></td>' +
-        '<td>' + esc(g.typeLabel || (L.ISSUE_TYPE_LABEL || {})[g.type] || g.type) + '</td><td>' + (g.severity ? '<span class="sev-pill dq-' + esc(g.severity) + '">' + esc(g.severity) + '</span>' : '<span class="dash" title="Not rated: set after a Requirements Review run">—</span>') + (g.blocks_development ? '<small class="err-t"> Blocking</small>' : '') + '</td><td>' + esc(st(g)) +
+        '<td>' + esc(g.typeLabel || (L.ISSUE_TYPE_LABEL || {})[g.type] || g.type) + '</td><td>' + (g.severity ? '<span class="sev-pill dq-' + esc(g.severity) + '">' + esc(g.severity) + '</span>' : '<span class="dash" title="Not rated: set after a Requirements Review run">—</span>') + (g.blocks_development ? '<span class="sev-pill dq-blocking rq-blk">Blocking</span>' : '') + '</td><td>' + esc(st(g)) +
         (g.needs_reconfirmation ? '<small class="warn-t rq-flag">reconfirm</small>' : '') + (L.testUpdateView(g).pending ? '<small class="warn-t rq-flag">cases not updated</small>' : '') + '</td><td>' + srcChips(g.sources) + '</td></tr>' +
         (S.rqOpen[g.id] ? '<tr class="rq-card-row ' + rowCls(g) + '"><td></td><td colspan="5">' + reqCard(g) + '</td></tr>' : '')).join('') +
       '</tbody></table>' + (list.some(g => !g.explicit) ? '<p class="tbl-note">Rows without severity come from AC analysis notes (CONFLICT / NEEDS_CLARIFICATION); a Requirements Review run turns them into findings with sources.</p>' : '');
@@ -1157,7 +1157,9 @@
   /** Источник (или несколько с одинаковой цитатой): одна строка меты, ссылка-иконка, цитата или AI-описание. */
   function rqSource(grp) {
     const s = grp[0], kinds = [...new Set(grp.map(x => (L.SOURCE_LABEL || {})[x.kind] || x.kind || 'Source'))];
-    const meta = grp.map(x => [x.label && !kinds.includes(x.label) ? x.label : '', x.ref && x.ref !== x.url ? x.ref : '', x.version ? fmtDay(x.version) : ''].filter(Boolean).join(' · ')).filter(Boolean);
+    // Дата версии не повторяется, если она уже есть в названии или ссылке источника (ISO или дд.мм.гггг).
+    const hasDate = (x, v) => { const t = (x.label || '') + ' ' + (x.ref || ''); return t.includes(String(v).slice(0, 10)) || t.includes(fmtDay(v)); };
+    const meta = grp.map(x => [x.label && !kinds.includes(x.label) ? x.label : '', x.ref && x.ref !== x.url ? x.ref : '', x.version && !hasDate(x, x.version) ? fmtDay(x.version) : ''].filter(Boolean).join(' · ')).filter(Boolean);
     const links = grp.map(x => safeUrl(x.url)).filter(Boolean).map((u, i, a) => '<a class="rq-open" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer" title="Open source' + (a.length > 1 ? ' ' + (i + 1) : '') + '" aria-label="Open source">↗</a>').join('');
     const head = '<div class="rq-src-h"><b>' + esc(kinds.join(' + ')) + '</b>' + (grp.length > 1 ? '<span class="rq-same">same wording</span>' : '') + '<span class="rq-links">' + links + '</span></div>' +
       (meta.length ? '<div class="rq-src-m" title="' + esc(meta.join('\n')) + '">' + meta.map(esc).join('<br>') + '</div>' : '');
@@ -1178,9 +1180,9 @@
     if (!list.length) return '';
     const act = list.filter(s => s.kind === 'implementation'), exp = list.filter(s => s.kind !== 'implementation');
     const col = (t, xs) => '<div class="rq-col"><span class="rq-col-h">' + t + '</span>' + groupSources(xs).map(rqSource).join('') + '</div>';
-    return '<section><small>Source comparison</small>' + (act.length && exp.length
-      ? '<div class="rq-vs">' + col('Expected', exp) + '<span class="rq-vs-sep" aria-hidden="true">vs</span>' + col('Actual', act) + '</div>'
-      : '<div class="rq-sources">' + groupSources(list).map(rqSource).join('') + '</div>') + '</section>';
+    return act.length && exp.length
+      ? '<section aria-label="Source comparison"><div class="rq-vs">' + col('Expected', exp) + '<span class="rq-vs-sep" aria-hidden="true">vs</span>' + col('Actual', act) + '</div></section>'
+      : '<section><small>Source comparison</small><div class="rq-sources">' + groupSources(list).map(rqSource).join('') + '</div></section>';
   }
   function reqCard(g) {
     const stories = L.issueStories(g), tu = L.testUpdateView(g), resolved = g.status === 'resolved' && !!String(g.decision || '').trim();
@@ -1193,10 +1195,12 @@
     const ctx = g.context ? '<section><small>' + ctxLabel + '</small><p>' + esc(g.context) + '</p></section>' : '';
     const q = '<section class="rq-q"><div class="rq-q-h"><small>Question to BA</small><button class="btn sm" data-act="rq-copy-one" data-id="' + esc(g.id) + '">⧉ Copy question</button></div><p>' + esc(g.question || g.title || '') + '</p>' +
       ((g.impact || []).length ? '<p class="muted small">Impact: ' + g.impact.map(esc).join(' · ') + '</p>' : '') + '</section>';
-    const collapse = '<div class="rq-foot"><button class="btn sm ghost" data-act="rq-collapse" data-id="' + esc(g.id) + '">▴ Collapse</button></div>';
-    return '<div class="req-card rq2">' + head + rqSources(g.sources || []) + ctx + q + rqResolution(g, resolved, edit, tu) + collapse + '</div>';
+    const btn = '<button class="btn sm ghost rq-collapse" data-act="rq-collapse" data-id="' + esc(g.id) + '">▴ Collapse</button>';
+    // Свёрнутая форма решения: Collapse в той же строке; иначе — отдельной строкой внизу.
+    const inline = g.explicit && !edit && !resolved;
+    return '<div class="req-card rq2">' + head + rqSources(g.sources || []) + ctx + q + rqResolution(g, resolved, edit, tu, inline ? btn : '') + (inline ? '' : '<div class="rq-foot">' + btn + '</div>') + '</div>';
   }
-  function rqResolution(g, resolved, edit, tu) {
+  function rqResolution(g, resolved, edit, tu, collapseBtn) {
     if (!g.explicit) return '<section class="rq-res"><p class="muted small">From AC analysis notes. A decision is recorded after a Requirements Review run adds this finding to the registry.</p></section>';
     const hist = L.decisionHistory(g).filter(h => h.from), histHtml = hist.length ? '<details class="rq-hist"><summary>Previous decisions (' + hist.length + ')</summary>' +
       hist.map(h => '<div><span class="muted small">Replaced ' + esc(fmtStamp(h.at)) + (h.version ? ' by v' + h.version : '') + '</span><p>' + esc(h.from) + '</p></div>').join('') + '</details>' : '';
@@ -1210,8 +1214,8 @@
         rqUpdate(g, tu, busy) + histHtml + '</section>';
     }
     // Пока BA не ответил, форма свёрнута в одну кнопку; черновик (S.rqEdit) раскрывает её.
-    if (!edit && !resolved) return '<section class="rq-res rq-res-c">' + reconf + '<div class="row"><button class="btn sm" data-act="rq-edit" data-id="' + id + '">Record BA decision ▸</button>' +
-      '<span class="muted small">When BA / PO / Designer answers: record the agreed behavior and update the affected test cases.</span></div>' + histHtml + '</section>';
+    if (!edit && !resolved) return '<section class="rq-res rq-res-c">' + reconf + '<div class="row"><button class="btn sm" data-act="rq-edit" data-id="' + id + '" title="When BA / PO / Designer answers: record the agreed behavior and update the affected test cases.">Record BA decision ▸</button>' +
+      (collapseBtn || '') + '</div>' + histHtml + '</section>';
     const d = edit || { decision: g.decision || '', ref: g.decision_ref || '' }, ok = L.validResolution(d.decision);
     const dis = (ok && !busy) ? '' : ' disabled title="' + (busy ? 'Another test case update is running' : 'Enter the agreed implementation first') + '"';
     return '<section class="rq-res rq-form" data-id="' + id + '"><small>Agreed Implementation</small>' + reconf +

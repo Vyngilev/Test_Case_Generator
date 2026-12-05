@@ -1063,3 +1063,8 @@ textarea[readonly]#qa-comment{background:var(--muted-bg);cursor:not-allowed}
 .oq-tbl tbody tr:not(.rq-card-row){cursor:pointer}.oq-tbl tbody tr:not(.rq-card-row):hover td{background:var(--surface-2)}
 .oq-tbl tbody tr.oq-blocking:not(.rq-card-row):hover td{background:#FFEFEF}
 .rq-foot{display:flex;justify-content:flex-end;margin-top:-6px}
+.rq-blk{display:inline-flex;margin-top:4px;height:20px;padding:0 8px}
+.rq-res-c .rq-collapse{margin-left:auto}
+/* Читаемая длина строки для текста карточки; сравнение источников остаётся на всю ширину. */
+.req-card.rq2 section>p,.req-card.rq2 .rq-q>p,.req-card.rq2 .rq-decision-text,.req-card.rq2 .rq-ai-note{max-width:110ch}
+.req-card.rq2 .rq-res textarea,.req-card.rq2 .rq-ref-l{max-width:110ch}
