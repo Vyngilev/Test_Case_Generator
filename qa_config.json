@@ -360,7 +360,7 @@
   },
   "_comment_qase_import": "Import to Qase (Dashboard): кейсы уходят в корневую папку «Feature Testing — In Progress» / «<ID> | <Фича>» (подпапки — отдельная будущая фича). hidden_projects не показываются в выборе проекта. Токен — переменная окружения QASE_API_TOKEN (никогда не в файлах).",
   "qase_import": {"hidden_projects": ["DEMO", "AUTOMATION"]},
-  "_comment_generation": "Генерация полного набора порциями (scripts/batch_gen.py, docs/BATCH_GENERATION_SPEC.md). lease_ttl_s — через сколько секунд без heartbeat аренда считается устаревшей (сама не снимается: batch_gen.py lease recover); heartbeat_s — период продления; timeout_s — таймаут одного вызова claude -p; image_mode read_tool — изображения порции передаются копиями с единственным инструментом Read (--restricted; не проверено на реальной модели, P-14), none — порция с изображением блокируется SOURCE_NOT_PASSED.",
+  "_comment_generation": "Генерация полного набора порциями (scripts/batch_gen.py, docs/BATCH_GENERATION_SPEC.md). lease_ttl_s — через сколько секунд без heartbeat аренда считается устаревшей (сама не снимается: batch_gen.py lease recover); heartbeat_s — период продления; timeout_s — таймаут одного вызова claude -p; image_mode read_tool — изображения порции передаются копиями с единственным инструментом Read (--restricted; проверено одним вызовом 2026-12-06, P-14), none — порция с изображением блокируется SOURCE_NOT_PASSED.",
   "generation": {
     "lease_ttl_s": 120,
     "heartbeat_s": 30,
