@@ -19,6 +19,7 @@ class Project:
         shutil.copy2(PROJECT / 'QA_AGENT_RULES.md', self.tmp / 'QA_AGENT_RULES.md')
         cfg = json.loads((PROJECT / 'qa_config.json').read_text(encoding='utf-8'))
         cfg['limits']['batch_size'] = batch_size
+        cfg['review'] = {'pass_size': batch_size}  # проходы ревью меньше набора: P-13 проверяет дубли МЕЖДУ проходами
         cfg['generation'] = {'lease_ttl_s': ttl, 'heartbeat_s': 0.3, 'image_mode': image_mode, 'timeout_s': 120}
         (self.tmp / 'qa_config.json').write_text(json.dumps(cfg, ensure_ascii=False), encoding='utf-8')
         req = self.tmp / 'requirements/TEST-1'

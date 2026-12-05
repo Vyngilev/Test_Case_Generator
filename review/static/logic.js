@@ -784,6 +784,75 @@
    *  не прислал fields (например, процесс запущен до обновления server.py): редактор полей работает и без перезапуска. */
   const DEFAULT_FIELDS = {"options": {"status": [{"value": "actual", "label": "Actual", "verified": true}, {"value": "draft", "label": "Draft", "verified": true}, {"value": "deprecated", "label": "Deprecated", "verified": false}, {"value": "ai-reviewed", "label": "AI reviewed", "verified": false}], "priority": [{"value": "undefined", "label": "Not set", "verified": true}, {"value": "high", "label": "High", "verified": true}, {"value": "medium", "label": "Medium", "verified": true}, {"value": "low", "label": "Low", "verified": true}], "type": [{"value": "other", "label": "Other", "verified": true}, {"value": "smoke", "label": "Smoke", "verified": true}, {"value": "regression", "label": "Regression", "verified": true}], "layer": [{"value": "", "label": "Not set", "verified": true}, {"value": "e2e", "label": "E2E", "verified": true}, {"value": "functional", "label": "Functional", "verified": true}, {"value": "api-integration", "label": "API Integration", "verified": false}, {"value": "api", "label": "API", "verified": false}, {"value": "contract", "label": "Contract", "verified": false}, {"value": "unit", "label": "Unit", "verified": false}], "automation": [{"value": "is-not-automated", "label": "Manual", "verified": true}], "case_kind": [{"value": "Test case", "label": "Test case", "verified": false}, {"value": "Checklist", "label": "Checklist", "verified": true}], "platform": [{"value": "All (Web + Mobile)", "label": "All (Web + Mobile)", "slug": "all-web-mobile", "verified": true}, {"value": "Web", "label": "Web", "slug": "web", "verified": true}, {"value": "Mobile", "label": "Mobile", "slug": "mobile", "verified": true}]}, "level_tags": {"smoke": "Smoke", "critical_path": "Critical Path", "extended": "Extended"}, "layer_tags": {"functional": "Functional", "e2e": "E2E", "api": "API", "api-integration": "API Integration", "contract": "Contract", "unit": "Unit"}, "case_kind": {"id": 3, "internal_id": 3, "title": "Case Kind", "type": 3, "value": ["Checklist"]}, "area_tags": ["Manager Area", "Member Area", "Support Area", "Mobile"], "platform": {"id": 4, "internal_id": 4, "title": "Platform", "type": 3}};
   const fieldsOr = f => (f && f.options && Object.keys(f.options).length ? f : DEFAULT_FIELDS);
+
+  // ---------------- Генерация порциями и пути (docs/BATCH_GENERATION_SPEC.md §10.3) ----------------
+  const QASE_ROOT = 'Feature Testing — In Progress';
+  const GEN_STATE = { planning: 'Building the plan', plan_ready: 'Plan ready — waiting for QA approval', approved: 'Plan approved — generation not started',
+    generating: 'Generating test cases', generated: 'Generated — assembling', assembled: 'Assembled — AI review pending', reviewing: 'AI review',
+    fixing: 'AI fix round', ready: 'Generated', blocked: 'Generation blocked', failed: 'Generation failed', unknown: 'Generation state unknown' };
+  const hhmm = ts => { const m = /T(\d\d:\d\d)/.exec(String(ts || '')); return m ? m[1] : ''; };
+  function batchesText(b) {
+    b = b || {}; const n = k => Number(b[k] || 0), total = n('done') + n('running') + n('failed') + n('blocked');
+    if (!total) return '';
+    return 'Batches: ' + n('done') + ' done' + (n('running') ? ', ' + n('running') + ' running' : '') + (n('failed') ? ', ' + n('failed') + ' failed' : '') + (n('blocked') ? ', ' + n('blocked') + ' blocked' : '');
+  }
+  /** /api/data.generation → строка прогресса для страницы фичи; null — генерации порциями нет и драйвер не работает. */
+  function generationView(g) {
+    if (!g) return null;
+    const lease = g.lease && g.lease.kind !== 'dashboard' ? g.lease : null;
+    if (!g.exists && !lease) return null;
+    const reasons = (g.unavailable || []).map(String);
+    const parts = [];
+    if (g.exists) {
+      const a = g.approval || {};
+      parts.push(a.valid ? 'Plan approved ' + hhmm(a.approved_at) + (a.via ? ' (' + (a.via === 'chat' ? 'in chat' : 'full pipeline request') + ')' : '')
+        : a.approved_at ? 'Plan approval outdated' : 'Plan not approved yet');
+      if (g.items && g.items.total) parts.push('Items: ' + (g.items.done || 0) + '/' + g.items.total + ' done' + (g.items.blocked ? ', ' + g.items.blocked + ' blocked' : ''));
+      const bt = batchesText(g.batches); if (bt) parts.push(bt);
+      if (g.compact && g.compact.state === 'dashboard') parts.push('edited in Dashboard after assembly');
+    }
+    if (lease) parts.push('running now: ' + (lease.operation || lease.kind));
+    const state = g.exists ? (g.state || 'unknown') : 'generating';
+    const label = g.exists ? (GEN_STATE[state] || state) : 'Batch generation is running';
+    const tone = state === 'failed' || state === 'blocked' || g.status_error ? 'error' : (state === 'ready' && !reasons.length && !lease) ? 'ok' : 'warn';
+    return { label, state, parts, reasons: g.blocked_reason && !reasons.some(r => r.includes(g.blocked_reason)) && state !== 'ready' ? reasons.concat(String(g.blocked_reason)) : reasons, tone,
+      error: g.status_error || '' };
+  }
+  /** Карточка фичи (jobs[].generation — краткое состояние) → значок; null — генерации нет. */
+  function generationBadge(b) {
+    if (!b) return null;
+    if (!b.state) return b.lease ? { text: 'Generating…', tone: 'warn', title: 'Running now: ' + (b.operation || b.lease) } : null;
+    const prog = b.total ? ' ' + (b.done || 0) + '/' + b.total : '';
+    const bt = batchesText(b.batches);
+    const title = [GEN_STATE[b.state] || b.state, b.total ? 'Items: ' + (b.done || 0) + '/' + b.total + ' done' : '', bt, b.blocked_reason || '', b.lease ? 'Running now: ' + (b.operation || b.lease) : ''].filter(Boolean).join('\n');
+    if (b.state === 'ready') return { text: 'Generated' + prog, tone: 'ok', title };
+    if (b.state === 'failed' || b.state === 'blocked') return { text: (b.state === 'failed' ? 'Generation failed' : 'Generation blocked') + prog, tone: 'error', title };
+    if (b.state === 'plan_ready') return { text: 'Plan awaits approval', tone: 'warn', title };
+    return { text: 'Generating' + prog, tone: 'warn', title };
+  }
+  /** Рабочая папка (job): название и откуда оно. suite_path[0] — только запасной вариант: это не папка в Qase. */
+  function workingFolder(job, draft) {
+    const sp = Array.isArray(draft && draft.suite_path) ? draft.suite_path.filter(Boolean) : (job && job.suite_path) || [];
+    if (job && job.title && job.title_source !== 'suite_path') return { id: job.id, title: job.title, fromSuitePath: false, legacy: !!job.legacy, suitePath: sp };
+    const t = (job && job.title) || sp[0] || (draft && draft.project) || (job && job.id) || '';
+    return { id: job ? job.id : '', title: t, fromSuitePath: !!sp.length && t === sp[0], legacy: !!(job && job.legacy), suitePath: sp };
+  }
+  /** Папка фичи в Qase: фактическая после импорта, иначе планируемая (название подтверждается в окне Import to Qase). */
+  function qaseFolder(job, plannedTitle, imported) {
+    if (imported && imported.feature_title) return { path: QASE_ROOT + ' / ' + imported.feature_title, feature: imported.feature_title, planned: false, url: (job && job.qase && job.qase.url) || imported.feature_suite_url || '' };
+    const ft = String(plannedTitle || '').trim();
+    return { path: QASE_ROOT + ' / ' + (ft || '<ID> | <Feature>'), feature: ft, planned: true, url: '' };
+  }
+  /** Путь назначения группы кейсов в Qase: <папка фичи> / <case.suite>. */
+  const qaseGroupPath = (feature, suite) => [feature || 'Feature folder', suite].filter(Boolean).join(' / ');
+  /** Планируемое имя папки фичи для карточки другой фичи (как defaultFeatureTitle: «<ID> | <Фича>»). */
+  function plannedFeatureTitle(job) {
+    const t = String((job && job.title) || ''), sp = (job && job.suite_path) || [];
+    if (/^\d+ \| /.test(t)) return t;
+    if (sp[0] && /^\d+ \| /.test(sp[0])) return sp[0];
+    const id = String((job && !job.legacy && job.id) || '').replace(/\D/g, '');
+    return (id ? id + ' | ' : '') + t;
+  }
   const fmtTime = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 
   return { esc, ckey, clone, norm, STATUSES, STATUS_LABEL, PRIORITIES, INVALIDATED_MSG, AI_STATUSES, statusOf, counts, matchesQuery,
@@ -792,5 +861,6 @@
     stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, REQ_FILTERS, REQ_STATUS_FILTERS, REQ_TYPE_FILTERS, findIssueRef, reviewRun, sourceCoverage, reqFilter, requirementsSummary, refinementMarkdown, questionMessage, markValues, highlightParts, affectedCases, issueStories, testUpdateView, TEST_UPDATE_LABEL, BA_STEP_LABEL, decisionHistory, validResolution, SOURCE_LABEL, REQ_TYPES, REQ_STATUS, CLOSED_REQ_STATUS, ISSUE_TYPE_LABEL, exportView, readinessView, confirmText, translationView, qaseImportView, commentExpanded,
     fieldOptions, optionLabel, reservedTags, freeTags, setLevel, setLayer, addTags, removeTag, caseKindOf, setCaseKind, customOf, setCustom, tagWarnings, DEFAULT_FIELDS, fieldsOr, suiteOf, withSuiteHeaders,
     BA_FILTERS, baView, baMatches, textDiff, stepsDiff, caseDiff, baDiffView,
-    QF_COMMENT_MAX, QF_PHASE, QF_TITLE, QF_SHORT, QF_UNAPPLIED, qaFixCheck, qaFixError, qaFixView, qaFixRetryInfo, qaFixMarker, qaFixSummary, gateSummary };
+    QF_COMMENT_MAX, QF_PHASE, QF_TITLE, QF_SHORT, QF_UNAPPLIED, qaFixCheck, qaFixError, qaFixView, qaFixRetryInfo, qaFixMarker, qaFixSummary, gateSummary,
+    QASE_ROOT, GEN_STATE, generationView, generationBadge, workingFolder, qaseFolder, qaseGroupPath, plannedFeatureTitle };
 });

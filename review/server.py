@@ -59,13 +59,27 @@ def job_summary(base,draft):
     # outdated: кейсы или решения QA изменились после импорта — копия в Qase НЕ обновлена (обновление не поддерживается)
     qase={'url':url,'count':len(qi.get('cases') or {}),'path':' / '.join(x for x in (qi.get('project_title'),'Feature Testing — In Progress',qi.get('feature_title')) if x),
           'outdated':qi.get('fingerprint')!=export_fingerprint(draft,state,job),'state':qimport_status(draft,state,job)['state']} if url else None
-    return {**counts,'in_qase':in_qase,'export':export,'export_errors':(ex.get('errors') or [])[:5] if ex['state']=='invalid' else [],'qase':qase}
+    return {**counts,'in_qase':in_qase,'export':export,'export_errors':(ex.get('errors') or [])[:5] if ex['state']=='invalid' else [],'qase':qase,
+            'suite_path':[str(x) for x in (draft.get('suite_path') or []) if x],'generation':generation_brief(base)}
+
+def generation_brief(base):
+    """Краткое состояние генерации порциями для карточки фичи (без проверки подтверждения — она в /api/data.generation)."""
+    g=base/'work/generation';m=load(g/'manifest.json',None);lease=GL.info(g) or {}
+    kind=(lease.get('owner') or {}).get('kind')
+    if not isinstance(m,dict) and kind not in ('batch_driver','cli'): return None
+    out={'lease':kind if kind in ('batch_driver','cli') else None,'operation':lease.get('operation') if kind in ('batch_driver','cli') else None}
+    if isinstance(m,dict):
+        items=[v for v in (m.get('items') or {}).values() if isinstance(v,dict)];b=[x for x in (m.get('batches') or []) if isinstance(x,dict)]
+        out.update(state=m.get('state'),blocked_reason=m.get('blocked_reason'),total=len(items),done=sum(1 for v in items if v.get('status')=='done'),
+                   batches={st:sum(1 for x in b if x.get('status')==st) for st in ('done','running','failed','blocked')})
+    return out
 
 def jobs_data():
     meta=load(JOBS_INDEX,{'jobs':{}}).get('jobs',{})
     legacy=load(ROOT/'output/draft/cases.json',{'project':'','cases':[]})
     legacy_title=legacy.get('project') or next(iter(legacy.get('suite_path') or []),'') or 'Legacy workspace'
-    rows=[{'id':'legacy','title':legacy_title,'legacy':True,'cases':len(legacy.get('cases',[])),**job_summary(ROOT,legacy)}]
+    legacy_src='project' if legacy.get('project') else 'suite_path' if next(iter(legacy.get('suite_path') or []),'') else 'id'
+    rows=[{'id':'legacy','title':legacy_title,'title_source':legacy_src,'legacy':True,'cases':len(legacy.get('cases',[])),**job_summary(ROOT,legacy)}]
     jobs=[]
     if JOBS_ROOT.exists():
         for p in JOBS_ROOT.iterdir():
@@ -73,8 +87,10 @@ def jobs_data():
                 d=load(p/'output/draft/cases.json',{'cases':[]})
                 m=meta.get(p.name) or {}
                 title=m.get('title') or d.get('project') or next(iter(d.get('suite_path') or []),'') or p.name
+                # откуда название рабочей папки: suite_path[0] — только запасной вариант (это не папка в Qase), Dashboard помечает его
+                title_source='index' if m.get('title') else 'project' if d.get('project') else 'suite_path' if next(iter(d.get('suite_path') or []),'') else 'id'
                 created=m.get('created_at') or time.strftime('%Y-%m-%dT%H:%M:%S',time.localtime(p.stat().st_mtime))
-                jobs.append({'id':p.name,'title':title,'created_at':created,'cases':len(d.get('cases',[])),**job_summary(p,d)})
+                jobs.append({'id':p.name,'title':title,'title_source':title_source,'created_at':created,'cases':len(d.get('cases',[])),**job_summary(p,d)})
     # Новые фичи сверху (created_at из jobs/index.json, иначе время папки); legacy — самая старая, в конце списка.
     jobs.sort(key=lambda r:(r['created_at'],r['id']),reverse=True)
     return jobs+rows
@@ -547,7 +563,9 @@ def generation_gate(gs):
     st=gs.get('state')
     if st!='ready':
         out.append(f"A new test case set is being generated (state: {st}"+(f" — {gs.get('blocked_reason')}" if gs.get('blocked_reason') else '')+
-                   '). The cases in Dashboard belong to the previous set or are not reviewed yet; finish with scripts/batch_gen.py run, or discard --archive')
+                   '). The cases in Dashboard belong to the previous set or are not reviewed yet; next: '+
+                   ('approve the plan in chat (batch_gen.py approve), then batch_gen.py run' if st in ('plan_ready','planning') else 'batch_gen.py run')+
+                   ', or start over with batch_gen.py discard --archive')
         return out
     if not gs['approval']['valid']:
         out.append('The approval of the generation plan is no longer valid: '+str(gs['approval']['problem'] or 'no approval')+' — build and approve a new plan')

@@ -62,6 +62,10 @@ class TestGenerationData(GenServerCase):
         self.assertEqual(g['items'], {'total': 8, 'done': 8, 'pending': 0, 'blocked': 0})
         self.assertIsNone(g['lease'])
         self.assertEqual(len(d['draft']['cases']), 8)
+        row = next(j for j in d['jobs'] if j['id'] == JOB)  # P-21: карточка фичи различает рабочую папку, suite_path и генерацию
+        self.assertEqual((row['title_source'], row['suite_path'], row['generation']['state'], row['generation']['done'], row['generation']['total']),
+                         ('suite_path', ['12345 | Тестовая фича'], 'ready', 8, 8))
+        self.assertIsNone(row['qase'])  # до импорта папки в Qase нет — Dashboard показывает планируемую
         self.assertFalse([x for x in d['export_readiness']['problems'] if 'generat' in x.lower()])
         # Правка через Dashboard: отмечена в журнале той же транзакцией, набор остаётся пригодным к экспорту
         self.save_title(0, 'Тестовая фича: правка QA в Dashboard')
@@ -125,6 +129,9 @@ class TestDriverLease(GenServerCase):
             self.assertTrue(self.job_file('work').exists())
             g = self.gen()
             self.assertEqual(g['lease']['kind'], 'batch_driver')
+            row = next(j for j in self.get('/api/data')['jobs'] if j['id'] == JOB)  # P-20: прогресс виден и на карточке фичи
+            self.assertEqual((row['generation']['lease'], row['generation']['state']), ('batch_driver', 'generating'))
+            self.assertEqual(len(self.get('/api/data')['draft']['cases']), 8)  # кейсы нового набора не попадают в Dashboard до сборки
             self.assertTrue(any('Batch generation is running' in x for x in g['unavailable']))
             self.assertEqual(self.snapshot(), snap)
         finally:

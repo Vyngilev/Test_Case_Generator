@@ -20,14 +20,13 @@ Check semantically, per case (or only the keys you were given for re-review):
 7. Unavailable sources: a case whose expected results depend on a `SOURCE_UNAVAILABLE` document (or on behavior defined only there) → NEEDS_CLARIFICATION; AC blocked by such a document must stay in `uncovered`.
 8. Granularity (QA_AGENT_RULES.md → «Case granularity»):
    - excessive splitting: cases that are one action, one UI element or one AC of a flow another case already walks through → NEEDS_FIX «объединить с <key>»;
-   - single-step or effectively single-action cases without a justification in `work/test_plan.md` → NEEDS_FIX;
-   - case count above the 5–8 target for a small story without a reason in the plan → finding in `## Итог`;
+   - a case without an independent validation goal or a complete scenario (a fragment of a flow, padded artificial steps) → NEEDS_FIX; the number of steps or cases alone is never a finding — there is no case-count target;
    - the opposite error: merged incompatible initial states or checks that cannot run one after another → NEEDS_FIX «разделить»;
    - no AC lost after merges (each in a case or in `ac.json.uncovered`).
 9. Suite structure (QA_AGENT_RULES.md → «Suite structure»; lint already checks names, depth, order, duplicates): each case's `suite` matches its business block, Area and platform (a mobile-specific case is not in Member Area, a shared one not in Mobile); the split follows independent business logic and the plan's `Suite Structure Rationale` justifies it. A wrong suite → NEEDS_FIX «перенести в <path>»; an unjustified split or a missing one for a large multi-Area feature → finding in `## Итог`.
 
 Write `work/review.md` in Russian:
-- `## Итог`: PASS n / NEEDS_FIX n / NEEDS_CLARIFICATION n; case count vs the 5–8 target and whether the plan justifies it.
+- `## Итог`: PASS n / NEEDS_FIX n / NEEDS_CLARIFICATION n; case count and whether the cases follow the approved plan (no case-count target).
 - `## Замечания` table only for non-PASS: `| key | verdict | severity | evidence (Lxxx/AC) | concrete correction |`.
 - `## Пропущенные сценарии`, `## Реестр расхождений` (missing or wrongly recorded discrepancies; «замечаний нет» if none) and `## Вопросы к аналитику`.
 - `PASS:` one line listing keys.

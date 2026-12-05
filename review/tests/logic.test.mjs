@@ -618,3 +618,48 @@ test('confirmText перечисляет каждый нерешённый пу�
   const t = L.confirmText([{ text: 'REQ-1: open blocking question' }, { text: 'S4 unavailable' }]);
   assert.match(t, /• REQ-1: open blocking question/); assert.match(t, /• S4 unavailable/); assert.match(t, /Nothing is sent to Qase/);
 });
+
+test('Генерация порциями: строка прогресса и причины (P-20)', () => {
+  assert.equal(L.generationView(null), null);
+  assert.equal(L.generationView({ exists: false, lease: null }), null);
+  assert.equal(L.generationView({ exists: false, lease: { kind: 'dashboard' } }), null); // своя короткая аренда Dashboard — не генерация
+  const run = L.generationView({ exists: true, state: 'generating', items: { total: 60, done: 30, blocked: 0 }, batches: { done: 2, running: 1, failed: 1, blocked: 0 },
+    approval: { valid: true, approved_at: '2026-12-06T12:01:05', via: 'chat' }, unavailable: ['A new test case set is being generated'],
+    lease: { kind: 'batch_driver', operation: 'generate_batch B-0004' }, compact: { state: 'none' } });
+  assert.equal(run.label, 'Generating test cases'); assert.equal(run.tone, 'warn');
+  assert.deepEqual(run.parts, ['Plan approved 12:01 (in chat)', 'Items: 30/60 done', 'Batches: 2 done, 1 running, 1 failed', 'running now: generate_batch B-0004']);
+  assert.deepEqual(run.reasons, ['A new test case set is being generated']);
+  const ready = L.generationView({ exists: true, state: 'ready', items: { total: 8, done: 8 }, batches: { done: 2 }, approval: { valid: true, approved_at: 'x', via: 'full_pipeline_request' },
+    unavailable: [], lease: null, compact: { state: 'dashboard' } });
+  assert.equal(ready.tone, 'ok'); assert.ok(ready.parts.includes('edited in Dashboard after assembly'));
+  const stale = L.generationView({ exists: true, state: 'ready', approval: { valid: false, approved_at: '2026-12-06T12:01:05' }, unavailable: ['approval outdated'] });
+  assert.equal(stale.tone, 'warn'); assert.equal(stale.parts[0], 'Plan approval outdated');
+  const failed = L.generationView({ exists: true, state: 'failed', blocked_reason: 'plan: no AC', approval: {}, unavailable: [] });
+  assert.equal(failed.tone, 'error'); assert.deepEqual(failed.reasons, ['plan: no AC']);
+  assert.equal(L.generationView({ exists: false, lease: { kind: 'batch_driver', operation: 'plan' } }).label, 'Batch generation is running');
+});
+
+test('Карточка фичи: значок генерации', () => {
+  assert.equal(L.generationBadge(null), null);
+  assert.equal(L.generationBadge({ state: 'ready', total: 8, done: 8, batches: { done: 2 } }).text, 'Generated 8/8');
+  assert.equal(L.generationBadge({ state: 'generating', total: 60, done: 15, batches: { done: 1 } }).tone, 'warn');
+  assert.equal(L.generationBadge({ state: 'failed', total: 4, done: 0 }).tone, 'error');
+  assert.equal(L.generationBadge({ state: 'plan_ready', total: 4, done: 0 }).text, 'Plan awaits approval');
+  assert.equal(L.generationBadge({ lease: 'batch_driver', operation: 'plan' }).text, 'Generating…');
+});
+
+test('Рабочая папка ≠ suite_path ≠ папка в Qase (P-21)', () => {
+  const job = { id: 'T1', title: '12345 | Partnership', title_source: 'index', suite_path: ['Partnership Area'] };
+  const wf = L.workingFolder(job, { suite_path: ['Partnership Area'] });
+  assert.deepEqual([wf.id, wf.title, wf.fromSuitePath, wf.suitePath], ['T1', '12345 | Partnership', false, ['Partnership Area']]);
+  const fb = L.workingFolder({ id: 'T2', title: 'Partnership Area', title_source: 'suite_path' }, { suite_path: ['Partnership Area'] });
+  assert.equal(fb.fromSuitePath, true); // название из suite_path помечается
+  assert.deepEqual(L.qaseFolder(job, '12345 | Partnership', null), { path: 'Feature Testing — In Progress / 12345 | Partnership', feature: '12345 | Partnership', planned: true, url: '' });
+  const imp = L.qaseFolder({ ...job, qase: { url: 'https://app.qase.io/project/V?suite=7' } }, 'x', { feature_title: '12345 | Real' });
+  assert.deepEqual([imp.planned, imp.feature, imp.url], [false, '12345 | Real', 'https://app.qase.io/project/V?suite=7']);
+  assert.equal(L.qaseGroupPath('12345 | Real', 'Member Area / Login'), '12345 | Real / Member Area / Login');
+  assert.equal(L.qaseGroupPath('12345 | Real', ''), '12345 | Real');
+  assert.equal(L.plannedFeatureTitle(job), '12345 | Partnership');
+  assert.equal(L.plannedFeatureTitle({ id: 'MFA-29921', title: 'Партнёрка', suite_path: [] }), '29921 | Партнёрка');
+  assert.equal(L.plannedFeatureTitle({ id: 'X', title: 'Area', suite_path: ['555 | Feature'] }), '555 | Feature');
+});

@@ -282,7 +282,6 @@ def suite_problems(cases, root_platform=None, plan_text=None):
     """Suite lint → (errors, warnings). cases — компактные кейсы (key, suite, platform)."""
     errs, warns = [], []
     max_depth = SUITE_RULES.get('max_depth', 3)
-    flat_max = SUITE_RULES.get('flat_max_cases', 8)
     forbidden = {x.lower() for x in SUITE_RULES.get('forbidden_names', [])}
     count = {}  # путь (tuple) → число кейсов в узле и ниже
     siblings = {}  # путь родителя → {нормализованное имя: исходное}
@@ -317,8 +316,6 @@ def suite_problems(cases, root_platform=None, plan_text=None):
         for p, n in count.items():
             if n == 1:
                 warns.append(f'Suite «{" / ".join(p)}» содержит один кейс — объедини с соседним блоком, если нет самостоятельной логики')
-        if len(cases) <= flat_max:
-            warns.append(f'Фича из {len(cases)} кейсов (≤ {flat_max}) разбита на сьюты — обычно хватает одной папки фичи')
         tops = {p[0] for p in paths if p}
         areas = {t for t in tops if t.lower() in _AREA_RANK and t.lower() != 'end-to-end'}
         if len(areas) == 1 and not (tops - areas - {t for t in tops if t.lower() == 'end-to-end'}):

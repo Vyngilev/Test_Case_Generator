@@ -409,6 +409,33 @@
       '<div class="sm-export" id="export-box">' + exportHtml(c, ex) + '</div>';
     $('tab-cases-count').textContent = c.total;
     $('tab-questions-count').textContent = questions().length;
+    renderWhere();
+  }
+  // Рабочая папка (job) ≠ suite_path ≠ папка в Qase; прогресс генерации порциями и причина, почему ревью/экспорт недоступны.
+  function activeJobRow() { return ((S.data && S.data.jobs) || []).find(j => j.id === (S.data && S.data.active_job)) || null; }
+  function currentQaseFolder() {
+    const q = (S.data && S.data.qase_import) || {};
+    return L.qaseFolder(activeJobRow(), defaultFeatureTitle(), (q.cases || []).length || q.state === 'running' || q.state === 'failed' ? q : null);
+  }
+  function renderWhere() {
+    const el = $('where-strip'); if (!el) return;
+    const job = activeJobRow(), wf = L.workingFolder(job, S.data && S.data.draft), qf = currentQaseFolder(), g = L.generationView(S.data && S.data.generation);
+    const sp = wf.suitePath.join(' / ');
+    const row1 = '<div class="ws-row">' +
+      '<span title="The workspace on this computer (jobs/&lt;ID&gt;/). It is not a folder in Qase.">Working folder: <b>' + esc(wf.legacy ? 'legacy (work/ + output/)' : wf.id) + '</b>' +
+        (wf.title && wf.title !== wf.id ? ' — ' + esc(wf.title) : '') + (wf.fromSuitePath ? ' <span class="ws-mark">(name taken from suite_path)</span>' : '') + '</span>' +
+      (sp ? '<span title="suite_path names the working folder only. It is not created in Qase.">suite_path: ' + esc(sp) + ' <span class="ws-mark">(working folder only, not created in Qase)</span></span>' : '') +
+      '<span>Qase folder: ' + (qf.url ? '<a href="' + esc(qf.url) + '" target="_blank" rel="noopener">' + esc(qf.path) + ' ↗</a>' : '<b>' + esc(qf.path) + '</b>') +
+        (qf.planned ? ' <span class="ws-mark">(planned — the name is confirmed in Import to Qase)</span>' : '') + '</span></div>';
+    let row2 = '';
+    if (g) {
+      row2 = '<div class="ws-row"><span class="gen ' + g.tone + '">' + esc(g.label) + '</span>' + g.parts.map(p => '<span>' + esc(p) + '</span>').join('') + '</div>' +
+        (g.error ? '<div class="ws-row"><span class="gen error">' + esc(g.error) + '</span></div>' : '') +
+        (g.reasons.length ? '<ul class="gen-reasons" aria-label="Why review, export or import is unavailable">' + g.reasons.map(r => '<li>' + esc(r) + '</li>').join('') + '</ul>' : '');
+    }
+    el.className = 'where-strip' + (g && g.tone !== 'ok' ? ' tone-' + g.tone : '');
+    el.innerHTML = row1 + row2;
+    el.hidden = false;
   }
   const questions = () => L.discrepancies(cases(), reqItems(), S.data && S.data.discrepancies);
   function exportHtml(c, ex) {
@@ -466,7 +493,8 @@
     if (!cs.length) { $('case-list').innerHTML = '<div class="empty">No test cases yet.<br>Create <code>output/draft/cases.json</code> with Claude Code and click ↻.</div>'; return; }
     if (!order.length) { $('case-list').innerHTML = '<div class="empty">No test cases match the filters.</div>'; return; }
     $('case-list').innerHTML = L.withSuiteHeaders(cs, order).map(row => {
-      if (row.i === undefined) return '<div class="suite-head" title="Qase folder inside the feature folder">📁 ' + esc(row.suite || 'Feature folder') + ' <span class="count">' + row.count + '</span></div>';
+      if (row.i === undefined) { const qf = currentQaseFolder(), p = L.qaseGroupPath(qf.feature, row.suite);
+        return '<div class="suite-head" title="' + esc('Destination in Qase' + (qf.planned ? ' (planned)' : '') + ': ' + L.QASE_ROOT + ' / ' + p) + '">📁 ' + esc(p) + ' <span class="count">' + row.count + '</span></div>'; }
       const i = row.i, c = cs[i], st = statusOf(i), pr = String(c.priority || '').toLowerCase(), n = stepCount(peek(i) ? peek(i).case : c);
       return '<button class="case-item" data-act="select" data-i="' + i + '" aria-current="' + (i === S.selected) + '">' +
         '<div class="ci-top"><span>TC ' + (i + 1) + '</span><span aria-hidden="true">·</span><span class="ci-key">' + esc(c.case_key || '') + '</span><span class="ci-steps">' + plural(n, 'step') + '</span></div>' +
@@ -1371,6 +1399,7 @@
     if (!S.data && !S.loadError) return;
     $('view-projects').hidden = !S.home;
     $('top-zone').hidden = S.home;
+    if ($('where-strip')) $('where-strip').hidden = S.home || !S.data;
     if (S.home) {
       TABS.forEach(t => $('view-' + t).hidden = true);
       $('project-list').innerHTML = ((S.data && S.data.jobs) || []).map(j => {
@@ -1386,6 +1415,10 @@
           (j.qase && j.qase.state === 'failed' ? '<span class="project-stat needs_fix" title="The import into Qase stopped before all test cases were created. Open the feature and click Import to Qase to continue — created cases are kept.">Qase import incomplete (' + j.qase.count + ')</span>'
             : j.qase && j.qase.state === 'running' ? '<span class="project-stat stale">Importing to Qase…</span>' : '') + '</span>';
         const name = j.title || j.id;
+        const gb = L.generationBadge(j.generation), wf = L.workingFolder(j, null);
+        const gen = gb ? '<span class="project-gen ' + gb.tone + '" title="' + esc(gb.title) + '">' + esc(gb.text) + '</span>' : '';
+        const where = '<span class="project-where">Working folder ' + esc(j.legacy ? 'legacy' : j.id) + (wf.fromSuitePath ? ' (name from suite_path)' : '') +
+          ' · Qase: ' + esc(j.qase && j.qase.path ? j.qase.path : L.QASE_ROOT + ' / ' + (L.plannedFeatureTitle(j) || '<ID> | <Feature>') + ' (planned)') + '</span>';
         const del = j.legacy
           ? '<span class="project-del-spacer" aria-hidden="true"></span>'  // legacy (work/ + output/) не удаляется — без кнопки, место держим для ровной ширины карточек
           : '<button class="project-del" data-act="project-delete" data-job="' + esc(j.id) + '" title="Delete feature" aria-label="Delete feature ' + esc(name) + '">' + TRASH_ICO + '</button>';
@@ -1393,7 +1426,7 @@
         const qase = j.qase && j.qase.url
           ? '<a class="project-qase" href="' + esc(j.qase.url) + '" target="_blank" rel="noopener" title="' + esc(j.qase.path + ' · ' + j.qase.count + ' test cases') + '">Open in Qase ↗</a>'
           : '<span class="project-qase-spacer" aria-hidden="true"></span>';
-        return '<div class="project-row"><button class="project-link" data-act="project-open" data-job="' + esc(j.id) + '"><span class="project-name">' + esc(name) + '</span>' + stat + '</button>' + qase + del + '</div>';
+        return '<div class="project-row"><button class="project-link" data-act="project-open" data-job="' + esc(j.id) + '"><span class="project-info"><span class="project-name">' + esc(name) + '</span><span class="project-sub">' + gen + where + '</span></span>' + stat + '</button>' + qase + del + '</div>';
       }).join('') ||
         '<div class="empty">No features yet.</div>';
       $('top-project').hidden = true;

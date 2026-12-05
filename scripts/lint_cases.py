@@ -20,7 +20,7 @@
          title: префикс «<Фича>: », длина, детали реализации; priority ≠ priority уровня (level_rules).
   ERROR  сьюты (suite_rules): suite — массив; пустой сегмент; > max_depth уровней под фичей; кириллица, нумерация,
          папки Positive/Negative/Smoke/Regression; дубли узлов на одном уровне; нет «Suite Structure Rationale» в test_plan.md;
-  WARN   сьют с одним кейсом; фича ≤ flat_max_cases разбита; лишний уровень Area; порядок Area; Web/Mobile не по platform.
+  WARN   сьют с одним кейсом; лишний уровень Area; порядок Area; Web/Mobile не по platform.
 Семантику (бизнес-логика, полнота негативных/граничных сценариев) проверяет Reviewer.
 """
 import argparse

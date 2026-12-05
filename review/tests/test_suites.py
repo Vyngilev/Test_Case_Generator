@@ -67,7 +67,8 @@ class TestSuiteLint(unittest.TestCase):
 
     def test_warnings(self):
         _, w = suite_problems([c('1', ['Member Area', 'Login']), c('2', ['Member Area', 'Login'])], 'web', PLAN)
-        self.assertTrue(any('≤ 8' in x for x in w)); self.assertTrue(any('Лишний уровень Area' in x for x in w))
+        self.assertFalse(any('≤ 8' in x or 'разбита на сьюты' in x for x in w))  # порога по числу кейсов нет (flat_max_cases удалён)
+        self.assertTrue(any('Лишний уровень Area' in x for x in w))
         _, w = suite_problems(self.big([c('ONE', ['Support Area'])]), 'web', PLAN)
         self.assertTrue(any('Support Area' in x and 'один кейс' in x for x in w))
         _, w = suite_problems([c('M', ['Member Area', 'X'])] * 5 + [c('G', ['Manager Area', 'Y'])] * 5, 'web', PLAN)

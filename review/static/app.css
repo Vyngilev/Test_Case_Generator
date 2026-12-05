@@ -139,6 +139,17 @@ label.lbl{display:block;font-size:var(--fs-xs);font-weight:650;color:var(--text-
 .case-item:hover{background:var(--surface-2);border-color:var(--border)}
 .case-item[aria-current=true]{background:var(--accent-weak);border-color:var(--accent-line)}
 .suite-head{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--text-2);padding:10px 10px 4px;border-top:1px solid var(--border);margin-top:4px;overflow-wrap:anywhere}
+.where-strip{margin:var(--s2) var(--s3) 0;padding:6px 12px;border:1px solid var(--border);border-radius:var(--r2);background:var(--surface);font-size:12px;line-height:1.45;color:var(--text-2);display:flex;flex-direction:column;gap:2px}
+.where-strip .ws-row{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.where-strip b{color:var(--text);font-weight:600}
+.where-strip .ws-mark{color:var(--warning)}
+.where-strip a{color:var(--accent)}
+.where-strip .gen{font-weight:600}.where-strip .gen.ok{color:var(--success)}.where-strip .gen.warn{color:var(--warning)}.where-strip .gen.error{color:var(--error)}
+.where-strip .gen-reasons{margin:0;padding-left:18px;color:var(--text)}
+.where-strip.tone-error{border-color:var(--error-line);background:var(--error-weak)}.where-strip.tone-warn{border-color:var(--warning-line);background:var(--warning-weak)}
+.project-gen{font-size:11px;font-weight:600;border-radius:8px;padding:1px 7px}.project-gen.ok{background:var(--success-weak);color:var(--success)}.project-gen.warn{background:var(--warning-weak);color:var(--warning)}.project-gen.error{background:var(--error-weak);color:var(--error)}
+.project-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.project-sub{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}
+.project-where{display:block;font-size:11px;color:var(--text-2);margin-top:2px;overflow-wrap:anywhere}
 .suite-head:first-child{border-top:0;margin-top:0;padding-top:4px}
 .suite-head .count{font-weight:500;color:var(--text-2);background:var(--muted-bg);border-radius:8px;padding:0 6px}
 .case-item .ci-top{display:flex;align-items:center;gap:6px;font-size:var(--fs-xs);color:var(--text-2);margin-bottom:3px}

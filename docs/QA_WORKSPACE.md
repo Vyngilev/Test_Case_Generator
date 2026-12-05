@@ -51,6 +51,7 @@ python3 -m unittest discover -s review/tests -v
 node --test review/tests/*.test.mjs
 ```
 - `review/tests/test_server.py`: каждый тест поднимает сервер на временной копии проекта — approval/fingerprint, сохранение, экспорт, Requirements Review, BA Update (подставной AI), Diff/BA marker, удаление, Human Approval Gate, защита от устаревшей версии, CLI-путь экспорта.
+- `review/tests/test_batch_gen.py` (драйвер генерации порциями, подставной Claude CLI `batch_mock_claude.py`) и `review/tests/test_batch_server.py` (аренда в Dashboard, состояние генерации, готовность экспорта, импорт 80 кейсов на FakeQase).
 - `review/tests/logic.test.mjs`: чистая логика UI в Node (поиск, фильтры, Diff шагов и текста, BA marker, Requirements Review).
 - `review/tests/ui_smoke.js`: UI-проверки в браузере (81 на 2026-12-04). **Только на dev-копии**: тест меняет решения. Порядок: `localStorage.clear()` → перезагрузка → открыть фичу → в консоли `await eval(await (await fetch('/static/ui_smoke.js')).text())` (файл предварительно кладётся в `review/static/` копии и добавляется в `STATIC` её `server.py`). Проверки раскладки учитывают режим ≤ 1024 px (одна прокрутка страницы, Review Insights под кейсом).
 
@@ -381,6 +382,22 @@ UI поверх backend Stage 6.1; новых страниц, сервисов �
 
 **Отложено:** происхождение AC (`origin` в `ac.json`: Story AC / Story TODO / Wiki-раздел) — меняет контракт генератора, отдельная задача.
 
+
+## Генерация полного набора порциями (2026-12-06)
+
+Полная спецификация — `docs/BATCH_GENERATION_SPEC.md`. Коротко для работы с Dashboard:
+
+- **Количество кейсов не ограничено.** Правила «5–8 кейсов» и порога `flat_max_cases` больше нет: число кейсов определяется покрытием AC, потоков, рисков и состояний; кейс = одна самостоятельная цель, завершённый сценарий. `limits.batch_size` — только размер внутренней порции одного вызова модели.
+- **Поток:** анализ требований (как раньше) → `scripts/batch_gen.py plan` → QA один раз подтверждает весь план в чате (`approve --via chat --quote …`) → `run` (порции, сборка, lint, `build_qase.py`, ревью проходами, один раунд исправлений) → ревью в Dashboard → экспорт → перевод → импорт. Между порциями вопросов нет. Прерванный `run` продолжается повторным `run`; принятые порции не перегенерируются.
+- **Аренда данных фичи** (`work/generation/lease.json`): пока драйвер работает, Dashboard не пишет данные этой фичи — Save, Approve/Needs Fix, комментарий, BA Update, Fix with AI, экспорт, перевод, импорт и удаление фичи получают отказ 409 с причиной («The feature data is in use by batch test case generation…»), данные не меняются. Обратно: пока в Dashboard идёт BA Update, Fix with AI, перевод или импорт, драйвер, `build_qase.py`, `requirements_review.py` и `prepare.py` отказываются работать. Автосохранение черновика не блокируется (оно пишет только `review_session.json`). Аренда упавшего драйвера сама не снимается: `batch_gen.py lease status` / `lease recover`; аренду упавшего Dashboard сервер снимает сам при следующем запросе, если процесс-владелец точно завершён.
+- **Что видно в Dashboard:**
+  - строка под шапкой фичи: **Working folder** (ID рабочей папки и её название; пометка, если название взято из `suite_path`), **suite_path** с пометкой «working folder only, not created in Qase», **Qase folder** — планируемая `Feature Testing — In Progress / <ID> | <Фича>` (название подтверждается в окне Import to Qase) или фактическая со ссылкой после импорта;
+  - там же прогресс генерации: состояние, подтверждение плана (время и способ, или «устарело»), пункты, порции (готово / идёт / ошибка / заблокировано), что выполняется сейчас, и список причин, почему ревью, экспорт, перевод и импорт недоступны;
+  - заголовки групп в списке кейсов — путь назначения в Qase: `<папка фичи> / <case.suite>` (полный путь — в подсказке);
+  - карточка на странице Features: значок генерации (Generated n/n, Generating, Plan awaits approval, Generation failed/blocked) и строка «Working folder · Qase: …».
+- **Экспорт** набора, собранного драйвером, готов только если генерация в `ready`, подтверждение плана действительно и `cases_compact.json` собран драйвером или изменён только через Dashboard (Save, BA Update, Fix with AI — такие записи отмечаются в `work/generation/compact_edits.json` той же транзакцией). Изменение файла вручную делает экспорт недоступным с причиной.
+- Фичи без `work/generation/` (созданные раньше) работают как прежде.
+- Не проверено реальной моделью: качество плана и кейсов, чтение изображений через `--restricted --tools Read`, подбор `batch_size`. Тесты используют подставной Claude CLI и FakeQase.
 
 ## Инварианты при изменении кода Dashboard
 

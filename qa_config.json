@@ -148,7 +148,8 @@
     "question_min_words": 6
   },
   "limits": {
-    "max_cases_per_generator_call": 15,
+    "_comment_batch_size": "batch_size — только размер ВНУТРЕННЕЙ порции одного вызова генератора в scripts/batch_gen.py, а не лимит фичи: общего лимита кейсов нет. 15 — начальное значение, не подтверждённый предел модели (подбор — docs/BATCH_GENERATION_SPEC.md P-15).",
+    "batch_size": 15,
     "max_fix_rounds": 1,
     "description_sentences_min": 2,
     "description_sentences_max": 5,
@@ -208,7 +209,6 @@
   "suite_rules": {
     "area_order": ["Manager Area", "Backend & Integration", "Member Area", "Mobile", "Support Area", "End-to-End"],
     "max_depth": 3,
-    "flat_max_cases": 8,
     "forbidden_names": ["positive", "negative", "positive cases", "negative cases", "smoke", "regression", "critical path", "extended"],
     "plan_rationale_heading": "Suite Structure Rationale"
   },
@@ -359,5 +359,18 @@
     ]
   },
   "_comment_qase_import": "Import to Qase (Dashboard): кейсы уходят в корневую папку «Feature Testing — In Progress» / «<ID> | <Фича>» (подпапки — отдельная будущая фича). hidden_projects не показываются в выборе проекта. Токен — переменная окружения QASE_API_TOKEN (никогда не в файлах).",
-  "qase_import": {"hidden_projects": ["DEMO", "AUTOMATION"]}
+  "qase_import": {"hidden_projects": ["DEMO", "AUTOMATION"]},
+  "_comment_generation": "Генерация полного набора порциями (scripts/batch_gen.py, docs/BATCH_GENERATION_SPEC.md). lease_ttl_s — через сколько секунд без heartbeat аренда считается устаревшей (сама не снимается: batch_gen.py lease recover); heartbeat_s — период продления; timeout_s — таймаут одного вызова claude -p; image_mode read_tool — изображения порции передаются копиями с единственным инструментом Read (--restricted; не проверено на реальной модели, P-14), none — порция с изображением блокируется SOURCE_NOT_PASSED.",
+  "generation": {
+    "lease_ttl_s": 120,
+    "heartbeat_s": 30,
+    "timeout_s": 900,
+    "model": "sonnet",
+    "image_mode": "read_tool",
+    "plan_ac_per_call": 25
+  },
+  "_comment_review": "pass_size — число кейсов в одном проходе ревьюера драйвера (проходы по сьютам сводятся в один work/review.md и work/ai_review.json).",
+  "review": {
+    "pass_size": 15
+  }
 }
