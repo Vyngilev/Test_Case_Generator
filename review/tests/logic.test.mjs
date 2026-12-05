@@ -591,3 +591,30 @@ test('Fix with AI: сводка изменений — только ненуле
   assert.equal(L.qaFixSummary(null), 'No changes required');
   assert.ok(!/\b0 /.test(L.qaFixSummary({ fields: 1, changed: 0, added: 0, removed: 0, moved: 0 })));
 });
+
+test('exportView: invalid / unconfirmed / ready с подтверждёнными предупреждениями — не «полностью готов»', () => {
+  const c = { total: 2, approved: 2 };
+  const inv = L.exportView(c, { state: 'invalid' }), unc = L.exportView(c, { state: 'unconfirmed' });
+  assert.equal(inv.invalid, true); assert.equal(inv.ready, false);
+  assert.equal(unc.unconfirmed, true); assert.equal(unc.ready, false);
+  const ack = L.exportView(c, { state: 'ready', acknowledged: { count: 3 } });
+  assert.equal(ack.ready, true); assert.equal(ack.withWarnings, true); assert.equal(ack.acknowledged, 3);
+  assert.equal(L.exportView(c, { state: 'ready' }).withWarnings, false);
+});
+
+test('readinessView: блокирующие вопросы и источники требуют подтверждения, пока экспорт не подтверждён', () => {
+  const rd = { warnings: [{ kind: 'blocking_question', id: 'REQ-1', text: 'REQ-1: open' }, { kind: 'source_unavailable', id: 'S4', text: 'S4 unavailable' },
+    { kind: 'source_unread', id: 'S5', text: 'S5 not read' }], problems: [], warnings_sig: 'abc', lint: { error_count: 0 }, open_questions: 2 };
+  const v = L.readinessView(rd, { state: 'none' });
+  assert.deepEqual([v.needsConfirm, v.blocking, v.sources, v.openQuestions, v.sig], [true, 1, 2, 2, 'abc']);
+  assert.equal(L.readinessView(rd, { state: 'ready', acknowledged: { count: 3 } }).needsConfirm, false);
+  assert.equal(L.readinessView(rd, { state: 'unconfirmed' }).needsConfirm, true);
+  const none = L.readinessView(undefined, undefined);
+  assert.deepEqual([none.needsConfirm, none.problems.length, none.warnings.length, none.lintErrors], [false, 0, 0, 0]);
+  assert.equal(L.readinessView({ problems: ['Lint: 2 error(s)'], lint: { error_count: 2 } }).lintErrors, 2);
+});
+
+test('confirmText перечисляет каждый нерешённый пункт и говорит, что в Qase ничего не уходит', () => {
+  const t = L.confirmText([{ text: 'REQ-1: open blocking question' }, { text: 'S4 unavailable' }]);
+  assert.match(t, /• REQ-1: open blocking question/); assert.match(t, /• S4 unavailable/); assert.match(t, /Nothing is sent to Qase/);
+});

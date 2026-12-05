@@ -10,3 +10,6 @@ jobs/
 requirements/*/
 work_archive/
 __pycache__/
+
+# Local backups of the project
+_backups/

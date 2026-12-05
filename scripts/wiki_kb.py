@@ -2,6 +2,8 @@
 """Локальная база знаний по Azure DevOps Wiki (Valetax.wiki). Только чтение Azure DevOps.
 
 Команды:
+  init                      создать knowledge/ (папки и стартовую карту модулей module_map.json, если её нет);
+                            ничего не скачивает и существующие файлы не перезаписывает
   sync                      git fetch вики (read-only) + дерево страниц через REST, затем index;
                             печатает изменённые страницы и модули, чьи конспекты устарели.
   index                     пересобрать knowledge/wiki-index.md и knowledge/sync-manifest.json
@@ -13,6 +15,10 @@
 
 Исходные тексты страниц: knowledge/_raw/wiki_repo (частичный клон, только *.md).
 Авторизация: существующая сессия `az login` (токен не печатается и не сохраняется).
+
+Подготовка с нуля: `python3 scripts/wiki_kb.py init` → (при необходимости разбить Wiki на модули в knowledge/module_map.json)
+→ `python3 scripts/wiki_kb.py sync`. Конспекты модулей knowledge/modules/<module>.md пишутся отдельно; без них
+используйте `find` / `show` (сырые страницы Wiki с путём, ссылкой и датой).
 """
 import argparse
 import datetime as dt
@@ -34,6 +40,20 @@ MODULE_MAP = KB / 'module_map.json'
 ORG, PROJECT, WIKI = 'valetax', 'Valetax', 'Valetax.wiki'
 REPO_URL = f'https://dev.azure.com/{ORG}/{PROJECT}/_git/{WIKI}'
 ADO_RESOURCE = '499b84ac-1321-427f-aa17-267ca6975798'
+# Стартовая карта: вся Wiki — один модуль (служебные .idea игнорируются). Разбиение на модули — решение QA, не скрипта.
+STARTER_MAP = {'modules': {'wiki': 'Вся Wiki (стартовая карта — разбейте на модули по разделам в knowledge/module_map.json)'},
+               'rules': [[r'(^|/)\.idea(/|$)', '_ignored'], ['.*', 'wiki']]}
+KB_HELP = ('База знаний Wiki не подготовлена: нет {what}.\n'
+           'Подготовка: python3 scripts/wiki_kb.py init && python3 scripts/wiki_kb.py sync '
+           '(нужен `az login`; Azure DevOps только читается). Без базы знаний сравнение Story ↔ Wiki не выполняется — '
+           'сообщите об этом в отчёте, не пропускайте молча.')
+
+
+def _require(*paths):
+    """Понятная остановка вместо FileNotFoundError, если knowledge/ ещё не подготовлена."""
+    missing = [p for p in paths if not p.exists()]
+    if missing:
+        sys.exit(KB_HELP.format(what=', '.join(str(p.relative_to(ROOT)) for p in missing)))
 
 
 def _token():
@@ -101,6 +121,7 @@ def _web_url(remote_url):
 
 
 def build_index():
+    _require(MODULE_MAP, TREE, REPO)
     pages = json.loads(TREE.read_text(encoding='utf-8'))
     modules, rules = _load_map()
     last = _last_dates()
@@ -191,7 +212,22 @@ def _write_index_md(pages, modules, manifest):
     (KB / 'wiki-index.md').write_text('\n'.join(L) + '\n', encoding='utf-8')
 
 
+def cmd_init(_):
+    for d in (KB, RAW, KB / 'modules'):
+        d.mkdir(parents=True, exist_ok=True)
+    if MODULE_MAP.exists():
+        print(f'{MODULE_MAP.relative_to(ROOT)} уже есть — не изменён.')
+    else:
+        MODULE_MAP.write_text(json.dumps(STARTER_MAP, ensure_ascii=False, indent=1) + '\n', encoding='utf-8')
+        print(f'Создан {MODULE_MAP.relative_to(ROOT)} (один модуль «wiki»). Разбейте Wiki на модули при необходимости.')
+    print('Дальше: python3 scripts/wiki_kb.py sync (нужен `az login`, Azure DevOps только читается).')
+
+
 def cmd_sync(_):
+    # Проверка до сети: раньше sync клонировал Wiki и только потом падал на отсутствующей карте модулей.
+    if not MODULE_MAP.exists():
+        sys.exit(f'Нет {MODULE_MAP.relative_to(ROOT)}: сначала выполните python3 scripts/wiki_kb.py init '
+                 '(создаст структуру knowledge/ и стартовую карту модулей). Ничего не скачано.')
     token = _token()
     if not REPO.exists():
         RAW.mkdir(parents=True, exist_ok=True)
@@ -228,6 +264,7 @@ def cmd_sync(_):
 
 
 def _pages():
+    _require(TREE, MANIFEST)
     return [p for p in json.loads(TREE.read_text(encoding='utf-8')) if p.get('status') == 'READ']
 
 
@@ -261,6 +298,7 @@ def cmd_find(a):
 
 
 def cmd_show(a):
+    _require(TREE, MANIFEST)
     for p in json.loads(TREE.read_text(encoding='utf-8')):
         if p['path'] == a.path:
             if p.get('status') != 'READ':
@@ -275,12 +313,14 @@ def cmd_show(a):
 
 
 def cmd_pages(a):
+    _require(TREE)
     for p in json.loads(TREE.read_text(encoding='utf-8')):
         if p.get('module') == a.module and p.get('status') in ('READ', 'EMPTY'):
             print(f"{p['status']}\t{p.get('bytes', 0)}\t{(p.get('lastModified') or '')[:10]}\t{p['path']}\t{p.get('local', '')}")
 
 
 def cmd_mark(a):
+    _require(MANIFEST)
     m = json.loads(MANIFEST.read_text(encoding='utf-8'))
     if a.module not in m['modules']:
         sys.exit('Неизвестный модуль: ' + a.module)
@@ -334,6 +374,7 @@ def cmd_merge(_):
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest='cmd', required=True)
+    sp.add_parser('init').set_defaults(fn=cmd_init)
     sp.add_parser('sync').set_defaults(fn=cmd_sync)
     sp.add_parser('index').set_defaults(fn=lambda a: print(build_index()['stats']))
     f = sp.add_parser('find')

@@ -10,6 +10,14 @@ from pathlib import Path
 
 
 def extract(path, terms, max_chars=6000):
+    if not Path(path).is_file():
+        kb = Path(__file__).resolve().parent.parent / 'knowledge'
+        mods = sorted(x.stem for x in (kb / 'modules').glob('*.md')) if (kb / 'modules').is_dir() else []
+        raise SystemExit(f'Нет файла конспекта {path}. ' + (f'Есть конспекты: {", ".join(mods)}.' if mods else
+                         'Конспектов модулей нет: knowledge/ не подготовлена или конспекты не написаны. Подготовка: '
+                         'python3 scripts/wiki_kb.py init && python3 scripts/wiki_kb.py sync; без конспектов ищите по сырым '
+                         'страницам: python3 scripts/wiki_kb.py find <термины>. Не пропускайте сравнение с Wiki молча — '
+                         'укажите в отчёте, что оно не выполнено.'))
     text = Path(path).read_text(encoding='utf-8')
     sections = re.split(r'(?m)^(?=## )', text)
     hits = []

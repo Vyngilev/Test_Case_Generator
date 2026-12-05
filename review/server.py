@@ -49,14 +49,16 @@ def job_summary(base,draft):
         st=effective_review(c,rv.get(ckey(c,i),{})).get('status','pending')
         counts[st if st in counts else 'pending']+=1
         if c.get('id') is not None or c.get('qase_id') is not None or str(c.get('case_key','')).startswith('QASE-'): in_qase+=1
-    em=load(base/'output/approved/export_meta.json',{})
-    qase=base/'output/approved/qase_approved_ru.json'
-    export='ready' if em.get('valid') and qase.exists() and em.get('fingerprint')==export_fingerprint(draft,state) else ('stale' if em else 'none')
+    job='legacy' if base==ROOT else base.name
+    ex=export_status(draft,state,job)
+    export={'failed':'stale'}.get(ex['state'],ex['state'])  # карточка фичи: ready / unconfirmed / invalid / stale / none
     # Ссылка на папку фичи в Qase (после импорта из Dashboard) — для кнопки на странице Features.
     qi=load(base/'output/approved/qase_import.json',{})
     url=qi.get('feature_suite_url') if qi.get('cases') and str(qi.get('feature_suite_url','')).startswith('https://') else None
-    qase={'url':url,'count':len(qi.get('cases') or {}),'path':' / '.join(x for x in (qi.get('project_title'),'Feature Testing — In Progress',qi.get('feature_title')) if x)} if url else None
-    return {**counts,'in_qase':in_qase,'export':export,'qase':qase}
+    # outdated: кейсы или решения QA изменились после импорта — копия в Qase НЕ обновлена (обновление не поддерживается)
+    qase={'url':url,'count':len(qi.get('cases') or {}),'path':' / '.join(x for x in (qi.get('project_title'),'Feature Testing — In Progress',qi.get('feature_title')) if x),
+          'outdated':qi.get('fingerprint')!=export_fingerprint(draft,state),'state':qimport_status(draft,state,job)['state']} if url else None
+    return {**counts,'in_qase':in_qase,'export':export,'export_errors':(ex.get('errors') or [])[:5] if ex['state']=='invalid' else [],'qase':qase}
 
 def jobs_data():
     meta=load(JOBS_INDEX,{'jobs':{}}).get('jobs',{})
@@ -567,19 +569,152 @@ def source_coverage():
     rows=doc.get('sources') if isinstance(doc,dict) else None
     return [{k:s.get(k) for k in COVERAGE_FIELDS} for s in (rows if isinstance(rows,list) else []) if isinstance(s,dict)]
 
+# ---------------- Готовность экспорта: текущий lint, один набор кейсов, предупреждения для QA ----------------
+# «JSON ready» показывается только когда сборка актуальна И сейчас (а не на момент экспорта) проходят lint и сверка наборов кейсов.
+# Открытые вопросы с blocks_development и недоступные источники экспорт не запрещают (правила проекта этого не требуют:
+# QA_AGENT_RULES.md → «Requirements Review quality», «Linked sources»), но требуют явного подтверждения QA; подтверждение
+# привязано к отпечатку списка предупреждений — новый блокирующий вопрос или источник снова требует подтверждения.
+CLOSED_REQ_STATUSES=('resolved','accepted_risk','rejected')  # = scripts/requirements_review.py CLOSED_STATUSES
+_lint_cache={}
+
+def _files_sig(paths):
+    out=[]
+    for p in paths:
+        try: st=p.stat();out.append((str(p),st.st_mtime_ns,st.st_size))
+        except OSError: out.append((str(p),None))
+    return tuple(out)
+
+def lint_status(job=None):
+    """Текущий результат scripts/lint_cases.py --check --json (work/lint.md не перезаписывается). Кэш — по mtime входных файлов
+    и правил. Без work/cases_compact.json (кейсы из Qase, старый пакет) lint не применим: state skipped."""
+    job=job or ACTIVE_JOB;base=job_base(job);compact=base/'work/cases_compact.json'
+    if not compact.exists(): return {'state':'skipped','errors':[],'error_count':0,'warning_count':0,'cases':None}
+    ac=load(base/'work/ac.json',{});src=ac.get('source') if isinstance(ac,dict) else None
+    files=[compact]+[base/'work'/f for f in ('ac.json','source_registry.json','discrepancies.json','test_plan.md')]+\
+          [ROOT/'qa_config.json']+[ROOT/'scripts'/f for f in ('lint_cases.py','_common.py','source_links.py','requirements_review.py')]+\
+          ([ROOT/src] if isinstance(src,str) and src.strip() else [])
+    sig=_files_sig(files);hit=_lint_cache.get(job)
+    if hit and hit[0]==sig: return hit[1]
+    import subprocess
+    env=os.environ.copy();env.pop('QA_JOB',None)
+    args=[sys.executable,str(ROOT/'scripts/lint_cases.py'),'--check','--json']+([] if job=='legacy' else ['--job',job])
+    try:
+        r=subprocess.run(args,cwd=ROOT,env=env,capture_output=True,text=True,timeout=60)
+        line=next((l for l in reversed(r.stdout.strip().splitlines()) if l.startswith('{')),None)
+        doc=json.loads(line) if line else None
+    except Exception as e: doc=None;r=type('R',(),{'stdout':'','stderr':str(e)})()
+    if isinstance(doc,dict):
+        errs=[str(x) for x in doc.get('errors') or []]
+        res={'state':'failed' if errs else 'ok','errors':errs[:50],'error_count':len(errs),'warning_count':len(doc.get('warnings') or []),'cases':doc.get('cases')}
+    else:
+        res={'state':'error','errors':['lint_cases.py could not run: '+((r.stdout or '')+(r.stderr or '')).strip()[-500:]],'error_count':1,'warning_count':0,'cases':None}
+    _lint_cache[job]=(sig,res);return res
+
+def case_set_problems(base,draft):
+    """Dashboard и экспорт читают output/draft/cases.json, lint и BA Update — work/cases_compact.json. Разные наборы кейсов —
+    счётчики Dashboard, lint и экспорта расходятся; такой экспорт не считается готовым. Без compact — сверять не с чем."""
+    doc=load(base/'work/cases_compact.json',None)
+    if not isinstance(doc,dict): return []
+    ck=[str(c.get('key')) for c in doc.get('cases') or [] if isinstance(c,dict)]
+    dk=[ckey(c,i) for i,c in enumerate(draft.get('cases') or [])]
+    if sorted(ck)==sorted(dk): return []
+    only_d=sorted(set(dk)-set(ck));only_c=sorted(set(ck)-set(dk))
+    return [f'Test case sets differ: Dashboard (cases.json) has {len(dk)}, cases_compact.json has {len(ck)}'+
+            (f'; only in Dashboard: {", ".join(only_d[:10])}' if only_d else '')+(f'; only in cases_compact.json: {", ".join(only_c[:10])}' if only_c else '')+
+            (f'; duplicate keys' if len(set(dk))!=len(dk) or len(set(ck))!=len(ck) else '')+' — rebuild with scripts/build_qase.py']
+
+def export_warnings(job=None):
+    """Что QA должен подтвердить перед экспортом: открытые блокирующие вопросы Requirements Review и неполные источники
+    (SOURCE_UNAVAILABLE — с AC, оставшимися без покрытия; PENDING — не изучен). SKIPPED_IRRELEVANT / SKIPPED_DEPTH_LIMIT —
+    осознанно пропущенные по правилам источники, не предупреждение (видны в Source coverage)."""
+    base=job_base(job or ACTIVE_JOB);out=[]
+    doc=load(base/'work/discrepancies.json',{'items':[]})
+    for x in (doc.get('items') or []) if isinstance(doc,dict) else []:
+        if isinstance(x,dict) and x.get('blocks_development') and x.get('status') not in CLOSED_REQ_STATUSES:
+            out.append({'kind':'blocking_question','id':str(x.get('id')),'text':f"{x.get('id')}: open blocking question — {str(x.get('title') or x.get('question') or '')[:140]}"})
+    ac=load(base/'work/ac.json',{});unc={}
+    for u in (ac.get('uncovered') or []) if isinstance(ac,dict) else []:
+        for sid in re.findall(r'SOURCE_UNAVAILABLE:(\w+)',str((u or {}).get('reason',''))): unc.setdefault(sid,[]).append(str(u.get('id')))
+    reg=load(base/'work/source_registry.json',{})
+    for s in (reg.get('sources') or []) if isinstance(reg,dict) else []:
+        if not isinstance(s,dict): continue
+        sid=str(s.get('id'));st=s.get('status');ref=str(s.get('ref') or '')[:120]
+        if st=='SOURCE_UNAVAILABLE':
+            b=[str(x) for x in s.get('blocks') or []];acs=sorted(set(unc.get(sid,[])+[x for x in b if x not in ('NONE','ALL')]))
+            what=('not compared; the whole story depends on it' if b==['ALL'] else f'AC left without test cases: {", ".join(acs)}' if acs
+                  else 'not compared; QA decided no AC depend on it — behaviour defined only there is not verified' if b==['NONE'] else 'no QA decision on dependent AC')
+            out.append({'kind':'source_unavailable','id':sid,'blocks':b,'ac':acs,'text':f'{sid} ({s.get("type") or "source"}) unavailable: {what}. {ref}'.strip()})
+        elif st=='PENDING':
+            out.append({'kind':'source_unread','id':sid,'blocks':[],'ac':[],'text':f'{sid} ({s.get("type") or "source"}) not read yet: {ref}'.strip()})
+    return out
+
+def warnings_sig(ws):
+    return hashlib.sha256(json.dumps([[w['kind'],w['id'],w.get('blocks') or []] for w in ws],ensure_ascii=False).encode()).hexdigest()[:16] if ws else None
+
+# Журнал подтверждений QA (только дописывается): какой именно список нерешённых пунктов QA разрешил, когда, каким действием и для
+# какого набора кейсов/решений (export_fingerprint). export_meta.json хранит только последнее подтверждение и перезаписывается сборкой.
+CONFIRMATIONS='output/approved/export_confirmations.json'
+
+def file_sha(p):
+    try: return hashlib.sha256(Path(p).read_bytes()).hexdigest()
+    except OSError: return None
+
+def record_confirmation(job,rd,fp,via,count):
+    path=job_base(job or ACTIVE_JOB)/CONFIRMATIONS;log=load(path,{})
+    rows=log.get('confirmations') if isinstance(log,dict) else None
+    rows=rows if isinstance(rows,list) else []
+    entry={'at':now_iso(),'via':via,'warnings_sig':rd['warnings_sig'],'export_fingerprint':fp,'approved_count':count,
+           'items':[{k:w.get(k) for k in ('kind','id','ac','blocks','text')} for w in rd['warnings']]}
+    write(path,{'confirmations':rows+[entry]});return entry
+
+def warnings_confirmed(job,rd,fp):
+    """Подтвердил ли QA именно текущий список предупреждений для именно этих кейсов/решений (журнал или последняя сборка)."""
+    if not rd['warnings_sig']: return True
+    base=job_base(job or ACTIVE_JOB);log=load(base/CONFIRMATIONS,{})
+    rows=log.get('confirmations') if isinstance(log,dict) else None
+    if any(isinstance(e,dict) and e.get('warnings_sig')==rd['warnings_sig'] and e.get('export_fingerprint')==fp for e in (rows if isinstance(rows,list) else [])): return True
+    meta=load(base/'output/approved/export_meta.json',{})
+    return isinstance(meta,dict) and meta.get('warnings_ack')==rd['warnings_sig'] and meta.get('fingerprint')==fp
+
+def export_readiness(job=None,draft=None):
+    """problems — экспорт не готов (lint с ошибками / не запустился, разные наборы кейсов); warnings — нужен явный Confirm QA;
+    open_questions — открытые неблокирующие вопросы (только информация)."""
+    job=job or ACTIVE_JOB;base=job_base(job)
+    if draft is None: draft=load(base/'output/draft/cases.json',{'cases':[]})
+    lint=lint_status(job);sets=case_set_problems(base,draft);ws=export_warnings(job)
+    problems=([f"Lint: {lint['error_count']} error(s) in the current test cases — {'; '.join(lint['errors'][:3])}"+('…' if lint['error_count']>3 else '')] if lint['state'] in ('failed','error') else [])+sets
+    doc=load(base/'work/discrepancies.json',{'items':[]});items=(doc.get('items') or []) if isinstance(doc,dict) else []
+    other=sum(1 for x in items if isinstance(x,dict) and not x.get('blocks_development') and x.get('status') not in CLOSED_REQ_STATUSES)
+    return {'lint':lint,'problems':problems,'warnings':ws,'warnings_sig':warnings_sig(ws),'open_questions':other}
+
 def export_fingerprint(draft,state):
     """Отпечаток всех кейсов и решений QA: любое изменение содержания или решения делает экспорт устаревшим."""
     rv=state.get('reviews',{})
     rows=[[ckey(c,i),case_fingerprint(c),effective_review(c,rv.get(ckey(c,i),{})).get('status','pending')] for i,c in enumerate(draft.get('cases',[]))]
     return hashlib.sha256(json.dumps([draft.get('suite_path',[]),rows],ensure_ascii=False).encode()).hexdigest()
 
-def export_status(draft,state):
-    """Состояние Qase JSON для Dashboard: ready — сформирован, валиден и соответствует текущим данным; stale — данные изменились."""
-    meta=load(EXPORT_META,{})
+def export_status(draft,state,job=None,readiness=None):
+    """Состояние Qase JSON для Dashboard: ready — сформирован, валиден, соответствует текущим данным, текущий lint и сверка наборов
+    кейсов без ошибок, предупреждения (если есть) подтверждены QA; stale — данные изменились; invalid — сборка актуальна, но
+    сейчас не проходит lint / наборы кейсов расходятся (например, правила изменились после экспорта); unconfirmed — появились
+    предупреждения, которые QA не подтверждал; failed — сборка не прошла валидацию."""
+    job=job or ACTIVE_JOB;base=job_base(job)
+    meta=load(base/'output/approved/export_meta.json',{})
     if not meta: return {'state':'none'}
     fresh=meta.get('fingerprint')==export_fingerprint(draft,state)
-    ok=meta.get('valid') and QASE_JSON.exists()
-    return {'state':('ready' if fresh else 'stale') if ok else ('failed' if fresh else 'stale'),**{k:meta.get(k) for k in ('generated_at','count','total','partial','errors','path')}}
+    ok=meta.get('valid') and (base/'output/approved/qase_approved_ru.json').exists()
+    st=('ready' if fresh else 'stale') if ok else ('failed' if fresh else 'stale')
+    out={k:meta.get(k) for k in ('generated_at','count','total','partial','errors','path')}
+    if st=='ready' and meta.get('sha256')!=file_sha(base/'output/approved/qase_approved_ru.json'):
+        # Файл изменён после сборки (вручную, другим скриптом) или собран версией без контрольной суммы — его не выдаём за проверенный.
+        st='stale';out['errors']=['The Qase JSON file was changed after the Dashboard built it (or was built by an older version) — build it again']
+    if st=='ready':
+        rd=readiness or export_readiness(job,draft)
+        acked=bool(rd['warnings_sig']) and meta.get('warnings_ack')==rd['warnings_sig']
+        if rd['problems']: st='invalid';out['errors']=rd['problems']+[f'  {e}' for e in rd['lint']['errors'][:20]]
+        elif rd['warnings_sig'] and not acked: st='unconfirmed'
+        if acked: out['acknowledged']={'count':len(rd['warnings']),'at':meta.get('warnings_ack_at')}
+    return {'state':st,**out}
 
 def run_script(*args):
     import subprocess
@@ -589,10 +724,19 @@ def run_script(*args):
     r=subprocess.run([sys.executable,*args],cwd=ROOT,env=env,capture_output=True,text=True,timeout=120)
     return r.returncode,(r.stdout+r.stderr).strip()
 
-def build_qase_export():
+def confirmation_needed(rd,ack):
+    """Ответ «нужно подтверждение QA» (HTTP 409) или None, если предупреждений нет или QA подтвердил именно этот их список."""
+    if not rd['warnings_sig'] or ack==rd['warnings_sig']: return None
+    return {'ok':False,'needs_confirmation':True,'warnings':rd['warnings'],'warnings_sig':rd['warnings_sig'],
+            'error':f"QA confirmation required: {len(rd['warnings'])} unresolved item(s) (open blocking questions / incomplete sources). "
+                    'Nothing was exported. Review them and confirm the export explicitly.',
+            'errors':[w['text'] for w in rd['warnings']]}
+
+def build_qase_export(ack=None):
     """Программная сборка Qase JSON существующими скриптами (без LLM, без отправки в Qase):
     approved_cases.json (как /api/export) → dashboard_adapter.py approved → validate_qase_cases.py.
-    Ошибка любого шага — экспорт не помечается готовым; кейсы и решения QA не меняются."""
+    Перед сборкой: текущий lint и сверка наборов кейсов (ошибка — failed), предупреждения — только с подтверждением QA
+    (ack = warnings_sig показанного QA списка). Ошибка любого шага — экспорт не помечается готовым; кейсы и решения QA не меняются."""
     draft=load(DRAFT,{'project':'','cases':[]});state=load(STATE,{'reviews':{}});rv=state.get('reviews',{})
     total=len(draft.get('cases',[]));fp=export_fingerprint(draft,state)
     approved=[(i,c) for i,c in enumerate(draft.get('cases',[])) if effective_review(c,rv.get(ckey(c,i),{})).get('status')=='approved']
@@ -604,6 +748,12 @@ def build_qase_export():
         return {'ok':False,'blocked':True,'export':export_status(draft,state),'errors':[gate_error()]}
     if not approved: return fail(['No approved test cases'])
     if invalid: return fail(['Structural validation failed: '+x for x in invalid])
+    rd=export_readiness(ACTIVE_JOB,draft)
+    if rd['problems']: return fail(rd['problems']+[f'  {e}' for e in rd['lint']['errors'][:20]])
+    need=confirmation_needed(rd,ack)
+    if need: return {**need,'export':export_status(draft,state,readiness=rd)}  # export_meta не трогаем: решение за QA
+    # Подтверждение QA — факт, записывается до сборки (dashboard_adapter.py проверяет его тем же журналом), даже если сборка не пройдёт.
+    entry=record_confirmation(ACTIVE_JOB,rd,fp,'export_qase',len(approved)) if rd['warnings_sig'] else None
     write(APPROVED,{'project':draft.get('project',''),'suite_path':draft.get('suite_path',[]),'cases':[c for _,c in approved]})
     code,out=run_script('scripts/dashboard_adapter.py','approved')
     if code: return fail(['dashboard_adapter.py approved failed: '+out[-1500:]])
@@ -611,6 +761,9 @@ def build_qase_export():
     if code: return fail([l.strip()[2:].strip() if l.strip().startswith('- ') else l.strip() for l in out.splitlines() if 'ERROR' in l][:50] or [out[-1500:]])
     # Данные могли измениться, пока шла сборка: такой экспорт сразу устаревший.
     meta['fingerprint']=fp;meta['valid']=True;meta['warnings']=[l.strip() for l in out.splitlines() if 'WARN' in l][:50]
+    meta['sha256']=file_sha(QASE_JSON)
+    if entry:  # явное подтверждение QA: что именно было подтверждено и когда (полная история — в журнале подтверждений)
+        meta.update(warnings_ack=rd['warnings_sig'],warnings_ack_at=entry['at'],acknowledged_warnings=[w['text'] for w in rd['warnings']],acknowledged_items=entry['items'])
     write(EXPORT_META,meta)
     return {'ok':True,'export':export_status(load(DRAFT,{'cases':[]}),load(STATE,{'reviews':{}})),'count':len(approved),'total':total,'warnings':meta['warnings']}
 
@@ -646,6 +799,8 @@ def translation_status(draft,state,job=None):
     fresh=meta.get('fingerprint')==export_fingerprint(draft,state)
     if meta.get('state')=='ready':
         ok=fresh and tp['en'].exists()
+        if ok and meta.get('sha256')!=file_sha(tp['en']):  # EN JSON изменён вне Dashboard (вручную / translate.py merge) — не импортируем его
+            return {'state':'stale',**info,'errors':['The English Qase JSON was changed after the Dashboard translation (or by an older version) — translate again']}
         if ok:  # английские заголовки для подтверждения импорта (порядок = approved_keys.json)
             try: info['titles']=[{'case_key':k,'title':c.get('title',''),'suite':' / '.join(p)} for k,c,p in _en_cases(job)]
             except Exception: info['titles']=[]
@@ -717,15 +872,15 @@ def _translate_worker(job,fp,started):
         if code: raise RuntimeError('Translation checks failed:\n'+'\n'.join(l for l in out.splitlines() if l.strip() and 'Traceback' not in l and not l.startswith(' '))[-1500:])
         code,out=run('scripts/validate_qase_cases.py',str(tp['en'].relative_to(ROOT)))
         if code: raise RuntimeError('validate_qase_cases.py failed:\n'+'\n'.join(l for l in out.splitlines() if 'ERROR' in l)[-1500:])
-        save(state='ready',step='done',finished_at=now_iso(),count=len(keys),warnings=[l.strip() for l in out.splitlines() if 'WARN' in l][:50])
+        save(state='ready',step='done',finished_at=now_iso(),count=len(keys),sha256=file_sha(tp['en']),warnings=[l.strip() for l in out.splitlines() if 'WARN' in l][:50])
         print(f'✓ Перевод готов: {meta["path"]} ({len(keys)} кейсов). В Qase ничего не отправлено.',flush=True)
     except Exception as e:
         save(state='failed',finished_at=now_iso(),errors=[str(e)[:2000]])
         print('✗ Перевод не выполнен: '+str(e)[:300],flush=True)
     finally: _translate['running']=None;touch()
 
-def start_translation():
-    """Только когда ВСЕ кейсы Approved. RU Qase JSON пересобирается, если он не актуален."""
+def start_translation(ack=None):
+    """Только когда ВСЕ кейсы Approved. RU Qase JSON пересобирается, если он не актуален (с подтверждением QA, если нужно)."""
     if _translate['running'] or _qimport['running']: return {'ok':False,'error':'Translation or Qase import is already running'}
     if gate_error(): return {'ok':False,'error':gate_error()}
     draft=load(DRAFT,{'cases':[]});state=load(STATE,{'reviews':{}});rv=state.get('reviews',{})
@@ -733,7 +888,8 @@ def start_translation():
     if not cs or appr!=len(cs): return {'ok':False,'error':f'Approve all test cases first: {appr} of {len(cs)} approved'}
     if not claude_bin(): return {'ok':False,'error':'Claude Code CLI (claude) not found. Install Claude Code or ask Claude in chat to translate the approved cases.'}
     if export_status(draft,state)['state']!='ready':
-        r=build_qase_export()
+        r=build_qase_export(ack)
+        if r.get('needs_confirmation'): return r
         if not r['ok']: return {'ok':False,'error':'Qase JSON not built: '+'; '.join(r.get('errors') or [])[:800]}
     job=ACTIVE_JOB;_translate['running']=job;started=now_iso()
     write(translate_paths(job)['meta'],{'state':'running','fingerprint':export_fingerprint(draft,state),'started_at':started,'step':'starting','errors':[]})
@@ -1533,6 +1689,10 @@ def start_qase_import(payload):
     draft=load(DRAFT,{'cases':[]});state=load(STATE,{'reviews':{}})
     tr=translation_status(draft,state)
     if tr['state']!='ready': return {'ok':False,'error':'Translate the approved test cases first (English JSON is not ready or outdated)'}
+    ex=export_status(draft,state)  # перевод сделан с того же RU JSON: lint / сверка / подтверждение QA должны быть актуальны и сейчас
+    if ex['state']!='ready':
+        return {'ok':False,'error':'Qase JSON is not ready for import ('+{'invalid':'current lint or case-set check fails: '+'; '.join((ex.get('errors') or [])[:2]),
+                'unconfirmed':'new unresolved items need QA confirmation — build the Qase JSON again and confirm'}.get(ex['state'],ex['state'])+'). Nothing was sent.'}
     code=str(payload.get('project','')).strip();ft=re.sub(r'\s+',' ',str(payload.get('feature_title',''))).strip()
     if not re.fullmatch(r'[A-Z0-9_]{2,10}',code) or code in qase_hidden_projects(): return {'ok':False,'error':'Choose a Qase project'}
     if not ft or len(ft)>255: return {'ok':False,'error':'Feature folder name is required (max 255 characters)'}
@@ -1548,6 +1708,8 @@ def start_qase_import(payload):
     else: m={}
     m.update({'state':'running','step':'starting','project':code,'project_title':str(payload.get('project_title') or code)[:200],'feature_title':ft,
               'groups':groups,'fingerprint':fp,'started_at':now_iso(),'finished_at':None,'errors':[]})
+    em=load(EXPORT_META,{})  # что QA подтвердил для этого набора кейсов — сохраняется вместе с записью об импорте
+    m['confirmed_warnings']={'warnings_sig':em.get('warnings_ack'),'at':em.get('warnings_ack_at'),'items':em.get('acknowledged_items') or em.get('acknowledged_warnings') or []} if em.get('warnings_ack') else None
     write(path,m);job=ACTIVE_JOB;_qimport['running']=job
     threading.Thread(target=_qimport_worker,args=(job,{'project':code,'feature_title':ft,'groups':groups}),daemon=True).start()
     return {'ok':True,'qase_import':qimport_status(draft,state,job)}
@@ -1576,7 +1738,7 @@ class Handler(BaseHTTPRequestHandler):
             draft=load(DRAFT,{'project':'','cases':[]}); state=load(STATE,{'reviews':{}}); ai=load(AI_REVIEWS,{})
             rv=reviews_by_index(draft,state)
             discrepancies=load(DISCREPANCIES,{'items':[]})
-            self.reply({'draft':draft,'state':{'reviews':rv},'ba_changes':ba_changes(draft),'fingerprints':{str(i):case_fingerprint(c) for i,c in enumerate(draft.get('cases',[]))},'removed_cases':[{f:x.get(f) for f in ('key','qase_id','removed_at','reason','issue','decision_version','qa_comment')}|{'title':(x.get('case') or {}).get('title')} for x in (load(job_base(ACTIVE_JOB)/'output/removed_cases.json',{'cases':[]}).get('cases') or []) if isinstance(x,dict)],'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'requirements':requirements(),'discrepancies':discrepancies,'source_coverage':source_coverage(),'session':load_session(),'export':export_status(draft,state),'translation':translation_status(draft,state),'qase_import':qimport_status(draft,state),'requirements_gate':requirements_gate(),'ba_update':{'running':_ba['running'] if (_ba['running'] or {}).get('kind')!='qa_fix' else None,'removals':pending_removals()},'qa_fix':qa_fix_status(),'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
+            self.reply({'draft':draft,'state':{'reviews':rv},'ba_changes':ba_changes(draft),'fingerprints':{str(i):case_fingerprint(c) for i,c in enumerate(draft.get('cases',[]))},'removed_cases':[{f:x.get(f) for f in ('key','qase_id','removed_at','reason','issue','decision_version','qa_comment')}|{'title':(x.get('case') or {}).get('title')} for x in (load(job_base(ACTIVE_JOB)/'output/removed_cases.json',{'cases':[]}).get('cases') or []) if isinstance(x,dict)],'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'requirements':requirements(),'discrepancies':discrepancies,'source_coverage':source_coverage(),'session':load_session(),'export_readiness':(rd:=export_readiness(ACTIVE_JOB,draft)),'export':export_status(draft,state,readiness=rd),'translation':translation_status(draft,state),'qase_import':qimport_status(draft,state),'requirements_gate':requirements_gate(),'ba_update':{'running':_ba['running'] if (_ba['running'] or {}).get('kind')!='qa_fix' else None,'removals':pending_removals()},'qa_fix':qa_fix_status(),'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
         elif self.path.split('?',1)[0]=='/api/qa_fix':
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
             from urllib.parse import parse_qs,urlsplit
@@ -1600,6 +1762,8 @@ class Handler(BaseHTTPRequestHandler):
             st=translation_status(load(DRAFT,{'cases':[]}),load(STATE,{'reviews':{}}))
             if gate_error(): return self.reply({'error':gate_error()},409)
             if st['state']!='ready': return self.reply({'error':'English Qase JSON is not ready or outdated — translate again','translation':st},409)
+            ex=export_status(load(DRAFT,{'cases':[]}),load(STATE,{'reviews':{}}))
+            if ex['state']!='ready': return self.reply({'error':'Qase JSON is not ready ('+ex['state']+') — the English copy is built from it; resolve that first','export':ex},409)
             en=translate_paths(ACTIVE_JOB)['en'];b=en.read_bytes();self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)))
             self.send_header('Content-Disposition','attachment; filename="'+en.name+'"');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b)
         else: self.reply({'error':'Not found'},404)
@@ -1725,15 +1889,20 @@ class Handler(BaseHTTPRequestHandler):
                 draft=load(DRAFT,{'project':'','cases':[]});state=load(STATE,{'reviews':{}})
                 cases=[c for i,c in enumerate(draft['cases']) if effective_review(c,state.get('reviews',{}).get(ckey(c,i),{})).get('status')=='approved' and not valid_case(c)]
                 if not cases:return self.reply({'error':'No approved valid cases'},400)
+                rd=export_readiness(ACTIVE_JOB,draft)
+                if rd['problems']: return self.reply({'error':'Export is not ready: '+'; '.join(rd['problems']),'errors':rd['lint']['errors'][:20]},409)
+                need=confirmation_needed(rd,payload.get('acknowledge_warnings'))
+                if need: return self.reply(need,409)
                 write(APPROVED,{'project':draft.get('project',''),'suite_path':draft.get('suite_path',[]),'cases':cases})
+                if rd['warnings_sig']: record_confirmation(ACTIVE_JOB,rd,export_fingerprint(draft,state),'export (approved_cases.json)',len(cases))
                 return self.reply({'ok':True,'count':len(cases),'path':str(APPROVED.relative_to(ROOT)),'note':'Next: python3 scripts/dashboard_adapter.py approved'})
             if self.path=='/api/qase/import':
                 if payload.get('confirm') is not True: return self.reply({'error':'Explicit confirmation is required'},400)
                 r=start_qase_import(payload);return self.reply(r,200 if r['ok'] else 409)
             if self.path=='/api/translate':
-                r=start_translation();return self.reply(r,200 if r['ok'] else 409)
+                r=start_translation(payload.get('acknowledge_warnings'));return self.reply(r,200 if r['ok'] else 409)
             if self.path=='/api/export_qase':
-                r=build_qase_export();return self.reply(r,200 if r['ok'] else 422)
+                r=build_qase_export(payload.get('acknowledge_warnings'));return self.reply(r,200 if r['ok'] else 409 if r.get('needs_confirmation') else 422)
             return self.reply({'error':'Not found'},404)
         except (ValueError,TypeError,json.JSONDecodeError) as e:self.reply({'error':str(e)},400)
         finally:

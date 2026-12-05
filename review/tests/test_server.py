@@ -958,6 +958,8 @@ class TestBaUpdate(ServerCase):
         shutil.copytree(PROJECT / '.claude/agents', self.tmp / '.claude/agents')
         (self.tmp / 'work').mkdir(); (self.tmp / 'output/draft').mkdir(parents=True)
         self.write('work/ac.json', AC)
+        # Реестр связанных источников обязателен по правилам (lint ERROR без него); экспорт теперь проверяет текущий lint.
+        self.write('work/source_registry.json', {'story': 'BA-1', 'task_dir': 'requirements/BA-1', 'max_depth': 1, 'sources': []})
         self.write('work/cases_compact.json', {'work_item': '46000', 'platform': 'web', 'suite_path': ['Фича', 'Phase 1'], 'cases': [
             compact_case('QASE-101', ['BA1-AC-1'], 'Фича: пометить клиента с подтверждением'),
             compact_case('FEAT-MGR-002', ['US2-AC-01'], 'Фича: отменить пометку клиента', tail='Пометка снята'),
@@ -1365,6 +1367,11 @@ class TestBaUpdate(ServerCase):
         self.assertIn('confirmed removal of QASE-101', self.issue()['history'][-1]['note'])
         self.assertEqual(self.removal('QASE-101', fp='x', ok=False)[0], 409)  # повторное решение невозможно
         d = self.get('/api/data'); self.assertFalse(d['requirements_gate']['blocked']); self.assertEqual(d['removed_cases'][0]['key'], 'QASE-101')
+        # Удалён единственный кейс BA1-AC-1: по правилам AC должен быть покрыт или указан в uncovered с причиной (lint ERROR) —
+        # экспорт не собирается, пока QA не зафиксирует причину (правило обновления ac.json при удалении не определено — не додумываем).
+        s, j = self.post('/api/export_qase', {}, ok=False); self.assertEqual(s, 422); self.assertIn('BA1-AC-1: не покрыт', ' '.join(j['errors']))
+        self.assertEqual(self.get('/api/data')['export']['state'], 'failed')
+        ac = self.read('work/ac.json'); ac['uncovered'].append({'id': 'BA1-AC-1', 'reason': 'Сценарий QASE-101 удалён по решению REQ-001 v1'}); self.write('work/ac.json', ac)
         self.post('/api/export_qase', {}); exported = json.dumps(self.read('output/approved/qase_approved_ru.json'), ensure_ascii=False)
         self.assertNotIn(before['title'], exported); self.assertIn('(правка QA)', exported)
         comp = self.read('work/cases_compact.json'); comp['cases'].insert(0, c_before); self.write('work/cases_compact.json', comp)  # генератор вернул кейс

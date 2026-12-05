@@ -1,197 +1,396 @@
 {
-  "story": "BA-45957",
-  "task_dir": "requirements/BA-45957",
+  "story": "PA-PERM-AUDIT",
+  "task_dir": "requirements/PA-PERM-AUDIT",
   "max_depth": 1,
   "sources": [
     {
       "id": "S01",
-      "ref": "azure_work_item:45957",
+      "ref": "azure_work_item:18565",
       "type": "azure_work_item",
       "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
       "depth": 0,
       "parent": null,
       "found_in": [
         {
-          "file": "requirements/BA-45957/BA-45957_azure.md",
-          "line": 3,
-          "section": "Azure DevOps work items — Compromised accounts Phase 1 (read via MCP, read-only,",
+          "file": "requirements/PA-PERM-AUDIT/00_scope.md",
+          "line": 5,
+          "section": "PA-PERM-AUDIT — Partnership Area → Permissions (Groups, Administrators) + Diagno",
           "field": "other"
         }
       ],
       "relevance": "relevant",
       "status": "READ",
-      "local_copy": "requirements/BA-45957/BA-45957_azure.md",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S01_US18565_PA_Permissions.md",
       "note": "",
       "blocks": null
     },
     {
       "id": "S02",
-      "ref": "azure_work_item:46000",
+      "ref": "azure_work_item:17949",
       "type": "azure_work_item",
       "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
       "depth": 0,
       "parent": null,
       "found_in": [
         {
-          "file": "requirements/BA-45957/BA-45957_azure.md",
-          "line": 4,
-          "section": "Azure DevOps work items — Compromised accounts Phase 1 (read via MCP, read-only,",
-          "field": "other"
-        },
-        {
-          "file": "requirements/BA-45957/BA-45957_azure.md",
-          "line": 33,
-          "section": "User Story #46000 — [MA] Client profile: Compromised button (password revocation",
+          "file": "requirements/PA-PERM-AUDIT/00_scope.md",
+          "line": 6,
+          "section": "PA-PERM-AUDIT — Partnership Area → Permissions (Groups, Administrators) + Diagno",
           "field": "other"
         }
       ],
       "relevance": "relevant",
       "status": "READ",
-      "local_copy": "requirements/BA-45957/BA-45957_azure.md",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S02_US17949_PA_Audit.md",
       "note": "",
       "blocks": null
     },
     {
       "id": "S03",
-      "ref": "azure_work_item:46075",
+      "ref": "azure_work_item:31237",
       "type": "azure_work_item",
       "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
       "depth": 0,
       "parent": null,
       "found_in": [
         {
-          "file": "requirements/BA-45957/BA-45957_azure.md",
-          "line": 4,
-          "section": "Azure DevOps work items — Compromised accounts Phase 1 (read via MCP, read-only,",
-          "field": "other"
-        },
-        {
-          "file": "requirements/BA-45957/BA-45957_azure.md",
-          "line": 77,
-          "section": "User Story #46075 — [MA] : Mobile app: Password reset for security screen (compr",
+          "file": "requirements/PA-PERM-AUDIT/00_scope.md",
+          "line": 7,
+          "section": "PA-PERM-AUDIT — Partnership Area → Permissions (Groups, Administrators) + Diagno",
           "field": "other"
         }
       ],
       "relevance": "relevant",
       "status": "READ",
-      "local_copy": "requirements/BA-45957/BA-45957_azure.md",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S03_US31237_PA_MFA_Configuration.md",
       "note": "",
       "blocks": null
     },
     {
       "id": "S04",
-      "ref": "azure_work_item:46078",
+      "ref": "azure_work_item:43198",
       "type": "azure_work_item",
       "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
       "depth": 0,
       "parent": null,
       "found_in": [
         {
-          "file": "requirements/BA-45957/BA-45957_azure.md",
-          "line": 4,
-          "section": "Azure DevOps work items — Compromised accounts Phase 1 (read via MCP, read-only,",
+          "file": "requirements/PA-PERM-AUDIT/00_scope.md",
+          "line": 8,
+          "section": "PA-PERM-AUDIT — Partnership Area → Permissions (Groups, Administrators) + Diagno",
           "field": "other"
-        },
-        {
-          "file": "requirements/BA-45957/BA-45957_azure.md",
-          "line": 125,
-          "section": "Child #46078 — NOT RETRIEVED",
-          "field": "other"
-        }
-      ],
-      "relevance": "relevant",
-      "status": "SOURCE_UNAVAILABLE",
-      "local_copy": null,
-      "note": "Решение QA Engineer в чате 2026-11-27: «46000 + 1 Mobile-кейс» — 46078 на AC не влияет; элемент в проекте 3d5a28d4-…, недоступном учётке",
-      "blocks": [
-        "NONE"
-      ]
-    },
-    {
-      "id": "S05",
-      "ref": "azure_work_item:45956",
-      "type": "azure_work_item",
-      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
-      "depth": 0,
-      "parent": null,
-      "found_in": [
-        {
-          "file": "requirements/BA-45957/BA-45957_azure.md",
-          "line": 5,
-          "section": "Related",
-          "field": "related"
-        },
-        {
-          "file": "requirements/BA-45957/BA-45957_azure.md",
-          "line": 14,
-          "section": "Description",
-          "field": "other"
-        },
-        {
-          "file": "requirements/BA-45957/BA-45957_azure.md",
-          "line": 116,
-          "section": "BA task #45956 (related) — Compromised accounts: automatic blocking and self-ser",
-          "field": "related"
         }
       ],
       "relevance": "relevant",
       "status": "READ",
-      "local_copy": "requirements/BA-45957/BA-45957_azure.md",
-      "note": "Phase 2: только описание; вложение docx — Phase 2, вне скоупа",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S04_US43198.md",
+      "note": "Backlog, not implemented: rename Permissions→Settings is OUT_OF_SCOPE",
+      "blocks": null
+    },
+    {
+      "id": "S05",
+      "ref": "azure_work_item:46734",
+      "type": "azure_work_item",
+      "how_to_read": "azure-devops MCP: wit_work_item (поля, комментарии, связи, вложения)",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/PA-PERM-AUDIT/00_scope.md",
+          "line": 9,
+          "section": "PA-PERM-AUDIT — Partnership Area → Permissions (Groups, Administrators) + Diagno",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S05_Issue46734.md",
+      "note": "",
       "blocks": null
     },
     {
       "id": "S06",
-      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki/3139/Compromised-Account-Password-Revocation-(Phase-1",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki/1585/-PA-Permissions",
       "type": "azure_wiki",
       "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
       "depth": 0,
       "parent": null,
       "found_in": [
         {
-          "file": "requirements/BA-45957/BA-45957_azure.md",
-          "line": 6,
-          "section": "Wiki",
-          "field": "wiki"
+          "file": "requirements/PA-PERM-AUDIT/00_scope.md",
+          "line": 12,
+          "section": "Requirements links",
+          "field": "other"
         }
       ],
       "relevance": "relevant",
       "status": "READ",
-      "local_copy": "requirements/BA-45957/sources/W1_Compromised_Phase1.md",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S06_Wiki_PA_Permissions_overview.md",
       "note": "",
       "blocks": null
     },
     {
       "id": "S07",
-      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki?pagePath=/Business Analysis/Member Area/User Profile/Reset Password",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki?pagePath=%2FBusiness%20Analysis%2FPartnership%20Area%2F%5BPA%5D%20Permissions%2F%5BPA%5D%20Groups",
       "type": "azure_wiki",
       "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
-      "depth": 1,
-      "parent": "S02",
+      "depth": 0,
+      "parent": null,
       "found_in": [
         {
-          "file": "US-46000 AC16-17 (existing Forgot password)",
-          "line": 0,
-          "section": "manual",
+          "file": "requirements/PA-PERM-AUDIT/00_scope.md",
+          "line": 13,
+          "section": "Requirements links",
           "field": "other"
         }
       ],
       "relevance": "relevant",
       "status": "READ",
-      "local_copy": "requirements/BA-45957/sources/W2_Reset_Password.md",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S07_Wiki_PA_Groups.md",
       "note": "",
       "blocks": null
     },
     {
       "id": "S08",
-      "ref": "chat-mockups://ba-45957/1-15.png",
-      "type": "image",
-      "how_to_read": "Read после сохранения; иначе — запросить файл",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki?pagePath=%2FBusiness%20Analysis%2FPartnership%20Area%2F%5BPA%5D%20Permissions%2F%5BPA%5D%20Adminstrators",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
       "depth": 0,
       "parent": null,
       "found_in": [
         {
-          "file": "QA Engineer chat 2026-11-27",
+          "file": "requirements/PA-PERM-AUDIT/00_scope.md",
+          "line": 14,
+          "section": "Requirements links",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S08_Wiki_PA_Administrators.md",
+      "note": "",
+      "blocks": null
+    },
+    {
+      "id": "S09",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki/1607/-PA-Audit",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/PA-PERM-AUDIT/00_scope.md",
+          "line": 15,
+          "section": "Requirements links",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S09_Wiki_PA_Audit.md",
+      "note": "",
+      "blocks": null
+    },
+    {
+      "id": "S10",
+      "ref": "https://dev.azure.com/valetax/Valetax/_wiki/wikis/Valetax.wiki?pagePath=%2FBusiness%20Analysis%2FPartnership%20Area%2F%5BPA%5D%20Permissions%2F%5BPA%5D%20Notifications",
+      "type": "azure_wiki",
+      "how_to_read": "azure-devops MCP: wiki (страница по URL/пути) или search_wiki",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "requirements/PA-PERM-AUDIT/00_scope.md",
+          "line": 16,
+          "section": "Requirements links",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S10_Wiki_PA_Notifications_and_US43198_rename.md",
+      "note": "Future rename to Settings (US43198 Backlog) — OUT_OF_SCOPE; Audit logging of notifications not in scope",
+      "blocks": null
+    },
+    {
+      "id": "S11",
+      "ref": "21064",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 1,
+      "parent": "S01",
+      "found_in": [
+        {
+          "file": "US18565 Links tab",
+          "line": 0,
+          "section": "manual",
+          "field": "related"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S11_Bugs_tasks_Permissions_Audit.md",
+      "note": "bug/task text summarized in S11",
+      "blocks": null
+    },
+    {
+      "id": "S12",
+      "ref": "21088",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 1,
+      "parent": "S01",
+      "found_in": [
+        {
+          "file": "US18565 Links tab",
+          "line": 0,
+          "section": "manual",
+          "field": "related"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S11_Bugs_tasks_Permissions_Audit.md",
+      "note": "bug/task text summarized in S11",
+      "blocks": null
+    },
+    {
+      "id": "S13",
+      "ref": "21129",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 1,
+      "parent": "S01",
+      "found_in": [
+        {
+          "file": "US18565 Links tab",
+          "line": 0,
+          "section": "manual",
+          "field": "related"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S11_Bugs_tasks_Permissions_Audit.md",
+      "note": "bug/task text summarized in S11",
+      "blocks": null
+    },
+    {
+      "id": "S14",
+      "ref": "21175",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 1,
+      "parent": "S01",
+      "found_in": [
+        {
+          "file": "US18565 Links tab",
+          "line": 0,
+          "section": "manual",
+          "field": "related"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S11_Bugs_tasks_Permissions_Audit.md",
+      "note": "bug/task text summarized in S11",
+      "blocks": null
+    },
+    {
+      "id": "S15",
+      "ref": "21430",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 1,
+      "parent": "S01",
+      "found_in": [
+        {
+          "file": "US18565 Links tab",
+          "line": 0,
+          "section": "manual",
+          "field": "related"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S11_Bugs_tasks_Permissions_Audit.md",
+      "note": "bug/task text summarized in S11",
+      "blocks": null
+    },
+    {
+      "id": "S16",
+      "ref": "21433",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 1,
+      "parent": "S01",
+      "found_in": [
+        {
+          "file": "US18565 Links tab",
+          "line": 0,
+          "section": "manual",
+          "field": "related"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S11_Bugs_tasks_Permissions_Audit.md",
+      "note": "bug/task text summarized in S11",
+      "blocks": null
+    },
+    {
+      "id": "S17",
+      "ref": "21471",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 1,
+      "parent": "S01",
+      "found_in": [
+        {
+          "file": "US18565 Links tab",
+          "line": 0,
+          "section": "manual",
+          "field": "related"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S11_Bugs_tasks_Permissions_Audit.md",
+      "note": "bug/task text summarized in S11",
+      "blocks": null
+    },
+    {
+      "id": "S18",
+      "ref": "21864",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 1,
+      "parent": "S02",
+      "found_in": [
+        {
+          "file": "US17949 Links tab",
+          "line": 0,
+          "section": "manual",
+          "field": "related"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S11_Bugs_tasks_Permissions_Audit.md",
+      "note": "bug/task text summarized in S11",
+      "blocks": null
+    },
+    {
+      "id": "S19",
+      "ref": "qa://screenshots/groups",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "QA chat 2026-12-02",
           "line": 0,
           "section": "manual",
           "field": "other"
@@ -199,8 +398,71 @@
       ],
       "relevance": "relevant",
       "status": "READ",
-      "local_copy": "requirements/BA-45957/sources/M1_Mockups.md",
-      "note": "",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S19_UI_screenshots_Groups.md",
+      "note": "QA screenshots (actual UI), replaces mockups",
+      "blocks": null
+    },
+    {
+      "id": "S20",
+      "ref": "qa://screenshots/administrators-1",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "QA chat 2026-12-02",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S20_UI_screenshots_Administrators_part1.md",
+      "note": "QA screenshots (actual UI)",
+      "blocks": null
+    },
+    {
+      "id": "S21",
+      "ref": "qa://screenshots/administrators-2",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "QA chat 2026-12-02",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S21_UI_screenshots_Administrators_part2.md",
+      "note": "QA screenshots (actual UI)",
+      "blocks": null
+    },
+    {
+      "id": "S22",
+      "ref": "qa://screenshots/audit",
+      "type": "web_page",
+      "how_to_read": "WebFetch / встроенный браузер",
+      "depth": 0,
+      "parent": null,
+      "found_in": [
+        {
+          "file": "QA chat 2026-12-02",
+          "line": 0,
+          "section": "manual",
+          "field": "other"
+        }
+      ],
+      "relevance": "relevant",
+      "status": "READ",
+      "local_copy": "requirements/PA-PERM-AUDIT/sources/S22_UI_screenshots_Audit.md",
+      "note": "QA screenshots (actual UI)",
       "blocks": null
     }
   ]

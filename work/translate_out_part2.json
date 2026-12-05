@@ -1,0 +1,352 @@
+{
+  "11": {
+    "title": "Administrators: sign in as a user (Sign In as)",
+    "description": "Perform Sign In as for an administrator with a group and for a user without groups",
+    "preconditions": "The user is signed in to Partnership Area with access to the Permissions section.\nThere is an administrator who is not a member of any group - qa.admin+2@test.local.\nThere is an administrator who is a member of one of the groups - qa.admin+3@test.local.",
+    "postconditions": "",
+    "steps": [
+      [
+        "In Administrators, click the arrow icon (Sign In as) for qa.admin+3@test.local.",
+        "",
+        "The \"Sign In\" dialog with the text \"Do you want to sign in as under <First name> <Last name> user?\" (name in bold), buttons \"Cancel\" and \"Sign In\"."
+      ],
+      [
+        "Click \"Sign In\".",
+        "",
+        "Error toast \"SignInAs is only allowed for users without groups (clients)\"; the session has not changed."
+      ],
+      [
+        "Click the arrow for qa.admin+2@test.local and click \"Cancel\".",
+        "",
+        "The dialog is closed, the session has not changed."
+      ],
+      [
+        "Click the arrow for qa.admin+2@test.local again and click \"Sign In\".",
+        "",
+        "Toast \"Success\" / \"Signed successfully as qa.admin+2@test.local\"; the page is refreshed and the user's first page (\"Users\") is open; the avatar letter in the header has changed."
+      ],
+      [
+        "Click the browser \"Back\" button.",
+        "",
+        "No return to the original administrator's session occurs; Sign Out and signing in again are required to return"
+      ]
+    ]
+  },
+  "12": {
+    "title": "Administrators: delete an administrator",
+    "description": "-",
+    "preconditions": "The user is signed in to Partnership Area with access to the Permissions section and permission to delete administrators",
+    "postconditions": "",
+    "steps": [
+      [
+        "In Administrators, click the trash icon for one of the administrators",
+        "",
+        "A dialog with the title \"User Removal\", the text \"Do you want to remove [First Name] [Last Name] user?\", buttons \"Remove\" and \"Cancel\"."
+      ],
+      [
+        "Click \"Cancel\".",
+        "",
+        "The dialog is closed, the administrator remains in the list."
+      ],
+      [
+        "Click the trash icon again and click \"Remove\".",
+        "",
+        "The administrator is absent from the list, search returns an empty result."
+      ]
+    ]
+  },
+  "13": {
+    "title": "Administrators: manage administrator permissions",
+    "description": "-",
+    "preconditions": "The user is signed in to Partnership Area with access to the Permissions section.\nAn administrator has been created, e.g. qa.admin+1@test.local",
+    "postconditions": "",
+    "steps": [
+      [
+        "In Administrators, click the \"open\" icon for qa.admin+1@test.local.",
+        "",
+        "A page opens with the title \"Qa Admin\", breadcrumbs \"Permissions > Administrators > Qa Admin\", tabs \"Permissions\" and \"Security\", the \"Create\" button, a table with ID, Name, Expired at, Options."
+      ],
+      [
+        "Click \"Create\" and then \"Create\" without a name.",
+        "",
+        "The \"Create\" modal with the fields \"Name\" and \"Expiration\" (date picker, today's date by default), buttons \"Cancel\" and \"Create\"; error \"Name is required\"."
+      ],
+      [
+        "Enter a name and click \"Create\".",
+        "Name: qa-perm-1",
+        "Toast \"Success\" / \"Permission created successfully\"; a row qa-perm-1 with a date in Expired at appears in the table."
+      ],
+      [
+        "Click \"…\" in Options of the qa-perm-1 row.",
+        "",
+        "Permission details are open: tabs \"Info\" (active) and \"Group\"; the text \"Expires at <date>\", the \"Copy token\" button."
+      ],
+      [
+        "Click \"Copy token\".",
+        "",
+        "The token is copied"
+      ],
+      [
+        "Return to the list, click the trash icon for qa-perm-1, then \"Cancel\".",
+        "",
+        "The \"Delete Permission\" dialog with the text \"Do you want to delete qa-perm-1 Permission?\" (name in bold), buttons \"Cancel\" and \"Delete\"; after \"Cancel\" the row remains."
+      ],
+      [
+        "Click the trash icon again and click \"Delete\".",
+        "",
+        "Toast \"Success\" / \"Permission deleted successfully\"; the qa-perm-1 row is not in the table."
+      ]
+    ]
+  },
+  "14": {
+    "title": "Administrators: manage permission groups",
+    "description": "-",
+    "preconditions": "The user is signed in to Partnership Area with access to the Permissions section.\nAn administrator has been created, e.g. qa.admin+1@test.local",
+    "postconditions": "",
+    "steps": [
+      [
+        "Open the Permissions - Administrators page.\nIn the Actions column, click the \"Open details\" icon",
+        "",
+        "A page with administrator information with the Permissions and Security tabs"
+      ],
+      [
+        "Click \"…\" and go to the \"Group\" tab.",
+        "",
+        "The \"Add\" button, columns ID, Name, Options; empty state \"No data to show\"."
+      ],
+      [
+        "Click \"Add\".",
+        "",
+        "The \"Add the Permission to a group\" modal with the \"Group *\" field (dropdown with \"Search...\" search), buttons \"Cancel\" and \"Add\"."
+      ],
+      [
+        "Select a group and click \"Add\".",
+        "Group: test",
+        "Toast \"Success\" / \"Permission group added successfully\"; a new row \"test\" with a trash icon in Options appears in the table."
+      ],
+      [
+        "Open Permissions → Groups → group \"test\" → the \"Permissions\" tab.",
+        "",
+        "qa.admin+1@test.local is present in the test group's table."
+      ],
+      [
+        "Return to the \"Group\" tab, click the trash icon for the test group.",
+        "",
+        "The dialog for removing the group from the permission is open"
+      ],
+      [
+        "Click \"Remove\".",
+        "",
+        "The test group is removed from the \"Group\" tab table (if there are no rows — \"No data to show\")."
+      ]
+    ]
+  },
+  "15": {
+    "title": "Administrators: manage MFA settings",
+    "description": "-",
+    "preconditions": "The user is signed in to Partnership Area with the right to manage MFA of other Partnership users.",
+    "postconditions": "",
+    "steps": [
+      [
+        "Open the Permissions - Administrators page.\nIn the Actions column, click the \"Open details\" icon, then the \"Security\" tab.",
+        "",
+        "\"MFA Required\" — toggle is off; \"MFA Enabled\" — \"No\"; there are no \"MFA Activated At\" and \"Reset MFA\" rows."
+      ],
+      [
+        "Turn on the \"MFA Required\" toggle, refresh the page and open \"Security\" again.",
+        "",
+        "The \"MFA Required\" toggle remains on (the flag is saved)."
+      ],
+      [
+        "Sign in to Partnership Area as this administrator",
+        "",
+        "Complete the 2FA setup process."
+      ],
+      [
+        "Sign in to Partnership Area again as the user with the right to manage MFA of other Partnership users.\n\nOpen the Permissions - Administrators page again.\nIn the Actions column, click the \"Open details\" icon, then the \"Security\" tab.",
+        "",
+        "\"MFA Required\" is on, \"MFA Enabled\" — \"Yes\", \"MFA Activated At\" with a date and the \"Reset MFA\" button are displayed."
+      ],
+      [
+        "Click \"Reset MFA\".",
+        "",
+        "\"MFA Required\" is on, \"MFA Enabled\" — \"No\", \"MFA Activated At\" and \"Reset MFA\" are hidden"
+      ]
+    ]
+  },
+  "16": {
+    "title": "Audit: display the list of records",
+    "description": "Open the \"Audit\" top menu item and check the records table.",
+    "preconditions": "The user is signed in to Partnership Area with access to the Audit section.",
+    "postconditions": "",
+    "steps": [
+      [
+        "In the Partnership Area top menu, open the \"Audit\" item.",
+        "",
+        "A page with the title \"Audit\" is open; the filters \"Path\", \"Administrator ID\", \"Created At\" are displayed."
+      ],
+      [
+        "Check the table columns.",
+        "",
+        "Columns: ID, Path, the administrator ID column (\"Admin ID\" in the UI, \"User Id\" in the Wiki — C14), Created At, Details; the administrator ID is a link, Details contains an icon for opening the record."
+      ],
+      [
+        "Check the Created At format and sorting.",
+        "",
+        "Created At is displayed in the format DD.MM.YYYY, HH:MM:SS; records are sorted by Created At in descending order."
+      ],
+      [
+        "Check pagination and \"Rows per page\".",
+        "",
+        "\"10 rows\" by default, no more than 10 rows per page; page numbers and arrows are available."
+      ],
+      [
+        "Navigate to page 2.",
+        "",
+        "The next records are displayed, continuing the descending Created At order."
+      ]
+    ]
+  },
+  "17": {
+    "title": "Audit: filter records",
+    "description": "On the Audit page, apply the Path, Administrator ID and Created At filters separately and in combination.",
+    "preconditions": "The user is signed in to Partnership Area with access to the Audit section.",
+    "postconditions": "",
+    "steps": [
+      [
+        "Open Audit and enter a value in \"Path\"",
+        "For example: mfa",
+        "The table shows only records whose Path contains \"mfa\" (partial match)."
+      ],
+      [
+        "Clear \"Path\" and enter 3 in \"Administrator ID\".",
+        "3",
+        "Admin ID = 3 in all rows; pagination reflects the reduced number of pages."
+      ],
+      [
+        "Without clearing \"Administrator ID\", enter \"Path\" = \"mfa\" again.",
+        "mfa; 3",
+        "Only records with \"mfa\" in Path and Admin ID = 3 are displayed."
+      ],
+      [
+        "Clear \"Path\" and \"Administrator ID\"; in \"Created At\", select a one-day range that has records.",
+        "One day with records",
+        "All displayed records have Created At within the selected range."
+      ],
+      [
+        "Reset all filters.",
+        "",
+        "The full list is displayed, sorted by Created At in descending order."
+      ]
+    ]
+  },
+  "18": {
+    "title": "Audit: view details of a successful record",
+    "description": "On the Audit page, open the details of a successful record via Details and go through the General, Arguments, Result, Exception tabs. ",
+    "preconditions": "The user is signed in to Partnership Area with access to the Audit section.\nThere is a successful Audit record with arguments and a non-empty response (e.g. Path /manager/rebate/profile/securities/Update).",
+    "postconditions": "",
+    "steps": [
+      [
+        "On the Audit page, click the icon in the Details column for a successful record.",
+        "",
+        "The \"Audit Record <ID>\" page is open (breadcrumbs \"Diagnostic > Audit > Audit Record <ID>\")."
+      ],
+      [
+        "Check the tabs and the active tab.",
+        "",
+        "Tabs General, Arguments, Result, Exception; General is active by default.\nThe Exception tab is inactive if the operation was successful"
+      ],
+      [
+        "Check the General tab fields.",
+        "",
+        "ID, Path, Admin ID, Created At are displayed; the values match the list row"
+      ],
+      [
+        "Open the \"Arguments\" tab.",
+        "",
+        "The request input data is displayed (e.g. \"?securityId=85\")."
+      ],
+      [
+        "Open the \"Result\" tab.",
+        "",
+        "The system response data (JSON) is displayed; if there is no response — a message like \"No results found\"."
+      ],
+      [
+        "Select text on the Arguments and Result tabs and copy it.",
+        "",
+        "The text can be selected and copied."
+      ],
+      [
+        "Return to the Audit page and click the link in the \"Admin ID\" column.",
+        "",
+        "The page of the administrator with the corresponding ID is open (Permissions / Security tabs)."
+      ]
+    ]
+  },
+  "19": {
+    "title": "Audit: view details of a record with an error",
+    "description": "Search Audit for a record of a failed action and open its details. ",
+    "preconditions": "The user is signed in to Partnership Area with access to the Audit section.\n",
+    "postconditions": "",
+    "steps": [
+      [
+        "Perform a failed administrator action (create a group with an already existing name) and open Audit.",
+        "Name of an existing group",
+        "A record of this action is present in Audit"
+      ],
+      [
+        "Click Details for this record.",
+        "",
+        "The \"Audit Record <ID>\" page is open with the General tab.\nThe \"Result\" tab is inactive."
+      ],
+      [
+        "Open the \"Exception\" tab.",
+        "",
+        "The \"Exception\" tab shows an error message"
+      ],
+      [
+        "Select and copy text from the Exception tab.",
+        "",
+        "The text can be selected and copied."
+      ]
+    ]
+  },
+  "20": {
+    "title": "Audit: log administrator actions in Permissions",
+    "description": "In Permissions, create and delete a group and set a password for an administrator, then open Audit and find these actions. Expected result: for each action there is a record with the correct Path, the current administrator's Admin ID and a Created At time within the test session.",
+    "preconditions": "The user is signed in to Partnership Area with access to the Permissions and Audit sections.",
+    "postconditions": "",
+    "steps": [
+      [
+        "Open Permissions → Groups, click \"Create\", create the group QA_Audit_Group.",
+        "QA_Audit_Group",
+        "Toast \"Group created successfully\"; the group is the first row of the list."
+      ],
+      [
+        "Delete the group QA_Audit_Group via the delete icon and confirm with \"Remove\".",
+        "",
+        "Toast \"Group deleted successfully\"; the group has disappeared from the list."
+      ],
+      [
+        "Open Permissions → Administrators, set a new password for an administrator and click \"Update\".",
+        "Test password",
+        "Toast \"Password updated successfully\""
+      ],
+      [
+        "Open Audit, enter the current tester's Admin ID in \"Administrator ID\".",
+        "",
+        "Only this administrator's records are displayed, newest first."
+      ],
+      [
+        "Find the records for the test time by the Path of group creation, group deletion and password setting.",
+        "group/Create; group/Delete; user/SetPassword",
+        "There is a record for each of the three actions; Created At corresponds to the execution time."
+      ],
+      [
+        "Open Details of the password-setting record and check General and Arguments.",
+        "",
+        "In General, Path and Admin ID correspond to the action and the user; in Arguments, the request data is displayed."
+      ]
+    ]
+  }
+}

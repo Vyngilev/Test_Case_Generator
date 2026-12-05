@@ -291,12 +291,16 @@ if __name__ == '__main__':
     ap.add_argument('--compact', default=str(PATHS['compact']))
     ap.add_argument('--ac', default=str(PATHS['ac']))
     ap.add_argument('--only', default='')
+    # --check: не перезаписывать work/lint.md (Dashboard проверяет текущее состояние, отчёт QA не трогает);
+    # --json: одна строка JSON {"cases", "errors", "warnings"} вместо текстового вывода.
+    ap.add_argument('--check', action='store_true')
+    ap.add_argument('--json', action='store_true')
     a = ap.parse_args()
     compact = load(a.compact)
     ac_doc = load(a.ac, default={'items': []})
     src = ac_doc.get('source')
     req = (ROOT / src).read_text(encoding='utf-8') if src and (ROOT / src).exists() else ''
-    if not req:
+    if not req and not a.json:
         print('WARN: в ac.json нет source или файл не найден — проверка цитат AC пропущена')
     only = set(x for x in a.only.split(',') if x) or None
     errs, warns, cov = lint(compact, ac_doc, req or ' '.join(x.get('quote', '') for x in ac_doc.get('items', [])), only)
@@ -311,9 +315,14 @@ if __name__ == '__main__':
     d_errs, d_warns = lint_discrepancies(disc, ac_doc, req, case_keys)
     errs += d_errs
     warns += d_warns + review_run_warnings(disc, case_keys)
-    PATHS['lint'].parent.mkdir(parents=True, exist_ok=True)
-    PATHS['lint'].write_text(report(errs, warns, len(compact.get('cases') or [])), encoding='utf-8')
-    print(f'{rel(PATHS["lint"])}: ERROR {len(errs)}, WARN {len(warns)}')
-    for e in errs[:15]:
-        print(' -', e)
+    if not a.check:
+        PATHS['lint'].parent.mkdir(parents=True, exist_ok=True)
+        PATHS['lint'].write_text(report(errs, warns, len(compact.get('cases') or [])), encoding='utf-8')
+    if a.json:
+        import json
+        print(json.dumps({'cases': len(compact.get('cases') or []), 'errors': errs, 'warnings': warns}, ensure_ascii=False))
+    else:
+        print(f'{rel(PATHS["lint"])}: ERROR {len(errs)}, WARN {len(warns)}')
+        for e in errs[:15]:
+            print(' -', e)
     sys.exit(1 if errs else 0)

@@ -1,555 +1,1006 @@
 {
+  "work_item": "18565",
   "suite_path": [
-    "Compromised accounts",
-    "Phase 1"
+    "Partnership Area",
+    "Permissions and Audit"
   ],
   "cases": [
     {
-      "key": "COMP-MGR-001",
+      "key": "PA-001",
       "ac": [
-        "US46000-AC-01",
-        "US46000-AC-02",
-        "US46000-AC-03",
-        "US46000-AC-06",
-        "US46000-AC-04"
+        "G-01",
+        "G-02",
+        "G-05"
       ],
-      "title": "Compromised accounts: сохранить пометку клиента с подтверждением MFA",
-      "description": "В Manager Area открыть профиль не помеченного клиента, вызвать Mark as compromised, отменить действие, затем подтвердить с неверным и с валидным MFA-кодом. \nОжидаемый результат: Cancel и неверный MFA ничего не меняют; после валидного MFA клиент помечен, отображается секция Compromised, кнопка Mark as compromised недоступна.",
-      "preconditions": "Менеджер с доступом к пометке клиента, у менеджера настроен MFA.\nТестовый клиент ранее не помечался (секции Compromised в профиле нет), у клиента есть активная веб-сессия.\nДоступ к почте клиента для проверки отсутствия письма.",
+      "title": "Groups: отобразить список групп",
+      "description": "Открыть Partnership Area → Permissions → Groups и проверить таблицу групп.",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Permissions.",
       "priority": "high",
-      "type": "smoke",
+      "level": "smoke",
       "layer": "functional",
       "tags": [
-        "compromised",
-        "manager-area",
-        "mfa",
-        "client-profile"
+        "Permissions"
       ],
       "open_questions": [
-        "C10: название permission для Mark as compromised не определено (AC-1 обрывается на «for users»); кейс на отсутствие права не создаётся.",
-        "C3: Description US-46000 говорит о toggle, AC/Wiki/макет — о кнопке; кейс написан по AC (кнопка).",
-        "C4: метка `Marked as compromised` (Wiki W1-1) отсутствует в AC и на макете M1-2; название секции «Compromised» (AC-6) vs «Compromised Info» (макет) — проверяется наличие секции со Status/Marked At/Marked By/Password Updated At.",
-        "C2: комментарий менеджера и запись в историю клиента (BA-45957 Description) отсутствуют в US-46000 — не проверяется.",
-        "Текст/поведение при вводе неверного MFA-кода не определены — зафиксировать фактическое.",
-        "Состояние кнопки Force Password Change у не помеченного клиента не описано — проверяется только отключение после пометки."
+        "Wiki требует «Group Name and ID» на деталях (C3) — в UI не показаны; в этом кейсе не проверяется."
       ],
       "steps": [
         [
-          "Открыть профиль не помеченного клиента в Manager Area.",
+          "В верхнем меню Partnership Area открыть пункт Permissions и выбрать Groups.",
           "",
-          "Отображается кнопка Mark as compromised. \nСекция Compromised Info не отображается (только если клиент помечался хотя бы раз)."
+          "Открыта страница с заголовком «Groups» и кнопкой «Create»."
         ],
         [
-          "Нажать Mark as compromised.",
+          "Проверить колонки таблицы.",
           "",
-          "Открывается pop-up с заголовком «Mark as compromised», текстом «Mark this client as compromised? The client's password will be reset, all sessions will be signed out and the client will receive an email.» и кнопками Confirm / Cancel."
+          "Колонки: ID, Name, Actions; в Actions у каждой строки иконка удаления (корзина)."
         ],
         [
-          "Нажать Cancel.",
+          "Проверить порядок строк по ID.",
           "",
-          "Pop-up закрыт. \nСекция Compromised не появилась, кнопка Mark as compromised осталась доступной. \nВеб-сессия клиента активна, письмо клиенту не пришло."
+          "Строки отсортированы по ID по DESC"
         ],
         [
-          "Снова нажать Mark as compromised и Confirm.",
+          "Проверить пагинацию.",
           "",
-          "Запрашивается ввод MFA-кода менеджера."
+          "На первой странице отображается не более 10 строк (Rows per page = 10), доступен переход на следующую страницу."
         ],
         [
-          "Ввести заведомо неверный MFA-код и подтвердить.",
-          "Неверный MFA-код",
-          "Клиент не помечен: \n- секция Compromised не появилась \n- кнопки не заблокированы \n- веб-сессия клиента активна \nписьмо не отправлено."
-        ],
-        [
-          "Повторить действие (Mark as compromised → Confirm), ввести валидный MFA-код менеджера и подтвердить.",
-          "Валидный MFA-код",
-          "Клиент помечен. \n- В профиле отображается секция Compromised: Status = Compromised\n- Marked At заполнено\n- Marked By = текущий менеджер\n- Password Updated At пусто."
-        ],
-        [
-          "Проверить кнопки Mark as compromised",
+          "Нажать на ID группы, затем вернуться и нажать на Name другой группы.",
           "",
-          "Кнопка недоступна (disabled); \nпо клику pop-up подтверждения не открывается."
+          "Оба раза открывается страница деталей выбранной группы с вкладками «Operations» и «Permissions»."
         ]
       ]
     },
     {
-      "key": "COMP-MGR-002",
+      "key": "PA-002",
       "ac": [
-        "US46000-AC-04"
+        "G-03"
       ],
-      "title": "Compromised accounts: сохранить одну пометку при одновременных действиях",
-      "description": "Пометить двух не помеченных клиентов: клиента X — одновременным подтверждением MFA двумя менеджерами, клиента Y — быстрыми повторными кликами Confirm одним менеджером. Ожидаемый результат: по каждому клиенту создаётся одна пометка и уходит одно письмо.",
-      "preconditions": "Два менеджера (A и B) с доступом к пометке клиента и MFA, работают в разных браузерных сессиях.\nДва клиента X и Y: оба не помечены (секции Compromised нет), у обоих доступ к почте.\nОбщий поток (а) выполняется на клиенте X, поток (б) — на клиенте Y; профиль X открыт у A и B, профиль Y открыт у A.",
-      "priority": "high",
-      "type": "regression",
+      "title": "Groups: создать группу",
+      "description": "На странице Groups создать новую группу",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Permissions и правами на создание групп.\nГруппы с именем qa-group-1 нет в списке.",
+      "priority": "medium",
+      "level": "critical_path",
       "layer": "functional",
       "tags": [
-        "compromised",
-        "manager-area",
-        "concurrency",
-        "email"
+        "Permissions"
       ],
       "open_questions": [
-        "Реакция UI для менеджера, чей запрос пришёл вторым, не определена — зафиксировать фактическое.",
-        "Wiki W1-2: проверка на сервере; точное одновременное отправление двух запросов согласовать с DEV (при необходимости использовать два готовых к отправке окна)."
+        "В UI error toast при дубле имеет заголовок «Secure» (C15) — заголовок в требованиях не определён, не проверяется строго.",
+        "Валидация пустого имени кроме неактивной кнопки Create в требованиях не описана."
       ],
       "steps": [
         [
-          "Менеджеры A и B открывают профиль клиента X.",
+          "Открыть Permissions → Groups и нажать «Create».",
           "",
-          "У обоих кнопка Mark as compromised доступна, секции Compromised нет."
+          "Открыта модалка «Create New Group» с полем (placeholder «Group»), кнопками «Cancel» и «Create», крестиком закрытия; «Create» неактивна при пустом поле."
         ],
         [
-          "У обоих менеджеров нажать Mark as compromised → Confirm и ввести валидный MFA-код, не отправляя; затем A и B нажимают подтверждение MFA одновременно (поток а).",
-          "Валидные MFA-коды A и B",
-          "Клиент X помечен один раз: в секции Compromised одно значение Marked At и Marked By (A или B), Status = Compromised."
-        ],
-        [
-          "Проверить почту клиента X.",
+          "Нажать «Cancel».",
           "",
-          "Получено ровно одно письмо о сбросе пароля."
+          "Модалка закрыта, список без изменений."
         ],
         [
-          "Менеджер A открывает профиль клиента Y: Mark as compromised → Confirm, вводит валидный MFA-код и быстро нажимает кнопку подтверждения MFA 5 раз подряд (поток б).",
-          "Валидный MFA-код A, 5 быстрых кликов",
-          "Клиент Y помечен один раз: одна секция Compromised, Status = Compromised."
+          "Снова нажать «Create», ввести имя и нажать «Create».",
+          "qa-group-1",
+          "Toast «Success» / «Group created successfully»; группа qa-group-1 первой строкой списка (наибольший ID)."
         ],
         [
-          "Проверить почту клиента Y.",
+          "Нажать «Create», ввести то же имя и нажать «Create».",
+          "qa-group-1",
+          "Error toast с текстом «An entry could not be added or updated because another entry already exists with the same unique parameters. Please check the entry parameters.»; вторая группа qa-group-1 в списке не появилась."
+        ]
+      ],
+      "postconditions": "Удалить группу qa-group-1 (иконка корзины → «Remove»)."
+    },
+    {
+      "key": "PA-003",
+      "ac": [
+        "G-04"
+      ],
+      "title": "Groups: удалить группу",
+      "description": "-",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Permissions и правами на удаление групп.\nСоздана тестовая группа qa-group-del (Create → имя qa-group-del).",
+      "priority": "medium",
+      "level": "critical_path",
+      "layer": "functional",
+      "tags": [
+        "Permissions"
+      ],
+      "open_questions": [
+        "Можно ли удалить группу «Administrators» (иконка корзины у неё есть в UI) и что произойдёт — не описано, не проверяется."
+      ],
+      "steps": [
+        [
+          "Открыть Permissions → Groups, найти строку qa-group-del и нажать иконку корзины в Actions.",
           "",
-          "Получено ровно одно письмо."
+          "Открыт диалог с заголовком «Remove» и текстом «Do you want to remove qa-group-del?» (имя группы жирным), кнопки «Cancel» и «Remove»."
         ],
         [
-          "Обновить профиль клиента X у менеджера B.",
+          "Нажать «Cancel».",
           "",
-          "Кнопка Mark as compromised недоступна, секция содержит одну актуальную пометку."
+          "Диалог закрыт, группа qa-group-del осталась в списке."
+        ],
+        [
+          "Снова нажать корзину у qa-group-del и нажать «Remove».",
+          "",
+          "Toast «Success» / «Group deleted successfully»."
+        ],
+        [
+          "Проверить список групп.",
+          "",
+          "Группа qa-group-del в списке отсутствует."
         ]
       ]
     },
     {
-      "key": "COMP-ACC-003",
+      "key": "PA-004",
       "ac": [
-        "US46000-AC-09",
-        "US46000-AC-10",
-        "US46000-AC-11",
-        "US46000-AC-14",
-        "US46000-AC-21",
-        "US46000-AC-22",
-        "BA45957-AC-2"
+        "G-06",
+        "G-07",
+        "G-08",
+        "G-09",
+        "G-12"
       ],
-      "title": "Compromised accounts: отозвать доступ клиента и отправить письмо после пометки",
-      "description": "Пометить клиента с активными веб-сессиями, API-токеном, WebSocket и ранее выданной reset-ссылкой, затем проверить каждый канал доступа и письмо. \nОжидаемый результат: сессии, токены, WebSocket и старые reset-ссылки недействительны, торговые счета и MFA не изменены, письмо содержит кнопку Reset password без токена, уведомлений нет.",
-      "preconditions": "Клиент с включённым MFA и торговым счётом с открытой позицией; фиксируются настройки MFA, торговые счета и пароль торговой платформы.\nУ клиента две активные веб-сессии, одна создана с Remember me.\nУ клиента создан API-токен, проверен успешным запросом; открыто WebSocket-соединение.\nДо пометки клиент запросил reset-ссылку (письмо получено, ссылка не использована).\nДоступ к почте клиента; менеджер с доступом и MFA.\nНа устройстве клиента установлено мобильное приложение с разрешёнными push-уведомлениями (для проверки отсутствия push).",
+      "title": "Groups: управлять permission status группы",
+      "description": "Открыть детали группы, проверить вкладки и дерево API, выбрать узел и изменить статус метода, затем сохранить через Update. ",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Permissions и правами на изменение допусков групп.\nСостоит в группе, у которой в Permissions метод, к примеру /manager/users/getrange, не выданы права доступа (status = Not Specified / Denied)",
+      "priority": "medium",
+      "level": "critical_path",
+      "layer": "functional",
+      "tags": [
+        "Permissions"
+      ],
+      "open_questions": [
+        "На странице деталей группы нет Group Name и ID (C3: US AC «Group Details 2» ≠ UI).",
+        "«Update» сохраняет только статусы, редактирования имени группы в UI нет (C4).",
+        "Значение цветов узлов дерева API (красный/зелёный) не описано."
+      ],
+      "steps": [
+        [
+          "Пользователь заходит в раздел Users List ",
+          "",
+          "Тост с ошибкой, метод /manager/users/getrange возвращает 403 ошибку"
+        ],
+        [
+          "В списке Groups нажать на Name группы",
+          "",
+          "Открыты детали группы: вкладки «Operations» (активна) и «Permissions»; кнопки «Update», «Import», «Export»."
+        ],
+        [
+          "В дереве слева раскрыть узлы «manager» -> \"users\"",
+          "",
+          "Ветки раскрываются без перезагрузки всей страницы; отображаются дочерние узлы (custom, main, users и др.)."
+        ],
+        [
+          "Выбрать узел «users».",
+          "",
+          "Надпись справа «Set All Permissions for /manager/users/*»; таблица с колонками Path, Method, Note, Status."
+        ],
+        [
+          "Для метода /manager/users/getrange выбрать статус «Allowed» в dropdown Status.\nНажать «Update»",
+          "",
+          "Для метода getrange статус «Allowed» сохранён."
+        ],
+        [
+          "Пользователь снова заходит в раздел Users List ",
+          "",
+          "Страница успешно прогружается, тоста с ошибкой нет,  метод /manager/users/getrange возвращает 200 статус"
+        ]
+      ]
+    },
+    {
+      "key": "PA-005",
+      "ac": [
+        "G-10",
+        "G-11"
+      ],
+      "title": "Groups: установить permission status для узла API (bulk, Unset)",
+      "description": "Открыть детали группы,  выбрать узел API и массово установить статусы через dropdown под заголовком «Set All Permissions for…» затем сохранить через Update. ",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Permissions  и правами на изменение допусков групп.\nСостоит в группе, у которой в Permissions узел, к примеру  manager → users, не выданы права доступа (status = Not Specified / Denied)",
+      "priority": "low",
+      "level": "extended",
+      "layer": "functional",
+      "tags": [
+        "Permissions"
+      ],
+      "open_questions": [
+        "«Unset» в bulk-dropdown = статус метода «Not Specified» (решение QA 2026-12-02, C2 закрыт). Как в UI наблюдать унаследованный от родителя статус — источники не описывают; итоговый доступ проверяется в PA-016.",
+        "Точный набор значений bulk-dropdown в UI известен только для «Unset» и «Allowed»; «Denied» и «Not Specified» из Wiki."
+      ],
+      "steps": [
+        [
+          "Пользователь заходит в раздел Users List ",
+          "",
+          "Тост с ошибкой, метод /manager/users/getrange возвращает 403 ошибку"
+        ],
+        [
+          "Открыть Permissions-Groups, на «Operations» раскрыть дерево API и выбрать узел manager → users",
+          "",
+          "Надпись «Set All Permissions for /manager/users/*», рядом dropdown (значение «Unset»)."
+        ],
+        [
+          "В dropdown выбрать «Allowed», нажать «Update»",
+          "Allowed",
+          "У всех методов узла (getrange, getuser, getuserpersonalinformation, update) Status = «Allowed».\nПри посещении пользователем страниц, вызывающие соответствующие методы, ошибок 403 нет"
+        ],
+        [
+          "В dropdown выбрать «Denied», нажать «Update»",
+          "Denied",
+          "У всех методов узла Status = «Denied».\nПри посещении пользователем страниц, вызывающие соответствующие методы, возвращается 403 ошибка"
+        ],
+        [
+          "В dropdown выбрать «Unset», нажать «Update»",
+          "Unset",
+          "У всех методов узла Status = «Not Specified» (Unset = Not Specified); методы наследуют статус ближайшего родительского узла."
+        ]
+      ]
+    },
+    {
+      "key": "PA-006",
+      "ac": [
+        "G-13"
+      ],
+      "title": "Groups: экспортировать и импортировать операции",
+      "description": "Экспортировать операции одной тестовой группы в файл и импортировать этот файл в другую группу.",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Permissions.\nЕст две группы, например qa-group-exp и qa-group-imp.\nУ группы qa-group-exp статусы методов узла «users» = Allowed.",
+      "priority": "low",
+      "level": "extended",
+      "layer": "functional",
+      "tags": [
+        "Permissions"
+      ],
+      "open_questions": [
+        "Wiki/US требуют Cancel и подтверждение Export; в UI файл скачивается сразу. Решение QA 2026-12-02: ориентироваться на UI (C1) — Wiki стоит обновить.",
+        "Сообщение об успешном импорте и поведение при невалидном файле в источниках не описаны."
+      ],
+      "steps": [
+        [
+          "Открыть qa-group-exp → «Operations» и нажать «Export».",
+          "",
+          "Сразу, без диалога подтверждения, скачивается файл <host>_qa-group-exp_operations.json с операциями группы."
+        ],
+        [
+          "Открыть qa-group-imp → «Operations» и нажать «Import».",
+          "",
+          "Модалка «Import»: поле «File» (placeholder «Import file», иконка «+»), кнопки «Cancel» и «Import»; «Import» неактивна без файла."
+        ],
+        [
+          "Нажать «Cancel».",
+          "",
+          "Модалка закрыта, статусы qa-group-imp без изменений."
+        ],
+        [
+          "Снова нажать «Import», выбрать скачанный файл и нажать «Import».",
+          "Файл из шага 1",
+          "Файл принят, модалка закрывается."
+        ],
+        [
+          "Выбрать узел «users» в qa-group-imp и проверить статусы",
+          "",
+          "Статусы методов узла «users» совпадают с экспортированными из qa-group-exp (Allowed)."
+        ]
+      ]
+    },
+    {
+      "key": "PA-007",
+      "ac": [
+        "G-14",
+        "G-15",
+        "G-16",
+        "G-18"
+      ],
+      "title": "Groups: управлять участниками группы",
+      "description": "-",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Permissions.\nСоздан администратор qa.admin+1@test.local.\nСоздана группа qa-group-mem; qa.admin+1@test.local добавлен в неё через Administrators → страница администратора → Permissions → «…» → вкладка «Group» → «Add».",
+      "priority": "medium",
+      "level": "critical_path",
+      "layer": "functional",
+      "tags": [
+        "Permissions"
+      ],
+      "open_questions": [
+        "Колонка «Permission» в UI пустая (C5) — что она должна показывать, не подтверждено.",
+        "Пагинация 10 строк (S07) не проверяется — в группе одна строка; нужен отдельный набор данных.",
+        "Toast после удаления участника в источниках не описан.",
+        "Пагинация вкладки Permissions (G-17) не проверяется — нужна группа с ≥11 участниками."
+      ],
+      "steps": [
+        [
+          "Открыть группу qa-group-mem и перейти на вкладку «Permissions».",
+          "",
+          "Таблица с колонками Email, Permission, Actions (иконка корзины); в списке есть qa.admin+1@test.local."
+        ],
+        [
+          "Нажать корзину в строке qa.admin+1@test.local.",
+          "",
+          "Диалог с заголовком «User Removal», текстом «Do you want to remove qa.admin+1@test.local?» (email жирным), кнопки «Cancel» и «Remove»."
+        ],
+        [
+          "Нажать «Cancel».",
+          "",
+          "Диалог закрыт, участник остался в списке."
+        ],
+        [
+          "Снова нажать корзину и «Remove».",
+          "",
+          "Участник qa.admin+1@test.local исчез из таблицы вкладки «Permissions»."
+        ]
+      ]
+    },
+    {
+      "key": "PA-008",
+      "ac": [
+        "A-01",
+        "A-02",
+        "A-03"
+      ],
+      "title": "Administrators: отобразить и найти администраторов",
+      "description": "Открыть Permissions → Administrators, проверить таблицу и действия, найти администратора через поиск",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Permissions.",
       "priority": "high",
-      "type": "regression",
+      "level": "smoke",
+      "layer": "functional",
+      "tags": [
+        "Permissions"
+      ],
+      "open_questions": [
+        "Placeholder поиска «Enter Email», Wiki — поиск по ID, Email, First Name, Last Name (C6): поиск по остальным полям проверить и зафиксировать фактический результат.",
+        "Действие «Edit» в UI открывает страницу администратора без редактирования данных (C7)."
+      ],
+      "steps": [
+        [
+          "Открыть Permissions → Administrators.",
+          "",
+          "Страница «Administrators» с кнопкой «Create Administrator» и полем поиска (placeholder «Enter Email»)."
+        ],
+        [
+          "Проверить колонки и действия строки.",
+          "",
+          "Колонки ID, Email, First Name, Last Name, Actions; в Actions четыре иконки: открыть, ключ (Set New Password), стрелка (Sign In as), корзина (Delete)."
+        ],
+        [
+          "Проверить сортировку и пагинацию.",
+          "",
+          "Строки отсортированы по ID по DESC; на странице не более 10 строк, есть переход на следующую страницу."
+        ],
+        [
+          "Ввести в поиск полный email существующего администратора.",
+          "qa.admin+1@test.local",
+          "В таблице отображается одна строка с этим email."
+        ]
+      ]
+    },
+    {
+      "key": "PA-009",
+      "ac": [
+        "A-04"
+      ],
+      "title": "Administrators: создать администратора",
+      "description": "В форме Create Administrator проверить валидацию, создать администратора с корректными данными и попытаться создать дубль",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Permissions и правами на добавление нового админинстратора",
+      "priority": "medium",
+      "level": "critical_path",
+      "layer": "functional",
+      "tags": [
+        "Permissions"
+      ],
+      "open_questions": [
+        "Текст ошибки при дубле email не показан в источниках (Q1).",
+        "Правила пароля не описаны (C9): пароль «123» принимается.",
+        "Поведение при вводе телефона длиннее 32 символов (задача 21088: «symbols limit=32») в UI не показано — фиксировать фактическое."
+      ],
+      "steps": [
+        [
+          "Нажать «Create Administrator».",
+          "",
+          "Модалка с полями «Email», «Password», «First name», «Last name», «Phone», кнопками «Cancel» и «Create», крестиком."
+        ],
+        [
+          "Нажать «Create» с пустой формой.",
+          "",
+          "Ошибки: «Email is required», «Password is required», «First name is required», «Last name is required», «Phone is required»."
+        ],
+        [
+          "Ввести невалидные Email и Phone.",
+          "Email: 123test.com; Phone: def",
+          "Ошибки: «Invalid email address» и «Invalid phone: only + at the start and digits allowed»."
+        ],
+        [
+          "Ввести телефон длиной 33 символа (+ и 32 цифры).",
+          "",
+          "Значение длиннее 32 символов не принимается; фактическое поведение (ограничение ввода или ошибка) зафиксировано."
+        ],
+        [
+          "Ввести корректные данные и нажать «Create».",
+          "Email: qa.admin+1@test.local; Password: Qa-Pass-1; First name: Qa; Last name: Admin; Phone: +6012356767",
+          "Toast «Success» / «Administrator added successfully»; новый администратор первой строкой списка"
+        ],
+        [
+          "Повторно создать администратора с тем же email.",
+          "Email: qa.admin+1@test.local",
+          "Администратор не создан, пользователь видит сообщение об ошибке (точный текст зафиксировать); в списке нет второй строки."
+        ]
+      ]
+    },
+    {
+      "key": "PA-010",
+      "ac": [
+        "A-05"
+      ],
+      "title": "Administrators: обновить пароль администратора",
+      "description": "Задать новый пароль администратору",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Permissions с правами на изменение пароля",
+      "priority": "medium",
+      "level": "critical_path",
+      "layer": "functional",
+      "tags": [
+        "Permissions"
+      ],
+      "open_questions": [
+        "Текст toast: UI «Password updated successfully» ≠ баг 21471 «Password successfully saved» (C10) — в кейсе проверяется факт toast «Success», текст зафиксировать.",
+        "Правила пароля не описаны (C9): пароль «123» принимается.",
+        "Вход под новым паролем не проверяется: в источниках не описан."
+      ],
+      "steps": [
+        [
+          "В Administrators выбрать администратора и нажать иконку ключа.",
+          "",
+          "Модалка «Set new password» с полем «Password» (placeholder «Enter new password»), кнопками «Cancel» и «Update», крестиком."
+        ],
+        [
+          "Нажать «Cancel».",
+          "",
+          "Модалка закрыта, toast об изменении пароля не появился."
+        ],
+        [
+          "Снова нажать ключ, ввести новый пароль и нажать «Update».",
+          "Qa-Pass-2",
+          "Toast «Success» с сообщением об успешном обновлении пароля (в UI наблюдалось «Password updated successfully»); модалка закрыта."
+        ],
+        [
+          "Авторизоваться под администратором в Partnership Area со старым паролем",
+          "",
+          "Ошибка, авторизация не произошла"
+        ],
+        [
+          "Авторизоваться под администратором в Partnership Area с новым паролем",
+          "",
+          "Авторизация проходит успешно"
+        ]
+      ]
+    },
+    {
+      "key": "PA-011",
+      "ac": [
+        "A-06",
+        "A-20",
+        "A-21"
+      ],
+      "title": "Administrators: войти под пользователем (Sign In as)",
+      "description": "Выполнить Sign In as для администратора с группой и для пользователя без групп",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Permissions.\nЕсть администратор, не состоящий ни в одной из групп - qa.admin+2@test.local.\nЕсть администратор, состоящий в одной из групп - qa.admin+3@test.local.",
+      "priority": "medium",
+      "level": "critical_path",
+      "layer": "functional",
+      "tags": [
+        "Permissions"
+      ],
+      "open_questions": [
+        "Ограничение «SignInAs is only allowed for users without groups (clients)» в Wiki не описано (C8); заголовок error toast «Secure» (C15).",
+        "Поведение Back после Sign In as в UI не показано — результат зафиксировать (по Wiki возврат запрещён, нужен Sign Out и повторный вход)."
+      ],
+      "steps": [
+        [
+          "В Administrators нажать иконку стрелки (Sign In as) у qa.admin+3@test.local.",
+          "",
+          "Диалог «Sign In» с текстом «Do you want to sign in as under <First name> <Last name> user?» (имя жирным), кнопки «Cancel» и «Sign In»."
+        ],
+        [
+          "Нажать «Sign In».",
+          "",
+          "Error toast «SignInAs is only allowed for users without groups (clients)»; сессия не сменилась."
+        ],
+        [
+          "Нажать стрелку у qa.admin+2@test.local и «Cancel».",
+          "",
+          "Диалог закрыт, сессия не сменилась."
+        ],
+        [
+          "Снова нажать стрелку у qa.admin+2@test.local и «Sign In».",
+          "",
+          "Toast «Success» / «Signed successfully as qa.admin+2@test.local»; страница обновилась и открыта первая страница пользователя («Users»); буква аватара в шапке сменилась."
+        ],
+        [
+          "Нажать кнопку «Назад» браузера.",
+          "",
+          "Возврат в сессию исходного администратора не происходит; для возврата требуется Sign Out и повторный вход "
+        ]
+      ]
+    },
+    {
+      "key": "PA-012",
+      "ac": [
+        "A-07"
+      ],
+      "title": "Administrators: удалить администратора",
+      "description": "-",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Permissions и правами на удаление администраторов",
+      "priority": "medium",
+      "level": "critical_path",
+      "layer": "functional",
+      "tags": [
+        "Permissions"
+      ],
+      "open_questions": [
+        "Текст диалога удаления в UI не показан (Q2): взят из Wiki S08 («User Removal» / «Do you want to remove [First Name ]||[Last Name] user?»), не подтверждён UI.",
+        "Наличие и текст toast после удаления не описаны."
+      ],
+      "steps": [
+        [
+          "В Administrators нажать иконку корзины у одного из администраторов",
+          "",
+          "Диалог с заголовком «User Removal», текстом «Do you want to remove [First Name] [Last Name] user?», кнопки «Remove» и «Cancel»."
+        ],
+        [
+          "Нажать «Cancel».",
+          "",
+          "Диалог закрыт, админ остался в списке."
+        ],
+        [
+          "Снова нажать корзину и «Remove».",
+          "",
+          "Администратор в списке отсутствует, поиск возвращает пустой результат."
+        ]
+      ]
+    },
+    {
+      "key": "PA-013",
+      "ac": [
+        "A-08",
+        "A-09",
+        "A-10",
+        "A-15",
+        "A-16",
+        "A-17"
+      ],
+      "title": "Administrators: управлять permissions администратора",
+      "description": "-",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Permissions.\nСоздан администратор, например, qa.admin+1@test.local",
+      "priority": "medium",
+      "level": "critical_path",
+      "layer": "functional",
+      "tags": [
+        "Permissions"
+      ],
+      "open_questions": [
+        "Expired at у permission без имени меняется между просмотрами, время истечения при выборе даты неочевидно (C11); что означает Expiration и что происходит после истечения — не определено.",
+        "Результат нажатия «Copy token» (уведомление/содержимое буфера) в источниках не описан.",
+        "Пагинация 10 строк на странице permissions не проверяется — нужен набор >10 permission.",
+        "Пагинация списка permission администратора и групп permission (A-18, A-19) не проверяется — нужно ≥11 записей."
+      ],
+      "steps": [
+        [
+          "В Administrators нажать иконку «открыть» у qa.admin+1@test.local.",
+          "",
+          "Открыта страница с заголовком «Qa Admin», breadcrumbs «Permissions > Administrators > Qa Admin», вкладки «Permissions» и «Security», кнопка «Create», таблица ID, Name, Expired at, Options."
+        ],
+        [
+          "Нажать «Create» и затем «Create» без имени.",
+          "",
+          "Модалка «Create» с полями «Name» и «Expiration» (date picker, по умолчанию сегодняшняя дата), кнопки «Cancel» и «Create»; ошибка «Name is required»."
+        ],
+        [
+          "Ввести имя и нажать «Create».",
+          "Name: qa-perm-1",
+          "Toast «Success» / «Permission created successfully»; в таблице появилась строка qa-perm-1 с датой в Expired at."
+        ],
+        [
+          "Нажать «…» в Options строки qa-perm-1.",
+          "",
+          "Открыты детали permission: вкладки «Info» (активна) и «Group»; текст «Expires at <дата>», кнопка «Copy token»."
+        ],
+        [
+          "Нажать «Copy token».",
+          "",
+          "Токен скопирован"
+        ],
+        [
+          "Вернуться к списку и нажать корзину у qa-perm-1, затем «Cancel».",
+          "",
+          "Диалог «Delete Permission» с текстом «Do you want to delete qa-perm-1 Permission?» (имя жирным), кнопки «Cancel» и «Delete»; после «Cancel» строка осталась."
+        ],
+        [
+          "Снова нажать корзину и «Delete».",
+          "",
+          "Toast «Success» / «Permission deleted successfully»; строки qa-perm-1 в таблице нет."
+        ]
+      ]
+    },
+    {
+      "key": "PA-014",
+      "ac": [
+        "A-10",
+        "A-11",
+        "G-14"
+      ],
+      "title": "Administrators: управлять группами permission",
+      "description": "-",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Permissions.\nСоздан администратор, например qa.admin+1@test.local",
+      "priority": "medium",
+      "level": "critical_path",
+      "layer": "functional",
+      "tags": [
+        "Permissions"
+      ],
+      "open_questions": [
+        "Диалог удаления группы из permission в UI не показан (Q2): заголовок «Permssion Removal» и текст «Do you want to remove the permission from Administration Group?» взяты из Wiki S08, не подтверждены UI.",
+        "Колонка Permission во вкладке группы пустая (C5)."
+      ],
+      "steps": [
+        [
+          "Открыть страницу Permissions - Administrators.\nНажать в колонке Actions на иконку \"Открыть детали\"",
+          "",
+          "Страница с информацией об администраторе с вкладками Permissions и Security"
+        ],
+        [
+          "Нажать «…» и перейти на вкладку «Group».",
+          "",
+          "Кнопка «Add», колонки ID, Name, Options; пустое состояние «No data to show»."
+        ],
+        [
+          "Нажать «Add».",
+          "",
+          "Модалка «Add the Permission to a group» с полем «Group *» (dropdown с поиском «Search...»), кнопки «Cancel» и «Add»."
+        ],
+        [
+          "Выбрать группу и нажать «Add».",
+          "Group: test",
+          "Toast «Success» / «Permission group added successfully»; в таблице новая строка «test» с корзиной в Options."
+        ],
+        [
+          "Открыть Permissions → Groups → group \"test\" → вкладка «Permissions».",
+          "",
+          "В таблице группы test присутствует qa.admin+1@test.local."
+        ],
+        [
+          "Вернуться на вкладку «Group», нажать корзину у группы test.",
+          "",
+          "Открыт диалог удаления группы из permission"
+        ],
+        [
+          "Нажать «Remove».",
+          "",
+          "Группа test удалена из таблицы вкладки «Group» (при отсутствии строк — «No data to show»)."
+        ]
+      ]
+    },
+    {
+      "key": "PA-015",
+      "ac": [
+        "MFA-01",
+        "MFA-02",
+        "MFA-03",
+        "MFA-04",
+        "MFA-05",
+        "MFA-06",
+        "MFA-07",
+        "MFA-08",
+        "MFA-09"
+      ],
+      "title": "Administrators: управлять настройками MFA",
+      "description": "-",
+      "preconditions": "Пользователь авторизован в Partnership Area с правом управлять MFA других Partnership-пользователей.",
+      "priority": "medium",
+      "level": "critical_path",
+      "layer": "functional",
+      "tags": [
+        "Permissions"
+      ],
+      "open_questions": [
+        "Названия полей в UI («MFA Required», «MFA Enabled», «MFA Activated At», «Reset MFA») ≠ US 31237 («Required multi‑factor authentication», «Status») (C12); блока «Settings» в UI нет.",
+        "Запрос MFA-кода при Reset MFA в UI не показан — формат и поведение при неверном коде не описаны.",
+        "Очистка MFA secret (AC5) через UI не наблюдаема; проверяется только статус и скрытие даты.",
+        "Вне scope: MFA при логине (US 31235)."
+      ],
+      "steps": [
+        [
+          "Открыть страницу Permissions - Administrators.\nНажать в колонке Actions на иконку \"Открыть детали\", вкладку «Security».",
+          "",
+          "«MFA Required» — тумблер выключен; «MFA Enabled» — «No»; строк «MFA Activated At» и «Reset MFA» нет."
+        ],
+        [
+          "Включить тумблер «MFA Required», обновить страницу и снова открыть «Security».",
+          "",
+          "Тумблер «MFA Required» остался включённым (флаг сохранён)."
+        ],
+        [
+          "Авторизоваться в Partnership Area под под этим администратором",
+          "",
+          "Пройти процесс установки 2FA."
+        ],
+        [
+          "Снова зайти в Partnership Area под пользователем с правом управлять MFA других Partnership-пользователей.\n\nСнова страницу Permissions - Administrators.\nНажать в колонке Actions на иконку \"Открыть детали\", вкладку «Security».",
+          "",
+          "«MFA Required» включён, «MFA Enabled» — «Yes», показаны «MFA Activated At» с датой и кнопка «Reset MFA»."
+        ],
+        [
+          "Нажать «Reset MFA».",
+          "",
+          "«MFA Required» включён, «MFA Enabled» — «No», «MFA Activated At» и «Reset MFA» скрыты"
+        ]
+      ],
+      "work_item": "31237"
+    },
+    {
+      "key": "PA-017",
+      "ac": [
+        "AU-01",
+        "AU-02",
+        "AU-07"
+      ],
+      "title": "Audit: отобразить список записей",
+      "description": "Открыть пункт верхнего меню «Audit» и проверить таблицу записей.",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Audit.",
+      "priority": "high",
+      "level": "smoke",
+      "layer": "functional",
+      "tags": [
+        "Audit"
+      ],
+      "open_questions": [
+        "Формат Created At: UI «DD.MM.YYYY, HH:MM:SS» ≠ Wiki «YYYY-MM-DD HH:MM» (C13).",
+        "Названия: UI «Admin ID» ≠ Wiki «User Id» (C14).",
+        "Вопрос по Wiki-формулировке AU-07: «Rows-per-page selector» — набор значений кроме 10 не описан."
+      ],
+      "steps": [
+        [
+          "В верхнем меню Partnership Area открыть пункт «Audit».",
+          "",
+          "Открыта страница с заголовком «Audit»; отображены фильтры «Path», «Administrator ID», «Created At»."
+        ],
+        [
+          "Проверить колонки таблицы.",
+          "",
+          "Колонки: ID, Path, колонка ID администратора (в UI «Admin ID», в Wiki «User Id» — C14), Created At, Details; ID администратора — ссылка, в Details — иконка открытия записи."
+        ],
+        [
+          "Проверить формат и сортировку Created At.",
+          "",
+          "Created At отображается в формате ДД.ММ.ГГГ, ЧЧ:ММ:СС; записи отсортированы по Created At по убыванию."
+        ],
+        [
+          "Проверить пагинацию и «Rows per page».",
+          "",
+          "По умолчанию «10 rows», на странице не более 10 строк; доступны номера страниц и стрелки."
+        ],
+        [
+          "Перейти на страницу 2.",
+          "",
+          "Отображаются следующие записи, продолжающие убывающий порядок Created At."
+        ]
+      ],
+      "work_item": "17949"
+    },
+    {
+      "key": "PA-018",
+      "ac": [
+        "AU-03",
+        "AU-04",
+        "AU-05"
+      ],
+      "title": "Audit: отфильтровать записи",
+      "description": "На странице Audit применить фильтры Path, Administrator ID и Created At по отдельности и в комбинации.",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Audit.",
+      "priority": "low",
+      "level": "extended",
+      "layer": "functional",
+      "tags": [
+        "Audit"
+      ],
+      "open_questions": [
+        "Date range: UI — одно поле «Select date range», Wiki/US — два поля From/To (C14); открытый date picker в источниках не показан.",
+        "Граничное поведение диапазона дат (включение крайних дат) не описано.",
+        "Поведение при отсутствии совпадений (пустое состояние) не описано."
+      ],
+      "steps": [
+        [
+          "Открыть Audit и ввести в «Path»",
+          "Например: mfa",
+          "В таблице только записи, в Path которых есть «mfa» (частичное совпадение)."
+        ],
+        [
+          "Очистить «Path» и ввести в «Administrator ID» значение 3.",
+          "3",
+          "Во всех строках Admin ID = 3; пагинация отражает уменьшенное число страниц."
+        ],
+        [
+          "Не очищая «Administrator ID», снова ввести «Path» = «mfa».",
+          "mfa; 3",
+          "Отображаются только записи с «mfa» в Path и Admin ID = 3."
+        ],
+        [
+          "Очистить «Path» и «Administrator ID»; в «Created At» выбрать диапазон одного дня с записями.",
+          "Один день с записями",
+          "Все отображаемые записи имеют Created At внутри выбранного диапазона."
+        ],
+        [
+          "Сбросить все фильтры.",
+          "",
+          "Отображается полный список, отсортированный по Created At по убыванию."
+        ]
+      ],
+      "work_item": "17949"
+    },
+    {
+      "key": "PA-019",
+      "ac": [
+        "AU-06",
+        "AU-08",
+        "AU-09",
+        "AU-10",
+        "AU-11",
+        "AU-13",
+        "AU-15",
+        "AU-12"
+      ],
+      "title": "Audit: просмотреть детали успешной записи",
+      "description": "На странице Audit открыть детали успешной записи через Details и пройти по вкладкам General, Arguments, Result, Exception. ",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Audit.\nЕсть успешная запись Audit с аргументами и непустым ответом (например Path /manager/rebate/profile/securities/Update).",
+      "priority": "medium",
+      "level": "critical_path",
+      "layer": "functional",
+      "tags": [
+        "Audit"
+      ],
+      "open_questions": [
+        "Admin ID в General: UI — обычный текст, Wiki — гиперссылка (C14).",
+        "Вкладка Exception у успешной записи: UI — неактивна, Wiki — «must remain empty» (C14).",
+        "Пример пустого Result («No results found») в UI не показан — нужна запись без возвращаемых данных (Q4).",
+        "Формат Created At: UI «DD.MM.YYYY, HH:MM:SS» ≠ Wiki «YYYY-MM-DD HH:MM» (C13) — ожидание нейтральное.",
+        "Прокрутка во вкладках (AU-17) не проверяется — см. uncovered."
+      ],
+      "steps": [
+        [
+          "На странице Audit нажать иконку в колонке Details у успешной записи.",
+          "",
+          "Открыта страница «Audit Record <ID>» (breadcrumbs «Diagnostic > Audit > Audit Record <ID>»)."
+        ],
+        [
+          "Проверить вкладки и активную вкладку.",
+          "",
+          "Вкладки General, Arguments, Result, Exception; по умолчанию активна General.\nВкладка Exception неактивна, если операция была успешна"
+        ],
+        [
+          "Проверить поля вкладки General.",
+          "",
+          "Отображены ID, Path, Admin ID, Created At; значения совпадают со строкой списка"
+        ],
+        [
+          "Открыть вкладку «Arguments».",
+          "",
+          "Отображены входные данные запроса (например «?securityId=85»)."
+        ],
+        [
+          "Открыть вкладку «Result».",
+          "",
+          "Отображены данные ответа системы (JSON); если ответа нет — сообщение вида «No results found»."
+        ],
+        [
+          "Выделить текст на вкладках Arguments и Result и скопировать.",
+          "",
+          "Текст выделяется и копируется."
+        ],
+        [
+          "Вернуться на страницу Audit и нажать ссылку в колонке «Admin ID».",
+          "",
+          "Открыта страница администратора с соответствующим ID (вкладки Permissions / Security)."
+        ]
+      ],
+      "work_item": "17949"
+    },
+    {
+      "key": "PA-020",
+      "ac": [
+        "AU-16",
+        "AU-11"
+      ],
+      "title": "Audit: просмотреть детали записи с ошибкой",
+      "description": "Найти в Audit запись неуспешного действия и открыть её детали. ",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделу Audit.\n",
+      "priority": "medium",
+      "level": "critical_path",
+      "layer": "functional",
+      "tags": [
+        "Audit"
+      ],
+      "open_questions": [
+        "Пример записи с ошибкой в UI не показан (Q4): внешний вид вкладки Exception, Result у такой записи, активность вкладки — подтвердить.",
+        "Wiki: Exception содержит «Error Message», тип исключения и «Technical Stack Trace»; точный формат не описан.",
+        "Фиксируются ли неуспешные действия в Audit — в источниках явно не сказано; если записи нет, кейс заблокирован.",
+        "C14: активность и содержимое вкладки Exception в UI отличаются от Wiki для успешных записей; для неуспешных — не показано."
+      ],
+      "steps": [
+        [
+          "Выполнить неуспешное действие администратора (создать группу с уже существующим именем) и открыть Audit.",
+          "Имя существующей группы",
+          "Запись этого действия есть в Audit"
+        ],
+        [
+          "Нажать Details у этой записи.",
+          "",
+          "Открыта страница «Audit Record <ID>» с вкладкой General.\nВкладка «Result» неактивна."
+        ],
+        [
+          "Открыть вкладку «Exception».",
+          "",
+          "Вкладка «Exception» показывает сообщение об ошибке"
+        ],
+        [
+          "Выделить и скопировать текст из вкладки Exception.",
+          "",
+          "Текст выделяется и копируется."
+        ]
+      ],
+      "work_item": "17949"
+    },
+    {
+      "key": "PA-021",
+      "ac": [
+        "AU-14",
+        "G-03",
+        "G-04",
+        "A-05"
+      ],
+      "title": "Audit: зафиксировать действия администратора в Permissions",
+      "description": "Выполнить в Permissions создание и удаление группы и установку пароля администратору, затем открыть Audit и найти эти действия. Ожидаемый результат: для каждого действия есть запись с корректным Path, Admin ID текущего администратора и временем Created At в пределах сессии теста.",
+      "preconditions": "Пользователь авторизован в Partnership Area с доступом к разделам Permissions и Audit.",
+      "priority": "medium",
+      "level": "critical_path",
       "layer": "e2e",
       "tags": [
-        "compromised",
-        "member-area",
-        "api",
-        "sessions",
-        "tokens",
-        "email"
+        "Audit"
       ],
       "open_questions": [
-        "C1: BA-45957 AC-3 («contains no links») противоречит US-46000 AC-11 (кнопка Reset password со ссылкой без reset token); кейс проверяет по US-46000 AC-11.",
-        "Формат ответа sign-in API для помеченного клиента (код, поля) не определён — проверять только наличие отдельного ответа и отсутствие полного email и токенов.",
-        "Точное поведение веб-сессий/API при отзыве (код ответа, экран) не определено — проверять факт недействительности.",
-        "C7: поведение страницы по старой reset-ссылке («Send the link again» → форма Reset password или Login) не определено — проверяется только недействительность ссылки.",
-        "Мобильные сессии приложения (часть AC-09) в этом кейсе не проверяются; в области генерации они не покрыты отдельным кейсом (US-46075 AC-1 в COMP-MOB-009 проверяет только выход открытого приложения).",
-        "Формат запроса «защищённого API-запроса» берётся из шага 1 — конкретный endpoint задаёт тестировщик по документации API.",
-        "Для AC-21 («any action that re-checks the password») конкретное действие не определено — проверен только API sign-in."
+        "Точные Path записей для создания/удаления группы и SetPassword взяты из примеров UI (/def/manager/group/Create, /def/manager/group/Delete, /def/manager/user/SetPassword) — подтвердить.",
+        "В Audit логируются и операции чтения (C14/S22) — лишние записи не считать ошибкой.",
+        "Сохраняется ли в Audit новый пароль в Arguments — не описано; проверить, что пароль не раскрыт, и согласовать ожидание с BA.",
+        "Текст toast при установке пароля: UI S21 — «Password updated successfully», баг 21471 — «Password successfully saved» (C10); ожидание нейтральное."
       ],
       "steps": [
         [
-          "Зафиксировать исходное состояние клиента: торговые счета, открытые позиции, MFA-настройки; выполнить защищённый API-запрос с API-токеном (тот же запрос повторяется в шаге 4).",
+          "Открыть Permissions → Groups, нажать «Create», создать группу QA_Audit_Group.",
+          "QA_Audit_Group",
+          "Toast «Group created successfully»; группа первой строкой списка."
+        ],
+        [
+          "Удалить группу QA_Audit_Group через иконку удаления и подтвердить «Remove».",
           "",
-          "Запрос с API-токеном успешен; обе веб-сессии работают."
+          "Toast «Group deleted successfully»; группа исчезла из списка."
         ],
         [
-          "Пометить клиента в Manager Area с валидным MFA-кодом.",
-          "Валидный MFA-код",
-          "Клиент помечен (секция Compromised, Status = Compromised)."
+          "Открыть Permissions → Administrators, задать новый пароль у администратора и нажать «Update».",
+          "Тестовый пароль",
+          "Toast «Password updated successfully»"
         ],
         [
-          "В обеих веб-сессиях клиента обновить страницу личного кабинета (F5); для сессии Remember me — закрыть браузер, открыть заново и перейти в Member Area.",
+          "Открыть Audit, в «Administrator ID» ввести Admin ID текущего тестера.",
           "",
-          "Обе сессии завершены: личный кабинет не отображается, открывается форма входа."
+          "Отображаются записи только этого администратора, самые новые сверху."
         ],
         [
-          "Повторить защищённый API-запрос из шага 1 с прежним токеном и проверить WebSocket-соединение.",
-          "API-токен до пометки",
-          "Токен недействителен, запрос отклонён; \nновый токен автоматически не выпущен. WebSocket-соединение закрыто."
+          "Найти записи за время теста по Path создания группы, удаления группы и установки пароля.",
+          "group/Create; group/Delete; user/SetPassword",
+          "Для каждого из трёх действий есть запись; Created At соответствует времени выполнения."
         ],
         [
-          "Открыть reset-ссылку, выданную до пометки.",
-          "Ранее выданная reset-ссылка",
-          "Ссылка недействительна, пароль установить нельзя."
-        ],
-        [
-          "Проверить торговые счета, пароль торговой платформы, открытые позиции и MFA-настройки клиента.",
+          "Открыть Details записи установки пароля и проверить General и Arguments.",
           "",
-          "Торговые счета, пароль торговой платформы и открытые позиции не изменились; \nMFA-настройки совпадают с исходными (AC-22)."
-        ],
-        [
-          "Открыть письмо в ящике клиента и проверить Member Area и push.",
-          "",
-          "Письмо пришло на зарегистрированный адрес по шаблону с кнопкой Reset password, ведущей на существующую страницу Reset Password; \nв URL нет reset-токена. \nУведомления в Member Area и push нет."
-        ],
-        [
-          "Выполнить sign-in через API со старым (отозванным) паролем.",
-          "Старый пароль, email клиента",
-          "Аутентификация не выполнена, токены не выданы; возвращается отдельный ответ для помеченного клиента, содержащий только маскированный email (без полного email и токенов)."
+          "В General Path и Admin ID соответствуют действию и пользователю; в Arguments данные запроса отображаются."
         ]
-      ]
-    },
-    {
-      "key": "COMP-MEM-004",
-      "ac": [
-        "US46000-AC-13",
-        "US46000-AC-15",
-        "US46000-AC-21",
-        "US46000-AC-22",
-        "BA45957-AC-1"
       ],
-      "title": "Member Area Sign In: отобразить экран Password reset for security",
-      "description": "Выполнить вход помеченного клиента со старым паролем на Member Area Sign In, затем с неверным паролем. Ожидаемый результат: форма заменяется экраном Password reset for security с маскированным email до шага MFA, refresh и Back to sign in возвращают форму входа; при неверном пароле — стандартная ошибка.",
-      "preconditions": "Клиент помечен как compromised; старый (отозванный) пароль записан тестировщиком до пометки.\nУ клиента включён MFA.\nДля сравнения подготовлен не помеченный клиент (или любой email), чтобы получить стандартную ошибку при неверном пароле.",
-      "priority": "high",
-      "type": "regression",
-      "layer": "functional",
-      "tags": [
-        "compromised",
-        "member-area",
-        "sign-in",
-        "mfa"
-      ],
-      "open_questions": [
-        "C5: подпись ссылки — «Back to sign in» (AC-13, W1-6) vs «Sign In» (макет M1-6); в кейсе указано «Back to sign in».",
-        "Критерий «маска email» — W1-7: первый символ имени, ***, @, первый символ домена, ***, окончание домена (пример a***@g***.com).",
-        "W1-5: ответ на неверный пароль (текст, код, время) должен совпадать со стандартным — измеримый критерий времени не задан."
-      ],
-      "steps": [
-        [
-          "Открыть Member Area Sign In, ввести email и старый пароль помеченного клиента, нажать вход.",
-          "Email клиента, старый пароль",
-          "Клиент не вошёл. На той же странице форма входа заменена экраном (не pop-up и не отдельная страница); шапка (логотип, выбор языка) сохранена."
-        ],
-        [
-          "Проверить содержимое экрана Password reset for security.",
-          "",
-          "Иконка Shield; заголовок «Password reset for security»; текст «Unusual activity was detected on your account. Your Personal Area password has been reset and all sessions have been signed out.»; «Instructions were sent to» + маскированный email; «Your trading accounts and open positions are not affected.»; кнопка Reset password; «No access to this email?» + ссылка Contact support; ссылка ‹ Back to sign in. Полный email, токены и иные данные аккаунта не отображаются."
-        ],
-        [
-          "Убедиться, что шаг MFA не запрашивался, хотя MFA у клиента включён.",
-          "",
-          "Запрос MFA-кода не показывался; экран появился сразу после проверки пароля. MFA-настройки клиента не изменены (AC-22)."
-        ],
-        [
-          "Обновить страницу (refresh).",
-          "",
-          "Отображается форма входа."
-        ],
-        [
-          "Снова ввести старый пароль, на экране нажать Back to sign in.",
-          "Старый пароль",
-          "Отображается форма входа (пустая)."
-        ],
-        [
-          "Ввести email клиента и неверный пароль.",
-          "Неверный пароль",
-          "Показывается существующая ошибка входа; текст и код совпадают с ошибкой для любого другого неверного пароля, экран Password reset for security не отображается."
-        ]
-      ]
-    },
-    {
-      "key": "COMP-E2E-005",
-      "ac": [
-        "US46000-AC-04",
-        "US46000-AC-05",
-        "US46000-AC-07",
-        "US46000-AC-16",
-        "US46000-AC-17",
-        "US46000-AC-18",
-        "US46000-AC-19",
-        "US46000-AC-20",
-        "BA45957-AC-1",
-        "BA45957-AC-4"
-      ],
-      "title": "Compromised accounts: восстановить доступ клиента через Reset Password",
-      "description": "Пройти восстановление помеченного клиента: Reset password с экрана и из письма, Reset Password, Set Password с отозванным и новым паролем, затем проверка Manager Area и входа. Ожидаемый результат: отозванный пароль отклоняется, новый сохраняется, статус Resolved, кнопки доступны, старый пароль даёт стандартную ошибку, вход новым паролем с MFA.",
-      "preconditions": "Клиент помечен как compromised, старый пароль записан тестировщиком до пометки; у клиента включён MFA.\nДоступ к почте клиента (письма о компрометации и reset) и к captcha.\nМенеджер с доступом к профилю клиента.\nНовый пароль соответствует правилам Reset Password (12–25 символов, A–Z, a–z, цифра, спецсимвол из ! @ # $ % ^ & * ( ) .).",
-      "priority": "high",
-      "type": "smoke",
-      "layer": "e2e",
-      "tags": [
-        "compromised",
-        "e2e",
-        "reset-password",
-        "set-password",
-        "manager-area",
-        "member-area"
-      ],
-      "open_questions": [
-        "C6: подтверждение после успешного Set Password — W2-5 (переход на Main Dashboard через 5 с) vs макет M1-14 («Password changed», «Sign In (00:10)») — проверять существующее подтверждение, без точного текста.",
-        "C8: у не помеченного клиента при вводе текущего пароля Wiki Reset Password даёт «New password cannot be the same as your current password.» — какая ошибка для помеченного, если оба применимы, не определено.",
-        "C9: состояние SET PASSWORD и SIGN AS в Manager Area при Status Compromised не определено — не проверяется.",
-        "C7: «Send the link again» на «Invalid reset password link» — поведение не определено, не проверяется.",
-        "После смены пароля неясно, остаётся ли сохранёнными Marked At/Marked By (AC-07: «latest marking only») — проверяются Status и Password Updated At."
-      ],
-      "steps": [
-        [
-          "Открыть Member Area Sign In, ввести старый пароль, на экране Password reset for security нажать Reset password.",
-          "Старый пароль",
-          "Открывается существующая страница Reset Password с полем Email и captcha (так же, как по ссылке «Forgot password?» на Sign In). MFA не запрашивался."
-        ],
-        [
-          "Вернуться к письму о компрометации и нажать в нём кнопку Reset password.",
-          "",
-          "Открывается та же существующая страница Reset Password с полем Email и captcha."
-        ],
-        [
-          "Ввести email клиента и captcha, нажать Reset Password.",
-          "Email клиента, captcha",
-          "На почту приходит стандартное reset-письмо со ссылкой на существующую страницу Set Password. MFA на этом шаге не запрашивается."
-        ],
-        [
-          "Открыть ссылку из reset-письма, ввести отозванный (старый) пароль и нажать Set new Password.",
-          "Старый пароль",
-          "Под полем пароля отображается «New password must be different from the previous one»; пароль не сохранён."
-        ],
-        [
-          "Проверить профиль клиента в Manager Area.",
-          "",
-          "Status = Compromised, кнопки Mark as compromised и Force Password Change по-прежнему недоступны."
-        ],
-        [
-          "На странице Set Password ввести валидный новый пароль и нажать Set new Password.",
-          "Новый валидный пароль",
-          "Пароль сохранён, отображается существующее подтверждение успешной смены пароля."
-        ],
-        [
-          "Обновить профиль клиента в Manager Area.",
-          "",
-          "Status = Resolved, Password Updated At заполнено; кнопки Mark as compromised и Force Password Change снова доступны."
-        ],
-        [
-          "Выполнить вход на Member Area Sign In со старым паролем.",
-          "Старый пароль",
-          "Отображается существующая ошибка входа (экран Password reset for security не отображается)."
-        ],
-        [
-          "Выполнить вход с новым паролем.",
-          "Новый пароль",
-          "Запрашивается MFA (как при обычном входе); после валидного кода клиент входит в личный кабинет."
-        ]
-      ]
-    },
-    {
-      "key": "COMP-MEM-006",
-      "ac": [
-        "US46000-AC-18"
-      ],
-      "title": "Set Password: проверить ввод текущего пароля непомеченным клиентом",
-      "description": "Для не помеченного клиента запросить сброс пароля через Forgot password и на странице Set Password ввести пароль, совпадающий с текущим. Ожидаемый результат: новая ошибка «New password must be different from the previous one» не отображается; фактическая реакция страницы фиксируется для сверки с BA.",
-      "preconditions": "Клиент не помечен и ранее не помечался, текущий пароль записан тестировщиком.\nДоступ к почте клиента.",
-      "priority": "medium",
-      "type": "regression",
-      "layer": "functional",
-      "tags": [
-        "compromised",
-        "member-area",
-        "set-password",
-        "regression"
-      ],
-      "open_questions": [
-        "C8: Wiki Reset Password описывает ошибку «New password cannot be the same as your current password.» — реакция на ввод текущего пароля не помеченным клиентом не определена; зафиксировать фактическое поведение и сверить с BA.",
-        "W1-8: проверка применяется только для помеченных клиентов; для остальных Set Password работает «как сегодня»."
-      ],
-      "steps": [
-        [
-          "На Member Area Sign In нажать «Forgot password?», ввести email клиента и captcha, нажать Reset Password.",
-          "Email клиента, captcha",
-          "Приходит стандартное reset-письмо."
-        ],
-        [
-          "Открыть ссылку из письма, ввести текущий пароль клиента и нажать Set new Password.",
-          "Текущий пароль",
-          "Новая ошибка «New password must be different from the previous one» не отображается. Зафиксировать фактическую реакцию страницы (текст ошибки или результат сохранения); сохранение пароля не утверждается (C8)."
-        ],
-        [
-          "Если страница Set Password доступна — ввести другой валидный новый пароль; если ссылка уже использована — запросить новую reset-ссылку и открыть её, затем ввести новый валидный пароль и нажать Set new Password.",
-          "Новый валидный пароль",
-          "Пароль сохранён существующим способом, отображается стандартное подтверждение."
-        ],
-        [
-          "Выполнить вход с последним установленным паролем.",
-          "Новый пароль",
-          "Вход выполнен как обычно (с MFA, если включён)."
-        ]
-      ]
-    },
-    {
-      "key": "COMP-MGR-007",
-      "ac": [
-        "US46000-AC-04",
-        "US46000-AC-05",
-        "US46000-AC-06",
-        "US46000-AC-07"
-      ],
-      "title": "Compromised accounts: обновить секцию при повторной пометке после Resolved",
-      "description": "Открыть профиль клиента в статусе Resolved и пометить его повторно с валидным MFA. Ожидаемый результат: секция Compromised перезаписывается данными последней пометки (Status Compromised, новые Marked At/Marked By, Password Updated At очищено), кнопки снова недоступны.",
-      "preconditions": "Клиент помечен менеджером A и восстановил доступ: Status = Resolved, Marked At, Marked By (менеджер A) и Password Updated At заполнены; значения зафиксированы.\nВторая пометка выполняется менеджером B с валидным MFA.\nДоступ к почте клиента.",
-      "priority": "medium",
-      "type": "regression",
-      "layer": "functional",
-      "tags": [
-        "compromised",
-        "manager-area",
-        "re-marking",
-        "state-transition"
-      ],
-      "open_questions": [
-        "Wiki W1-3/W1-10 (пункт 12): новая пометка перезаписывает секцию; очистка Password Updated At при новой пометке указана только в Wiki — подтвердить с BA."
-      ],
-      "steps": [
-        [
-          "Открыть профиль клиента в статусе Resolved.",
-          "",
-          "Секция Compromised отображается: Status = Resolved, Marked At, Marked By, Password Updated At заполнены; кнопки Mark as compromised и Force Password Change доступны."
-        ],
-        [
-          "Менеджер B: Mark as compromised → Confirm → ввести валидный MFA-код.",
-          "Валидный MFA-код менеджера B",
-          "Клиент помечен повторно."
-        ],
-        [
-          "Проверить секцию Compromised.",
-          "",
-          "Одна секция с последней пометкой: Status = Compromised, Marked At — новое время, Marked By — менеджер B, Password Updated At пусто; предыдущие значения не отображаются."
-        ],
-        [
-          "Проверить кнопки и почту клиента.",
-          "",
-          "Mark as compromised и Force Password Change недоступны. Клиенту пришло одно новое письмо."
-        ]
-      ]
-    },
-    {
-      "key": "COMP-API-008",
-      "ac": [
-        "US46000-AC-08",
-        "US46000-AC-12",
-        "US46000-AC-21"
-      ],
-      "title": "Compromised accounts: проверить retry письма и отсутствие секретов в логах",
-      "description": "В тестовом окружении с DEV имитировать сбой отправки письма при пометке клиента и проверить повторную отправку и логи. Ожидаемый результат: пометка действует, письмо отправляется повторно по существующей логике, сбой залогирован, старый хеш сохранён, пароли, хеши, токены и MFA-коды не попадают в логи и API.",
-      "preconditions": "Тестовое/dev-окружение (не production); DEV или инженер с доступом к логам и БД тестового стенда, имитирует сбой почтового провайдера и затем восстанавливает.\nТестовый клиент не помечен, у клиента есть активная сессия и API-токен.\nМенеджер с доступом и MFA.",
-      "priority": "medium",
-      "type": "regression",
-      "layer": "functional",
-      "tags": [
-        "compromised",
-        "backend",
-        "email-retry",
-        "logging",
-        "security"
-      ],
-      "open_questions": [
-        "C11: проверка возможна только с DEV/доступом к логам и БД; параметры существующей retry-логики (интервал, число попыток) не заданы.",
-        "Формат записи о сбое в логе не определён — проверять наличие записи о сбое отправки.",
-        "Способ проверки «старый хеш сохранён» — только на тестовом стенде силами DEV.",
-        "Проверка отсутствия секретов в логах и API (последний шаг) основана на Wiki W1-9 и US46000-AC-21; отдельного AC на логи в US-46000 нет."
-      ],
-      "steps": [
-        [
-          "DEV: включить имитацию сбоя отправки писем на тестовом стенде.",
-          "",
-          "Сбой почты включён."
-        ],
-        [
-          "Пометить клиента в Manager Area с валидным MFA-кодом; затем: (1) на Member Area Sign In ввести старый пароль, (2) обновить страницу в активной веб-сессии клиента, (3) повторить защищённый API-запрос с прежним API-токеном.",
-          "Валидный MFA-код, старый пароль, прежний API-токен",
-          "Секция Compromised: Status = Compromised. Вход старым паролем не выполнен (US46000-AC-21), активная сессия завершена, API-запрос с токеном отклонён — несмотря на сбой отправки письма."
-        ],
-        [
-          "DEV: проверить лог.",
-          "",
-          "Есть запись о сбое отправки письма; по времени отзыв пароля, сессий и токенов предшествует попытке отправки."
-        ],
-        [
-          "DEV: восстановить почту и дождаться повторной отправки.",
-          "",
-          "Письмо отправляется повторно по существующей email retry logic и приходит клиенту; повторная пометка не создаётся."
-        ],
-        [
-          "DEV: проверить, что хеш отозванного пароля сохранён (не заменён).",
-          "",
-          "Старый хеш сохранён в тестовой БД и помечен как отозванный."
-        ],
-        [
-          "Поиском по логам и ответам API (профиль клиента, sign-in) проверить наличие паролей, хешей, токенов и MFA-кодов.",
-          "Тестовые пароль, токен и MFA-код этого прогона",
-          "Ни пароли, ни хеши (в т.ч. отозванный), ни токены, ни MFA-коды не найдены в логах и ответах API."
-        ]
-      ]
-    },
-    {
-      "key": "COMP-MOB-009",
-      "ac": [
-        "US46075-AC-01",
-        "US46075-AC-06",
-        "US46075-AC-12"
-      ],
-      "title": "Mobile app: завершить сессию и открыть пустой Sign In после пометки клиента",
-      "description": "Пометить клиента с открытым мобильным приложением, затем проверить выход из приложения, возврат на пустой Sign In из экрана Password reset for security и открытие Reset password из письма на телефоне с приложением и без него. Ожидаемый результат: сессия завершена, Sign In пустой, ссылка из письма открывает Reset Password в приложении или на вебе.",
-      "preconditions": "Мобильное приложение установлено, клиент вошёл, приложение открыто.\nКлиент помечается менеджером в Manager Area (валидный MFA).\nСтарый пароль клиента записан тестировщиком до пометки; письмо о компрометации доступно на телефоне с приложением и на устройстве без приложения.\nПлатформа (iOS/Android) выбирается тестировщиком; кейс повторить на обеих при необходимости.",
-      "priority": "medium",
-      "type": "regression",
-      "layer": "e2e",
-      "tags": [
-        "compromised",
-        "mobile",
-        "sign-in",
-        "reset-password"
-      ],
-      "open_questions": [
-        "Момент выхода из открытого приложения (сразу или при следующем запросе) определяется «existing expired-session behaviour» — не уточнено.",
-        "Остальные AC US-46075 (2,3,4,5,7,8,9,10,11) исключены решением QA Engineer 2026-11-27; шаг входа со старым паролем здесь лишь способ открыть экран Password reset for security.",
-        "C5: подпись «Back to sign in» vs «Sign In» — проверять по фактической ссылке возврата.",
-        "Поведение системной кнопки/жеста «назад» зависит от платформы — проверить на iOS и Android."
-      ],
-      "steps": [
-        [
-          "Менеджер помечает клиента в Manager Area, не закрывая приложение на телефоне; в приложении выполнить действие/перейти на другой экран.",
-          "Валидный MFA-код менеджера",
-          "Сессия приложения завершена, показывается существующий экран Sign In (поведение истёкшей сессии)."
-        ],
-        [
-          "В приложении ввести старый пароль и открыть экран Password reset for security; нажать Back to sign in.",
-          "Старый пароль",
-          "Открывается пустой экран Sign In."
-        ],
-        [
-          "Снова ввести старый пароль, на экране Password reset for security нажать системную кнопку/жест «назад».",
-          "Старый пароль",
-          "Открывается пустой экран Sign In."
-        ],
-        [
-          "Снова ввести старый пароль, закрыть приложение и открыть его повторно.",
-          "Старый пароль",
-          "После повторного открытия показывается пустой экран Sign In."
-        ],
-        [
-          "На телефоне с установленным приложением открыть письмо и нажать Reset password.",
-          "",
-          "Ссылка открывает существующий экран Reset Password в приложении."
-        ],
-        [
-          "На устройстве без приложения открыть то же письмо и нажать Reset password.",
-          "",
-          "Открывается существующая веб-страница Reset Password."
-        ]
-      ]
+      "work_item": "17949"
     }
   ]
 }

@@ -655,8 +655,30 @@
   /** Состояние кнопок экспорта. QA Decisions не учитываются иначе, чем через счётчики — решение не меняется. */
   function exportView(c, exp) {
     exp = exp || { state: 'none' };
+    // invalid — JSON собран, но сейчас не проходит lint / сверку наборов кейсов; unconfirmed — новые нерешённые пункты без
+    // подтверждения QA; withWarnings — готов, но QA подтвердил экспорт с нерешёнными пунктами (не «полностью готов»).
     return { canExport: c.approved > 0, allApproved: c.total > 0 && c.approved === c.total, state: exp.state || 'none',
-      ready: exp.state === 'ready', stale: exp.state === 'stale', failed: exp.state === 'failed', partial: !!exp.partial };
+      ready: exp.state === 'ready', stale: exp.state === 'stale', failed: exp.state === 'failed', partial: !!exp.partial,
+      invalid: exp.state === 'invalid', unconfirmed: exp.state === 'unconfirmed',
+      withWarnings: exp.state === 'ready' && !!(exp.acknowledged && exp.acknowledged.count), acknowledged: (exp.acknowledged && exp.acknowledged.count) || 0 };
+  }
+
+  /** Готовность экспорта (/api/data.export_readiness): problems — экспорт невозможен, warnings — нужен явный Confirm QA. */
+  function readinessView(rd, exp) {
+    rd = rd || {}; exp = exp || {};
+    const warnings = Array.isArray(rd.warnings) ? rd.warnings : [], problems = Array.isArray(rd.problems) ? rd.problems : [];
+    const acked = exp.state === 'ready' && !!(exp.acknowledged && exp.acknowledged.count);
+    const n = k => warnings.filter(w => w.kind === k).length;
+    return { problems, warnings, sig: rd.warnings_sig || null, needsConfirm: warnings.length > 0 && !acked, acknowledged: acked,
+      blocking: n('blocking_question'), sources: n('source_unavailable') + n('source_unread'), lintErrors: ((rd.lint || {}).error_count) || 0,
+      openQuestions: rd.open_questions || 0 };
+  }
+
+  /** Текст подтверждения QA перед экспортом с нерешёнными пунктами. */
+  function confirmText(warnings) {
+    const list = (warnings || []).map(w => '• ' + (w.text || w)).join('\n');
+    return 'Export with unresolved items?\n\n' + list + '\n\nBA has not decided these questions and/or these sources were not compared with the test cases. ' +
+      'The Qase JSON will be marked "confirmed with warnings". Nothing is sent to Qase. Continue?';
   }
 
   /** Состояние перевода на английский (кнопка Import to Qase): none / running / ready / stale / failed. */
@@ -767,7 +789,7 @@
   return { esc, ckey, clone, norm, STATUSES, STATUS_LABEL, PRIORITIES, INVALIDATED_MSG, AI_STATUSES, statusOf, counts, matchesQuery,
     filterCases, neighbor, normalizeCase, stable, sameCase, hash, caseHash, validCase, moveItem, emptyStep, storyOf, deriveMeta,
     acKey, fmtTime,
-    stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, REQ_FILTERS, REQ_STATUS_FILTERS, REQ_TYPE_FILTERS, findIssueRef, reviewRun, sourceCoverage, reqFilter, requirementsSummary, refinementMarkdown, questionMessage, markValues, highlightParts, affectedCases, issueStories, testUpdateView, TEST_UPDATE_LABEL, BA_STEP_LABEL, decisionHistory, validResolution, SOURCE_LABEL, REQ_TYPES, REQ_STATUS, CLOSED_REQ_STATUS, ISSUE_TYPE_LABEL, exportView, translationView, qaseImportView, commentExpanded,
+    stepColumns, progress, lineCount, levelOf, LEVEL_TAGS, openQuestions, filterQuestions, discrepancies, filterDiscrepancies, REQ_FILTERS, REQ_STATUS_FILTERS, REQ_TYPE_FILTERS, findIssueRef, reviewRun, sourceCoverage, reqFilter, requirementsSummary, refinementMarkdown, questionMessage, markValues, highlightParts, affectedCases, issueStories, testUpdateView, TEST_UPDATE_LABEL, BA_STEP_LABEL, decisionHistory, validResolution, SOURCE_LABEL, REQ_TYPES, REQ_STATUS, CLOSED_REQ_STATUS, ISSUE_TYPE_LABEL, exportView, readinessView, confirmText, translationView, qaseImportView, commentExpanded,
     fieldOptions, optionLabel, reservedTags, freeTags, setLevel, setLayer, addTags, removeTag, caseKindOf, setCaseKind, customOf, setCustom, tagWarnings, DEFAULT_FIELDS, fieldsOr, suiteOf, withSuiteHeaders,
     BA_FILTERS, baView, baMatches, textDiff, stepsDiff, caseDiff, baDiffView,
     QF_COMMENT_MAX, QF_PHASE, QF_TITLE, QF_SHORT, QF_UNAPPLIED, qaFixCheck, qaFixError, qaFixView, qaFixRetryInfo, qaFixMarker, qaFixSummary, gateSummary };

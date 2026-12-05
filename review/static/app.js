@@ -410,11 +410,19 @@
       : qi.imported ? '✓ In Qase (' + (q.cases || []).length + ')' : qi.changed ? '⚠ Qase copy outdated'
       : '⤒ Import to Qase (' + n + '/' + c.total + ')';
     const btn = '<button class="btn ' + (qi.imported ? 'success' : qi.changed ? 'warn' : 'primary') + '" data-act="export"' + (ok ? '' : ' disabled') + ' title="' + esc(tip) + '">' + label + '</button>';
+    const rd = L.readinessView(S.data.export_readiness, e), wtext = rd.warnings.map(w => w.text).join('\n');
     let st = '';
     if (S.exporting) st = '<span class="ex-st">Checking data and validating…</span>';
-    else if (ex.ready) st = '<span class="pill approved" title="' + esc('Built ' + (e.generated_at || '') + ' from ' + e.count + ' of ' + e.total + ' test cases. Matches the current data and QA decisions.') + '">✓ JSON ready' + (ex.partial ? ' · ' + e.count + '/' + e.total : '') + '</span><button class="btn sm" data-act="export-download" title="Download ' + esc(e.path || 'Qase JSON') + '">Download JSON</button>';
+    else if (ex.ready && ex.withWarnings) st = '<span class="pill warn" title="' + esc('Built ' + (e.generated_at || '') + ' from ' + e.count + ' of ' + e.total + ' test cases. QA confirmed the export with ' + ex.acknowledged + ' unresolved item(s)' + (e.acknowledged.at ? ' at ' + e.acknowledged.at : '') + ':\n' + wtext) + '">✓ JSON ready · ⚠ ' + ex.acknowledged + ' confirmed' + (ex.partial ? ' · ' + e.count + '/' + e.total : '') + '</span><button class="btn sm" data-act="export-download" title="Download ' + esc(e.path || 'Qase JSON') + '">Download JSON</button>';
+    else if (ex.ready) st = '<span class="pill approved" title="' + esc('Built ' + (e.generated_at || '') + ' from ' + e.count + ' of ' + e.total + ' test cases. Matches the current data and QA decisions; current lint passes.') + '">✓ JSON ready' + (ex.partial ? ' · ' + e.count + '/' + e.total : '') + '</span><button class="btn sm" data-act="export-download" title="Download ' + esc(e.path || 'Qase JSON') + '">Download JSON</button>';
+    else if (ex.invalid) st = '<span class="pill err" title="' + esc('The JSON matches the cases, but the current checks fail:\n' + (e.errors || []).join('\n')) + '">JSON not valid now</span><button class="btn sm ghost" data-act="export-errors">Details</button>';
+    else if (ex.unconfirmed) st = '<span class="pill warn" title="' + esc('New unresolved items appeared after the export and were not confirmed by QA:\n' + wtext) + '">JSON needs QA confirmation</span><button class="btn sm" data-act="export-confirm">Review & confirm</button>';
     else if (ex.stale) st = '<span class="pill warn" title="Test cases or QA decisions changed after the JSON was built. Build it again before importing.">JSON outdated</span>';
     else if (ex.failed) st = '<span class="pill err" title="' + esc((e.errors || []).join('\n')) + '">Validation failed</span><button class="btn sm ghost" data-act="export-errors">Details</button>';
+    // Готовность (всегда видна, в т.ч. после перевода): ошибки текущих проверок и нерешённые пункты, требующие подтверждения QA.
+    let rdy = '';
+    if (!qi.imported && !qi.running && !ex.invalid && !ex.failed && rd.problems.length) rdy += '<button class="pill err" data-act="readiness" title="' + esc(rd.problems.join('\n')) + '">Checks fail (' + rd.problems.length + ')</button>';
+    if (!qi.imported && !qi.running && rd.needsConfirm && !ex.unconfirmed) rdy += '<button class="pill warn" data-act="readiness" title="' + esc('Export needs explicit QA confirmation:\n' + wtext) + '">⚠ ' + rd.warnings.length + ' to confirm</button>';
     let en = '';
     if (tr.running) en = '<span class="ex-st">' + esc(tr.step ? 'Translation: ' + tr.step : 'Translation started') + '…</span>';
     else if (tr.ready) en = '<span class="pill approved" title="' + esc('Translated ' + (t.finished_at || '') + ': ' + (t.count || '') + ' test cases. Structural, number and Qase checks passed; review the meaning before import.') + '">✓ EN ready</span><button class="btn sm" data-act="translate-download" title="Download ' + esc(t.path || 'English Qase JSON') + '">Download EN</button>';
@@ -423,7 +431,8 @@
     if (qi.failed) en = '<span class="pill err" title="' + esc((q.errors || []).join('\n')) + '">Import failed</span><button class="btn sm ghost" data-act="qi-errors">Details</button>';
     if (qi.imported || qi.changed || qi.running) en = '';
     if (gate.blocked && !qi.running) { const gs = L.gateSummary(gate.reasons); en = '<button class="pill warn rq-gate" data-act="goto-gate" title="' + esc(gtext) + '"><span class="gt">Export blocked<span class="gl">: ' + esc(gs[0] ? gs[0].label : 'review') + (gs.length > 1 ? ' +' + (gs.length - 1) : '') + '</span> (' + gate.reasons.length + ')</span></button>' + en; }
-    return btn + (tr.state === 'none' && qi.state === 'none' ? st : '') + en; // после перевода — только статус EN/импорта (RU JSON промежуточный)
+    // после перевода — статус EN/импорта (RU JSON промежуточный), но «не валиден сейчас» / «нужно подтверждение» видны всегда
+    return btn + (tr.state === 'none' && qi.state === 'none' ? st : (ex.invalid || ex.unconfirmed) && !qi.imported ? st : '') + rdy + en;
   }
 
   // ---------------- Render: list ----------------
@@ -1087,10 +1096,14 @@
     if (!c.total) return '';
     const row = s => { const url = safeUrl(s.ref); return '<li><b class="mono">' + esc(s.id) + '</b> <span class="pill">' + esc(String(s.type || '').replaceAll('_', ' ')) + '</span> ' +
       (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Open ↗</a> ' : '<span class="mono">' + esc(s.ref || '') + '</span> ') + '<span class="muted">' + esc(s.status) + '</span>' +
-      (s.note ? '<div class="small">' + esc(s.note) + '</div>' : '') + '</li>'; };
+      (s.note ? '<div class="small">' + esc(s.note) + '</div>' : '') + (gap(s) ? '<div class="small warn-t">Not verified: ' + esc(gap(s)) + '</div>' : '') + '</li>'; };
+    // Что осталось неподтверждённым из-за источника (server export_warnings): AC без кейсов или «не сравнивался».
+    const gaps = ((S.data && S.data.export_readiness && S.data.export_readiness.warnings) || []).filter(w => w.kind !== 'blocking_question');
+    const gap = s => { const w = gaps.find(x => x.id === s.id); return w ? (w.ac && w.ac.length ? 'AC without test cases: ' + w.ac.join(', ') : w.text.replace(/^\S+ \([^)]*\) (unavailable: |not read yet: )?/, '')) : ''; };
     const lim = c.unavailable.concat(c.other);
-    return '<details class="rq-cov"><summary><b>Source coverage</b> <span class="muted small">Read ' + c.read + ' · Unavailable ' + c.unavailable.length + ' · Skipped ' + c.skipped + (c.other.length ? ' · Other ' + c.other.length : '') + '</span></summary>' +
-      (lim.length ? '<p class="small muted">Analysis limitations: these sources were not compared. They are not findings.</p><ul class="rq-cov-list">' + lim.map(row).join('') + '</ul>'
+    return '<details class="rq-cov"' + (gaps.length ? ' open' : '') + '><summary><b>Source coverage</b> <span class="muted small">Read ' + c.read + ' · Unavailable ' + c.unavailable.length + ' · Skipped ' + c.skipped + (c.other.length ? ' · Other ' + c.other.length : '') + '</span>' +
+      (gaps.length ? ' <span class="pill warn small">Export needs QA confirmation</span>' : '') + '</summary>' +
+      (lim.length ? '<p class="small muted">Analysis limitations: these sources were not compared. They are not findings, but the export of test cases needs explicit QA confirmation while they stay unavailable.</p><ul class="rq-cov-list">' + lim.map(row).join('') + '</ul>'
         : '<p class="small muted">All relevant linked sources were read.</p>') + '</details>';
   }
   function renderQuestionTable() {
@@ -1308,7 +1321,12 @@
           '<span class="project-stat needs_fix">Needs Fix <b>' + (j.needs_fix || 0) + '</b></span>' +
           '<span class="project-stat pending">Pending <b>' + (j.pending || 0) + '</b></span>' +
           (j.in_qase ? '<span class="project-stat qase">In Qase <b>' + j.in_qase + '</b></span>' : '') +
-          (j.export === 'ready' ? '<span class="project-stat json">✓ JSON ready</span>' : j.export === 'stale' ? '<span class="project-stat stale">JSON outdated</span>' : '') + '</span>';
+          (j.export === 'ready' ? '<span class="project-stat json">✓ JSON ready</span>' : j.export === 'stale' ? '<span class="project-stat stale">JSON outdated</span>'
+            : j.export === 'invalid' ? '<span class="project-stat needs_fix" title="' + esc('The exported JSON no longer passes the current checks:\n' + (j.export_errors || []).join('\n')) + '">JSON not valid</span>'
+            : j.export === 'unconfirmed' ? '<span class="project-stat stale" title="New unresolved items (blocking questions / unavailable sources) need QA confirmation">JSON needs confirmation</span>' : '') +
+          (j.qase && j.qase.outdated ? '<span class="project-stat stale" title="Test cases or QA decisions changed after the import. The copy in Qase is NOT updated.">Qase copy outdated</span>' : '') +
+          (j.qase && j.qase.state === 'failed' ? '<span class="project-stat needs_fix" title="The import into Qase stopped before all test cases were created. Open the feature and click Import to Qase to continue — created cases are kept.">Qase import incomplete (' + j.qase.count + ')</span>'
+            : j.qase && j.qase.state === 'running' ? '<span class="project-stat stale">Importing to Qase…</span>' : '') + '</span>';
         const name = j.title || j.id;
         const del = j.legacy
           ? '<span class="project-del-spacer" aria-hidden="true"></span>'  // legacy (work/ + output/) не удаляется — без кнопки, место держим для ровной ширины карточек
@@ -1390,6 +1408,14 @@
       case 'stat-filter': { S.filters.status = t.dataset.v; persistUi(); const d = t.closest('details'); if (d) d.open = false; $('f-status').value = S.filters.status; renderList(); renderActions(); break; }
       case 'export-download': downloadExport(); break;
       case 'export-errors': toast('Qase JSON validation failed:\n' + ((S.data.export || {}).errors || []).join('\n'), 'error', 15000); break;
+      case 'export-confirm': buildExport(false); break;
+      case 'readiness': {
+        const rd = L.readinessView(S.data.export_readiness, S.data.export);
+        if (rd.problems.length) toast('Export is not ready — current checks fail:\n' + rd.problems.join('\n') + '\n' + (((S.data.export_readiness || {}).lint || {}).errors || []).slice(0, 10).join('\n'), 'error', 20000);
+        else if (rd.warnings.length && L.counts(cases(), reviews()).approved) buildExport(false); // confirm() со списком → сборка с подтверждением QA
+        else if (rd.warnings.length) { toast('Unresolved before export (needs QA confirmation):\n' + rd.warnings.map(w => w.text).join('\n'), 'warn', 20000); if (rd.blocking) { S.oq = { q: '', kind: 'blocking' }; persistUi(); setTab('questions'); } }
+        break;
+      }
       case 'goto-ins': { const el = $(t.dataset.ins); if (el) { $('side').scrollTop = relTop($('side'), el) - 8; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); if (t.dataset.ins === 'ins-qa') { const c = $('qa-comment'); if (c) c.focus({ preventScroll: true }); } } break; }
       case 'prev': step(-1); break;
       case 'next': step(1); break;
@@ -1632,6 +1658,17 @@
     } catch (e) { toast('Could not switch feature: ' + e.message, 'error', 8000); await reload(); render(); }
     finally { S.busy = false; }
   }
+  // Нерешённые пункты (блокирующие вопросы, недоступные источники): сервер отвечает 409 needs_confirmation со списком и его отпечатком.
+  // QA подтверждает именно этот список (confirm с перечнем) → повтор с acknowledge_warnings. auto (фоновый экспорт) — никогда не подтверждает
+  // сам: возвращает null. Отказ QA — null, ничего не собрано.
+  async function withConfirmation(path, body, auto) {
+    try { return await api(path, body); }
+    catch (e) {
+      if (!(e.data && e.data.needs_confirmation)) throw e;
+      if (auto || !confirm(L.confirmText(e.data.warnings))) return null;
+      return api(path, Object.assign({}, body, { acknowledge_warnings: e.data.warnings_sig }));
+    }
+  }
   // Экспорт Qase JSON: актуальные данные → существующая структурная валидация + dashboard_adapter.py + validate_qase_cases.py (сервер).
   // Только Approved. Ничего не отправляется в Qase. Решения QA не меняются.
   async function buildExport(auto) {
@@ -1647,12 +1684,13 @@
       if (!c.approved) throw new Error('No approved test cases');
       if (!auto && c.approved !== c.total) throw new Error('Not all test cases are approved (' + c.approved + ' of ' + c.total + ')');
       let r;
-      try { r = await api('export_qase', {}); }
+      try { r = await withConfirmation('export_qase', {}, auto); }
       catch (e) { await reload(); throw e; }
       await reload();
-      toast((auto ? 'All test cases are approved — ' : '') + 'Qase JSON ready: ' + r.count + ' of ' + r.total + ' approved test case(s). Nothing was sent to Qase.', 'success', 8000);
+      if (!r) return; // нужно подтверждение QA: автоматически не подтверждаем, QA отказался — ничего не собрано
+      toast((auto ? 'All test cases are approved — ' : '') + 'Qase JSON ready: ' + r.count + ' of ' + r.total + ' approved test case(s)' + (L.readinessView(S.data.export_readiness, S.data.export).acknowledged ? ', confirmed with unresolved items' : '') + '. Nothing was sent to Qase.', 'success', 8000);
     } catch (e) {
-      toast('Qase JSON not built: ' + e.message + '. Test cases and QA decisions are unchanged.', 'error', 10000);
+      toast('Qase JSON not built: ' + e.message + (e.data && e.data.errors && e.data.errors.length ? '\n' + e.data.errors.slice(0, 8).join('\n') : '') + '\nTest cases and QA decisions are unchanged.', 'error', 15000);
     } finally { S.exporting = false; render(); }
   }
   // ---------------- Import to Qase: модальное окно ----------------
@@ -1704,7 +1742,7 @@
     S.qi.error = '';
     if (L.translationView(S.data.translation).ready) { S.qi.step = 'confirm'; return renderImport(); }
     S.qi.step = 'translating'; renderImport();
-    try { await api('translate', {}); await reload(); render(); syncImportStep(); }
+    try { if (!(await withConfirmation('translate', {}, false))) { S.qi.step = 'setup'; S.qi.error = 'Not started: the export needs QA confirmation of the unresolved items.'; await reload(); render(); return renderImport(); } await reload(); render(); syncImportStep(); }
     catch (e) { S.qi.step = 'setup'; S.qi.error = 'Translation not started: ' + e.message; renderImport(); }
   }
   async function confirmImport() {
@@ -1776,7 +1814,7 @@
     if (dirtyIndexes().length) { toast('Save or discard unsaved edits before translating.', 'error', 8000); return; }
     S.translating = true; renderOverview();
     try {
-      await api('translate', {});
+      if (!(await withConfirmation('translate', {}, false))) { toast('Translation not started: the export needs QA confirmation of the unresolved items.', 'error', 8000); await reload(); return; }
       toast('Translation started — usually 1–3 minutes. You can keep working; nothing is sent to Qase.', 'success', 8000);
       await reload();
     } catch (e) {

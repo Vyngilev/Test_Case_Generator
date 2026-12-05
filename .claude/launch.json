@@ -2,6 +2,19 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "qa-dashboard-main",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "QA_REVIEW_NO_BROWSER=1",
+        "QA_REVIEW_PORT=8765",
+        "python3",
+        "review/server.py"
+      ],
+      "port": 8765,
+      "autoPort": false,
+      "url": "http://127.0.0.1:8765"
+    },
+    {
       "name": "qa-review-dashboard",
       "runtimeExecutable": "env",
       "runtimeArgs": [

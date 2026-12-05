@@ -1,275 +1,445 @@
 {
- "source": "requirements/BA-45957/BA-45957_consolidated.md",
+ "source": "requirements/PA-PERM-AUDIT/PA-PERM-AUDIT_requirements.md",
  "items": [
   {
-   "id": "BA45957-AC-1",
-   "lines": "L034-L034",
-   "quote": "After flagging, the client cannot sign in with the old password.",
-   "kind": "rule"
-  },
-  {
-   "id": "BA45957-AC-2",
-   "lines": "L035-L035",
-   "quote": "All existing sessions and API tokens stop working immediately.",
-   "kind": "rule"
-  },
-  {
-   "id": "BA45957-AC-3",
-   "lines": "L036-L036",
-   "quote": "The email is sent to the client's registered address and contains no links.",
-   "kind": "rule"
-  },
-  {
-   "id": "BA45957-AC-4",
-   "lines": "L037-L037",
-   "quote": "The client can set a new password via Forgot password and sign in as usual.",
-   "kind": "rule"
-  },
-  {
-   "id": "US46000-AC-01",
-   "lines": "L047-L047",
-   "quote": "The client profile in Manager Area displays the Mark as compromised button for users",
+   "id": "G-01",
+   "lines": "L299-L299",
+   "quote": "The Table will be consists of the following columns : ID , Name ,Actions",
    "kind": "ui"
   },
   {
-   "id": "US46000-AC-02",
-   "lines": "L048-L048",
-   "quote": "When the manager clicks the button, the system displays a confirmation pop-up with the title \"Mark as compromised\", the text \"Mark this client as compromised? The client's password will be reset, all sessions will be signed out and the client will receive an email.\" and Confirm / Cancel buttons. On Cancel, nothing changes.",
+   "id": "G-02",
+   "lines": "L302-L302",
+   "quote": "the Group list must be sorted by ID in descending order by default",
+   "kind": "rule"
+  },
+  {
+   "id": "G-03",
+   "lines": "L303-L303",
+   "quote": "System should provide the ability to create a New Group in the List",
+   "kind": "rule"
+  },
+  {
+   "id": "G-04",
+   "lines": "L304-L304",
+   "quote": "system should provide the ability to delete any group from the list",
+   "kind": "rule"
+  },
+  {
+   "id": "G-05",
+   "lines": "L310-L310",
+   "quote": "System should support Rows per page = 10",
+   "kind": "config"
+  },
+  {
+   "id": "G-06",
+   "lines": "L306-L306",
+   "quote": "Group details page should divided into tow tabs",
    "kind": "ui"
   },
   {
-   "id": "US46000-AC-03",
-   "lines": "L049-L049",
-   "quote": "On Confirm, the manager enters their MFA code. The client is marked only after a valid MFA code is entered.",
+   "id": "G-07",
+   "lines": "L315-L315",
+   "quote": "expanding or collapsing branches must not refresh the entire page",
    "kind": "rule"
   },
   {
-   "id": "US46000-AC-04",
-   "lines": "L050-L050",
-   "quote": "While the client is marked, the Mark as compromised button is disabled. When the client sets a new password, the button becomes available again. Repeated clicks or simultaneous actions by several managers result in one marking and one email.",
-   "kind": "rule"
-  },
-  {
-   "id": "US46000-AC-05",
-   "lines": "L051-L051",
-   "quote": "While the client is marked, the Force Password Change button is disabled. When the client sets a new password, the button becomes available again.",
-   "kind": "rule"
-  },
-  {
-   "id": "US46000-AC-06",
-   "lines": "L054-L054",
-   "quote": "The client profile displays the Compromised section with: Status (Compromised / Resolved), Marked At, Marked By, Password Updated At. The section is displayed only if the client has been marked at least once.",
+   "id": "G-08",
+   "lines": "L316-L316",
+   "quote": "selecting a path in the API tree must update the right panel side label to",
    "kind": "ui"
   },
   {
-   "id": "US46000-AC-07",
-   "lines": "L055-L055",
-   "quote": "The section shows the latest marking only. When the client sets a new password, Status changes to Resolved and Password Updated At is filled in.",
+   "id": "G-09",
+   "lines": "L318-L318",
+   "quote": "each API method listed need to have a status with the options",
    "kind": "rule"
   },
   {
-   "id": "US46000-AC-08",
-   "lines": "L058-L058",
-   "quote": "After the MFA code is confirmed, the system marks the current Personal Area password as revoked. The old hash is kept, not replaced.",
+   "id": "G-10",
+   "lines": "L319-L319",
+   "quote": "a drop down must exist to set the status for the entire folder",
    "kind": "rule"
   },
   {
-   "id": "US46000-AC-09",
-   "lines": "L059-L059",
-   "quote": "The system immediately revokes all client sessions and tokens, including \"Remember me\" tokens (web, mobile app, API tokens), and closes open real-time connections (WebSocket). API tokens are not regenerated automatically. Trading accounts, trading platform passwords and open positions are not affected.",
+   "id": "G-11",
+   "lines": "L320-L320",
+   "quote": "must force the methods to inherit the status from the nearest parent folder in the tree",
    "kind": "rule"
   },
   {
-   "id": "US46000-AC-10",
-   "lines": "L060-L060",
-   "quote": "All previously issued password reset links become invalid.",
+   "id": "G-12",
+   "lines": "L321-L321",
+   "quote": "system must provide the ability to Update and save the changes",
    "kind": "rule"
   },
   {
-   "id": "US46000-AC-11",
-   "lines": "L061-L061",
-   "quote": "The system sends the client an email to the registered email address using the configured template. The email contains a Reset password button linking to the existing Member Area Reset Password page: [Reset Password page URL]. The link does not contain a reset token. No Member Area notification or push notification is sent.(only configure for email))",
+   "id": "G-13",
+   "lines": "L121-L121",
+   "quote": "export data as a file with the ability of Cancel and confirm the Export",
    "kind": "rule"
   },
   {
-   "id": "US46000-AC-12",
-   "lines": "L062-L062",
-   "quote": "The system first revokes the password, sessions and tokens, then sends the email. If sending fails, the marking stays in effect, and the email is retried using the existing email retry logic, with the failure logged.",
-   "kind": "error"
-  },
-  {
-   "id": "US46000-AC-13",
-   "lines": "L065-L065",
-   "quote": "When the client enters the correct revoked password on Member Area Sign In, the system does not sign them in and replaces the sign-in form on the same page with the new Password reset for security screen: masked email, Reset password, Contact support, Back to sign in. The screen is shown right after the password check, before the MFA step; MFA is not requested in this case, and the client's MFA settings are not changed. Back to sign in or a page refresh shows the sign-in form.",
+   "id": "G-14",
+   "lines": "L328-L328",
+   "quote": "The tab must list all users currently assigned to the selected group.",
    "kind": "rule"
   },
   {
-   "id": "US46000-AC-14",
-   "lines": "L066-L066",
-   "quote": "For this case, the sign-in API returns a separate response, so the mobile app can show the same screen. The screen and the API response contain only the masked email, never the full email or tokens.",
+   "id": "A-01",
+   "lines": "L359-L359",
+   "quote": "for each administrator in the list the following data need to be displayed",
+   "kind": "ui"
+  },
+  {
+   "id": "A-02",
+   "lines": "L366-L366",
+   "quote": "Data in the list must be sorted by ID in descending order by default",
    "kind": "rule"
   },
   {
-   "id": "US46000-AC-15",
-   "lines": "L067-L067",
-   "quote": "When the client enters an incorrect password, the system displays the existing sign-in error.",
+   "id": "A-03",
+   "lines": "L365-L365",
+   "quote": "system must provide search bar to filter results based on user data",
+   "kind": "rule"
+  },
+  {
+   "id": "A-04",
+   "lines": "L367-L367",
+   "quote": "system provide the ability to add new administrative user to the system",
+   "kind": "rule"
+  },
+  {
+   "id": "A-05",
+   "lines": "L361-L361",
+   "quote": "system provide the ability to set new password for each administrator in the view list",
+   "kind": "rule"
+  },
+  {
+   "id": "A-06",
+   "lines": "L362-L362",
+   "quote": "system provides the ability to switch users and let the user to sign in as the selected user from administrator list",
+   "kind": "rule"
+  },
+  {
+   "id": "A-07",
+   "lines": "L390-L390",
+   "quote": "Text : Do you want to remove [First Name ]||[Last Name] user?",
+   "kind": "rule"
+  },
+  {
+   "id": "A-08",
+   "lines": "L373-L373",
+   "quote": "The Page must display the full name of the administrator at the top of the page",
+   "kind": "ui"
+  },
+  {
+   "id": "A-09",
+   "lines": "L396-L396",
+   "quote": "Text : Do you want to delete [Name] Permission?",
+   "kind": "rule"
+  },
+  {
+   "id": "A-10",
+   "lines": "L382-L382",
+   "quote": "The Permission details page is divided into two tabs",
+   "kind": "ui"
+  },
+  {
+   "id": "A-11",
+   "lines": "L402-L402",
+   "quote": "Text : Do you want to remove the permission from Administration Group?",
+   "kind": "rule"
+  },
+  {
+   "id": "A-12",
+   "lines": "L273-L273",
+   "quote": "Expected after fix: Group tab opens without error for a non-admin manager.",
    "kind": "negative"
   },
   {
-   "id": "US46000-AC-16",
-   "lines": "L070-L070",
-   "quote": "The Reset password button on the Password reset for security screen and in the email reuses the existing Forgot password functionality: it works the same as the \"Forgot password?\" link on Sign In and opens the existing Reset Password page with the Email field and captcha. No new page or logic is created for this.",
+   "id": "A-13",
+   "lines": "L257-L257",
+   "quote": "Partnership users cannot change their own MFA required flag from Partnership Area.",
    "kind": "rule"
   },
   {
-   "id": "US46000-AC-17",
-   "lines": "L071-L071",
-   "quote": "On the Reset Password page, the client enters their email and captcha and clicks Reset Password; the system sends the standard reset email with a link to the existing Set Password page. The Reset Password page, the reset email and the Set Password page are not changed, except for AC 18.",
+   "id": "A-14",
+   "lines": "L172-L172",
+   "quote": "Administrator permission changes must be applied immediately and reflected across the platform.",
    "kind": "rule"
   },
   {
-   "id": "US46000-AC-18",
-   "lines": "L072-L072",
-   "quote": "On the Set Password page, if a marked client enters the revoked password and clicks Set new Password, the system displays \"New password must be different from the previous one\" under the password field and does not save it. This check applies only while the client is marked.",
-   "kind": "negative"
-  },
-  {
-   "id": "US46000-AC-19",
-   "lines": "L073-L073",
-   "quote": "When the client sets a valid new password on the Set Password page, the account returns to normal, the revoked password hash is deleted, and the old password then gives the existing sign-in error.",
-   "kind": "rule"
-  },
-  {
-   "id": "US46000-AC-20",
-   "lines": "L074-L074",
-   "quote": "No additional MFA step is added to recovery. If the client has MFA enabled, it is required at sign-in as today.",
-   "kind": "rule"
-  },
-  {
-   "id": "US46000-AC-21",
-   "lines": "L077-L077",
-   "quote": "The revoked password cannot be used to authenticate in any flow: web, mobile app, API sign-in, or any action that re-checks the password.",
-   "kind": "rule"
-  },
-  {
-   "id": "US46000-AC-22",
-   "lines": "L078-L078",
-   "quote": "Marking does not change the client's MFA settings. Any MFA reset is handled by Support through the existing flow.",
-   "kind": "rule"
-  },
-  {
-   "id": "US46075-AC-01",
-   "lines": "L088-L088",
-   "quote": "When the client is marked as compromised in Manager Area, the app session ends; if the app is open, it shows the existing Sign In screen using the existing expired-session behaviour.",
-   "kind": "rule"
-  },
-  {
-   "id": "US46075-AC-02",
-   "lines": "L089-L089",
-   "quote": "When the client enters the correct old password on Sign In, the app doesn't sign them in and opens the new Password reset for security screen with the same texts as on web. The screen is shown right after the password check, before the MFA step; MFA is not requested in this case, and the client's MFA settings are not changed.",
-   "kind": "rule"
-  },
-  {
-   "id": "US46075-AC-03",
-   "lines": "L090-L090",
-   "quote": "The screen shows only the masked email from the API response.",
+   "id": "AU-01",
+   "lines": "L420-L420",
+   "quote": "The system must display a comprehensive data table containing all historical administrative logs",
    "kind": "ui"
   },
   {
-   "id": "US46075-AC-04",
-   "lines": "L091-L091",
-   "quote": "Reset password reuses the existing Forgot password functionality: it works the same as \"Forgot password?\" on Sign In and opens the app's existing Reset Password screen.",
+   "id": "AU-02",
+   "lines": "L426-L426",
+   "quote": "Created At** in descending order by default.",
    "kind": "rule"
   },
   {
-   "id": "US46075-AC-05",
-   "lines": "L092-L092",
-   "quote": "Contact support opens the app's existing support entry point.",
+   "id": "AU-03",
+   "lines": "L427-L427",
+   "quote": "The System must include a **Path Search field** which allows filtering the audit list by specific system endpoints.",
+   "kind": "rule"
+  },
+  {
+   "id": "AU-04",
+   "lines": "L428-L428",
+   "quote": "which allows filtering the logs by a specific administrator",
+   "kind": "rule"
+  },
+  {
+   "id": "AU-05",
+   "lines": "L429-L429",
+   "quote": "The system must include a Date Range Filter at the top of the table",
+   "kind": "rule"
+  },
+  {
+   "id": "AU-06",
+   "lines": "L430-L430",
+   "quote": "Clicking the Details link must open a dedicated record page showing exactly what was changed.",
+   "kind": "rule"
+  },
+  {
+   "id": "AU-07",
+   "lines": "L431-L431",
+   "quote": "The table must support pagination and a Rows",
+   "kind": "config"
+  },
+  {
+   "id": "AU-08",
+   "lines": "L435-L435",
+   "quote": "The **GENERAL tab** must be the default active view when opening an audit record.",
    "kind": "ui"
   },
   {
-   "id": "US46075-AC-06",
-   "lines": "L093-L093",
-   "quote": "Back to sign in, the system back button or gesture, and reopening the app open the empty Sign In screen.",
+   "id": "AU-09",
+   "lines": "L436-L436",
+   "quote": "The system must display the following summary fields in the **GENERAL tab** in a clean list format",
    "kind": "ui"
   },
   {
-   "id": "US46075-AC-07",
-   "lines": "L094-L094",
-   "quote": "When the client enters an incorrect password, the app shows the existing sign-in error.",
+   "id": "AU-10",
+   "lines": "L437-L437",
+   "quote": "must display the raw input data (Request Payload) that was sent to the system during the action",
+   "kind": "rule"
+  },
+  {
+   "id": "AU-11",
+   "lines": "L438-L438",
+   "quote": "If no data was returned, the system must display a message such as: No results found.",
+   "kind": "rule"
+  },
+  {
+   "id": "AU-12",
+   "lines": "L439-L439",
+   "quote": "tab** must remain empty if the action was successful.",
+   "kind": "rule"
+  },
+  {
+   "id": "AU-13",
+   "lines": "L441-L441",
+   "quote": "Users must be able to highlight and copy text from any tab.",
+   "kind": "rule"
+  },
+  {
+   "id": "AU-14",
+   "lines": "L412-L412",
+   "quote": "I want to access a historical log of all administrative actions and system changes",
+   "kind": "rule"
+  },
+  {
+   "id": "AU-15",
+   "lines": "L462-L462",
+   "quote": "clicking administrator ID (User Id link) — expected result: administrators page opens.",
+   "kind": "rule"
+  },
+  {
+   "id": "MFA-01",
+   "lines": "L248-L248",
+   "quote": "the UI shows a Security with",
+   "kind": "ui"
+  },
+  {
+   "id": "MFA-02",
+   "lines": "L249-L249",
+   "quote": "Status: Enabled/Disabled and",
+   "kind": "ui"
+  },
+  {
+   "id": "MFA-03",
+   "lines": "L250-L250",
+   "quote": "MFA activated at (when enabled).",
+   "kind": "ui"
+  },
+  {
+   "id": "MFA-04",
+   "lines": "L251-L251",
+   "quote": "reset MFA (when enabled)",
+   "kind": "ui"
+  },
+  {
+   "id": "MFA-05",
+   "lines": "L252-L252",
+   "quote": "The card has a toggle",
+   "kind": "ui"
+  },
+  {
+   "id": "MFA-06",
+   "lines": "L253-L253",
+   "quote": "Switching this toggle updates the",
+   "kind": "rule"
+  },
+  {
+   "id": "MFA-07",
+   "lines": "L254-L254",
+   "quote": "This toggle is visible and editable only for users with Partnership admin role",
+   "kind": "rule"
+  },
+  {
+   "id": "MFA-08",
+   "lines": "L255-L255",
+   "quote": "updates status back to Disabled",
+   "kind": "rule"
+  },
+  {
+   "id": "MFA-09",
+   "lines": "L256-L256",
+   "quote": "when clicking on reset MFA the system asks for MFA authentication code",
+   "kind": "rule"
+  },
+  {
+   "id": "MFA-10",
+   "lines": "L258-L258",
+   "quote": "MFA settings for a Partnership user can be viewed/edited only by other users who have the appropriate Partnership permissions",
    "kind": "negative"
   },
   {
-   "id": "US46075-AC-08",
-   "lines": "L095-L095",
-   "quote": "On the existing Reset Password screen, the client enters their email and receives the standard reset email; the screen and the email are not changed.",
-   "kind": "rule"
-  },
-  {
-   "id": "US46075-AC-09",
-   "lines": "L096-L096",
-   "quote": "The link in the reset email opens the app's existing Set Password screen; the screen and its password rules are not changed, except for AC 10.",
-   "kind": "rule"
-  },
-  {
-   "id": "US46075-AC-10",
-   "lines": "L097-L097",
-   "quote": "On Set Password, if the client enters the old password and taps Set new Password, the app shows \"New password must be different from the previous one\" under the field and doesn't save the password.",
+   "id": "MFA-11",
+   "lines": "L259-L259",
+   "quote": "For users without this permission, the MFA configuration for that partner user is not shown and cannot be changed.",
    "kind": "negative"
   },
   {
-   "id": "US46075-AC-11",
-   "lines": "L098-L098",
-   "quote": "After a valid new password is saved, the app opens the Sign In screen (existing behaviour), and the client signs in with the new password, with MFA if enabled.",
+   "id": "G-15",
+   "lines": "L330-L330",
+   "quote": "System must provide with ability to remove the user from this list",
    "kind": "rule"
   },
   {
-   "id": "US46075-AC-12",
-   "lines": "L099-L099",
-   "quote": "When the client taps Reset password in the compromise email on a phone with the app installed, the link opens the app's existing Reset Password screen; without the app, it opens the existing web Reset Password page.",
+   "id": "G-16",
+   "lines": "L341-L341",
+   "quote": "Do you want to remove [User email]?",
    "kind": "rule"
+  },
+  {
+   "id": "G-17",
+   "lines": "L331-L331",
+   "quote": "System supports pagination 10 items per page by default",
+   "kind": "config"
+  },
+  {
+   "id": "G-18",
+   "lines": "L329-L329",
+   "quote": "The table must display the User",
+   "kind": "ui"
+  },
+  {
+   "id": "A-15",
+   "lines": "L376-L376",
+   "quote": "The system must provide with the ability to create a new permission in the administrator",
+   "kind": "rule"
+  },
+  {
+   "id": "A-16",
+   "lines": "L377-L377",
+   "quote": "the user should define the following to create new permission",
+   "kind": "rule"
+  },
+  {
+   "id": "A-17",
+   "lines": "L374-L374",
+   "quote": "the system must display a table of all permissions assigned to the administrator",
+   "kind": "ui"
+  },
+  {
+   "id": "A-18",
+   "lines": "L378-L378",
+   "quote": "the page must support pagination Rows per page = 10",
+   "kind": "config"
+  },
+  {
+   "id": "A-19",
+   "lines": "L386-L386",
+   "quote": "The page must support pagination Rows per page = 10",
+   "kind": "config"
+  },
+  {
+   "id": "A-20",
+   "lines": "L363-L363",
+   "quote": "the page refreshes and lands on the first main page for the new switched user",
+   "kind": "rule"
+  },
+  {
+   "id": "A-21",
+   "lines": "L364-L364",
+   "quote": "switch back users by (back button)",
+   "kind": "negative"
+  },
+  {
+   "id": "AU-16",
+   "lines": "L440-L440",
+   "quote": "If the action failed, the **EXCEPTION tab** must display: a - The Error Message and the exception type b - The Technical Stack Trace",
+   "kind": "rule"
+  },
+  {
+   "id": "AU-17",
+   "lines": "L442-L442",
+   "quote": "The System must support vertical/Horizontal scrolling in all tabs if the list exceeds the screen height.",
+   "kind": "ui"
   }
  ],
  "uncovered": [
   {
-   "id": "US46075-AC-02",
-   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+   "id": "G-17",
+   "reason": "Не проверяется: нужна группа с ≥11 участниками; пагинация вкладки Permissions вне покрытия этой итерации (в open_questions PA-007)."
   },
   {
-   "id": "US46075-AC-03",
-   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+   "id": "A-18",
+   "reason": "Не проверяется: нужен администратор с ≥11 permission; пагинация страницы администратора вне покрытия."
   },
   {
-   "id": "US46075-AC-04",
-   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+   "id": "A-19",
+   "reason": "Не проверяется: нужен permission с ≥11 группами; пагинация деталей permission вне покрытия."
   },
   {
-   "id": "US46075-AC-05",
-   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+   "id": "AU-17",
+   "reason": "Не проверяется: нужна запись, содержимое которой превышает экран; прокрутка во вкладках вне покрытия (Wiki Details п.9)."
   },
   {
-   "id": "US46075-AC-07",
-   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+   "id": "A-12",
+   "reason": "Кейс удалён по решению QA в Dashboard 2026-12-02 (PA-022: вкладка Group permission под не-администратором, Issue 46734)."
   },
   {
-   "id": "US46075-AC-08",
-   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+   "id": "A-14",
+   "reason": "Кейс удалён по решению QA в Dashboard 2026-12-02 (PA-016: права группы → доступ администратора; Q3 не закрыт)."
   },
   {
-   "id": "US46075-AC-09",
-   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+   "id": "MFA-10",
+   "reason": "Кейс удалён по решению QA в Dashboard 2026-12-02 (PA-023: ограничения доступа к настройкам MFA)."
   },
   {
-   "id": "US46075-AC-10",
-   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
+   "id": "MFA-11",
+   "reason": "Кейс удалён по решению QA в Dashboard 2026-12-02 (PA-023: ограничения доступа к настройкам MFA)."
   },
   {
-   "id": "US46075-AC-11",
-   "reason": "Покрыто веб-кейсами US-46000; повторить на Mobile — решение QA Engineer 2026-11-27"
-  },
-  {
-   "id": "BA45957-AC-3",
-   "reason": "CONFLICT C1: BA-45957 AC-3 («contains no links») противоречит US-46000 AC-11 (кнопка Reset password со ссылкой без токена); кейсы следуют US-46000 AC-11, ожидаемый результат по BA AC-3 не проверяется"
+   "id": "A-13",
+   "reason": "Основная часть (статус, дата активации, Reset MFA, MFA Required) покрыта MFA-01…MFA-09 в PA-015; ограничения доступа («только Partnership admin», «нельзя менять свой флаг») — Кейс удалён по решению QA в Dashboard 2026-12-02 (PA-023)."
   }
  ]
 }

@@ -31,6 +31,21 @@ def require_current_export(step, need_ru_json=False):
     if exported != current:
         raise SystemExit(f'{step}: {S.APPROVED.relative_to(ROOT)} is outdated — test cases or QA decisions changed after it was '
                          'exported. Export again from the Dashboard (Qase JSON), then repeat this step.')
+    # Те же проверки готовности, что у кнопок Dashboard: текущий lint и один набор кейсов; нерешённые блокирующие вопросы и
+    # недоступные / неизученные источники — только если QA подтвердил именно этот список для именно этих кейсов (журнал подтверждений).
+    rd = S.export_readiness(S.ACTIVE_JOB, draft)
+    if rd['problems']:
+        raise SystemExit(f'{step}: the current test cases fail checks — ' + '; '.join(rd['problems'][:3]) +
+                         '. Fix them, export again from the Dashboard, then repeat this step.')
+    if not S.warnings_confirmed(S.ACTIVE_JOB, rd, S.export_fingerprint(draft, S.load(S.STATE, {'reviews': {}}))):
+        raise SystemExit(f'{step}: {len(rd["warnings"])} unresolved item(s) were not confirmed by QA for the current test cases ('
+                         + ', '.join(w['id'] for w in rd['warnings']) + '). Export from the Dashboard and confirm them there, then repeat this step.')
     if need_ru_json and (not S.QASE_JSON.exists() or S.QASE_JSON.stat().st_mtime < S.APPROVED.stat().st_mtime):
         raise SystemExit(f'{step}: {S.QASE_JSON.relative_to(ROOT)} is older than the approved export — '
                          'run python3 scripts/dashboard_adapter.py approved first.')
+    if need_ru_json:  # перевод — только с RU JSON, который Dashboard считает готовым: текущий lint, один набор кейсов, подтверждение QA
+        ex = S.export_status(draft, S.load(S.STATE, {'reviews': {}}))
+        if ex['state'] != 'ready':
+            why = {'invalid': 'current checks fail: ' + '; '.join((ex.get('errors') or [])[:3]),
+                   'unconfirmed': 'unresolved items (blocking questions / unavailable sources) were not confirmed by QA'}.get(ex['state'], ex['state'])
+            raise SystemExit(f'{step}: the Qase JSON is not ready ({why}). Build it again from the Dashboard, then repeat this step.')
