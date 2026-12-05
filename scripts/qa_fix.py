@@ -211,7 +211,16 @@ TOOLLESS_MODES = {
     'BA_UPDATE_REVIEWER': ('test-case-reviewer', 'BA UPDATE REVIEW'),
     'QA_FIX': ('test-case-generator', 'QA FIX'),
     'QA_FIX_REVIEW': ('test-case-reviewer', 'QA FIX REVIEW'),
+    # Генерация большого набора порциями (scripts/batch_gen.py, docs/BATCH_GENERATION_SPEC.md)
+    'PLAN_STRUCTURE': ('test-case-generator', 'PLAN STRUCTURE'),
+    'PLAN_ITEMS': ('test-case-generator', 'PLAN ITEMS'),
+    'BATCH': ('test-case-generator', 'BATCH'),
+    'BATCH_FIX': ('test-case-generator', 'BATCH FIX'),
+    'REVIEW_PASS': ('test-case-reviewer', 'REVIEW PASS'),
+    'DUPLICATE_CHECK': ('test-case-reviewer', 'DUPLICATE CHECK'),
 }
+# Режимы, которым нужен общий блок файлового режима: проход ревью проверяет кейсы по тем же критериям «Check semantically».
+KEEP_BLOCKS = {'REVIEW PASS': ('Check semantically',)}
 MODE_BLOCK_RE = re.compile(r'^([A-Z][A-Z ]*?) mode \(')
 # Блоки/строки файлового режима (пути job, чтение work/*, запись review.md / ai_review.json, отчёт «≤10 строк о файлах»):
 # в tool-less вызове они неисполнимы и противоречат ответу «один JSON». Общие правила (роль, Tags, «Never edit…») остаются.
@@ -235,7 +244,7 @@ def agent_mode_body(agent, section):
             if m.group(1) == section:
                 out.append(block); found = True
             continue
-        if block.startswith(FILE_WORKFLOW_BLOCKS):
+        if block.startswith(FILE_WORKFLOW_BLOCKS) and not block.startswith(KEEP_BLOCKS.get(section, ())):
             continue
         block = '\n'.join(l for l in block.split('\n') if not l.startswith(FILE_WORKFLOW_LINES)).strip()
         if block:

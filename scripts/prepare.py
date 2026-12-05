@@ -57,6 +57,17 @@ if __name__ == '__main__':
                     help='перенести work/discrepancies.json (решения QA) в новый пакет; с --job переносится всегда')
     ap.add_argument('--sources', help='реестр источников (по умолчанию ищется рядом с требованием)')
     a = ap.parse_args()
+    import generation
+    try:  # данные фичи не трогаются, пока их держит другая операция (драйвер генерации, Dashboard)
+        generation.check_free('prepare.py')
+    except generation.LeaseBusy as e:
+        raise SystemExit(f'BLOCKED: {e}')
+    if generation.exists() and not a.keep:
+        m = generation.load_manifest() or {}
+        print(f'BLOCKED: в {rel(generation.GEN)} есть генерация порциями ({m.get("run_id")}, состояние {m.get("state")}) — '
+              'prepare.py не очищает её данные. Продолжить: batch_gen.py run. Начать заново: batch_gen.py discard --archive '
+              '(копия work/ в work_archive/), затем prepare.py. Обновить только требование без очистки: prepare.py --keep.')
+        raise SystemExit(2)
     reg_file = Path(a.sources).resolve() if a.sources else source_links.find_registry(a.requirement)
     if not reg_file or not reg_file.exists():
         raise SystemExit('BLOCKED: нет реестра связанных источников. Сначала: '

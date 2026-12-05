@@ -278,6 +278,24 @@ def lint(compact, ac_doc, req_text, only=None):
     return errs, warns, coverage
 
 
+def generation_plan_problems(compact, compact_path):
+    """Набор, собранный драйвером порций (scripts/batch_gen.py): каждый пункт утверждённого плана ↔ ровно один кейс (ключ, suite,
+    AC ⊇ пункта), нет кейсов вне плана (кроме добавленных BA Update и удалённых QA). Старые наборы без генерации — не проверяются."""
+    import generation as gen
+    m = gen.load_manifest()
+    plan = gen.opt(gen.PLAN)
+    if not m or not plan:
+        return []
+    assembling = compact_path.resolve() != PATHS['compact'].resolve()  # временный файл сборки
+    a = m.get('assembly') or {}
+    if not assembling and not a.get('driver_sha256'):
+        return []  # набор не создан драйвером (новая генерация ещё не собрана) — его не сверяем с новым планом
+    if not assembling and a.get('plan_sha256') != gen.plan_sha(plan):
+        return ['План: набор собран по прежней версии плана — подтвердите новый план и выполните batch_gen.py run']
+    cases = [c for c in compact.get('cases') or [] if isinstance(c, dict)]
+    return ['План: ' + e for e in gen.plan_case_problems(plan, cases, gen.ba_created_keys(), gen.removed_keys())]
+
+
 def report(errs, warns, n_cases):
     out = [f'# Lint: {n_cases} кейсов, ERROR {len(errs)}, WARN {len(warns)}', '']
     if errs:
@@ -309,7 +327,7 @@ if __name__ == '__main__':
     plan = PATHS['compact'].parent / 'test_plan.md'
     s_errs, s_warns = suite_problems([c for c in compact.get('cases') or [] if isinstance(c, dict)], compact.get('platform'),
                                      plan.read_text(encoding='utf-8') if plan.exists() else None)
-    errs += s_errs
+    errs += s_errs + generation_plan_problems(compact, Path(a.compact))
     warns += s_warns + ([] if plan.exists() else [f'{rel(plan)} не найден — Test Case Plan с разделом «Suite Structure Rationale» обязателен'])
     disc = load(PATHS['discrepancies']) if PATHS['discrepancies'].exists() else None
     d_errs, d_warns = lint_discrepancies(disc, ac_doc, req, case_keys)

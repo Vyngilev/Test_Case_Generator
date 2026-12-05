@@ -123,7 +123,10 @@ class TestContext(unittest.TestCase):
 class TestModePrompts(unittest.TestCase):
     """Stage 6.1: сборка промпта по режиму — общие правила + раздел выбранного режима + выдержка QA_AGENT_RULES.md."""
     SECTIONS = {'GENERATE': 'GENERATE mode (inputs', 'FIX': '\nFIX mode (', 'BA_UPDATE_GENERATOR': 'BA UPDATE mode (',
-                'BA_UPDATE_REVIEWER': 'BA UPDATE REVIEW mode (', 'QA_FIX': 'QA FIX mode (', 'QA_FIX_REVIEW': 'QA FIX REVIEW mode ('}
+                'BA_UPDATE_REVIEWER': 'BA UPDATE REVIEW mode (', 'QA_FIX': 'QA FIX mode (', 'QA_FIX_REVIEW': 'QA FIX REVIEW mode (',
+                # генерация порциями (scripts/batch_gen.py)
+                'PLAN_STRUCTURE': 'PLAN STRUCTURE mode (', 'PLAN_ITEMS': 'PLAN ITEMS mode (', 'BATCH': '\nBATCH mode (',
+                'BATCH_FIX': 'BATCH FIX mode (', 'REVIEW_PASS': 'REVIEW PASS mode (', 'DUPLICATE_CHECK': 'DUPLICATE CHECK mode ('}
 
     def test_each_mode_gets_only_its_section(self):
         for mode in Q.TOOLLESS_MODES:
