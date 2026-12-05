@@ -1598,7 +1598,8 @@
     if (S.data && cases()[i] && dirty(i)) {
       const p = payload(i);
       putBackup(keyOf(i), p, L.caseHash(cases()[i]));
-      navigator.sendBeacon('/api/autosave', new Blob([JSON.stringify(p)], { type: 'application/json' }));
+      // fetch keepalive вместо sendBeacon: beacon не передаёт заголовки X-QA-CSRF / X-QA-Job и получал бы 403 (повторный аудит 2026-12-05)
+      try { fetch('/api/autosave', { method: 'POST', keepalive: true, headers: apiHeaders(), body: JSON.stringify(p) }).catch(() => {}); } catch (_) { /* резервная копия уже в localStorage */ }
       if (S.autosaved[keyOf(i)] !== JSON.stringify(p)) { e.preventDefault(); e.returnValue = ''; }
     }
   });

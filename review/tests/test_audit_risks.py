@@ -269,5 +269,88 @@ class TestReadinessAfterPrepare(T.ServerCase):
         self.assertNotEqual(ex['state'], 'ready', f'export of the previous package is still "ready" after prepare.py: {ex}')
 
 
+
+# ================================================================ Повторный аудит 2026-12-05 (после 54d0ea0)
+class GhostSuiteQase(SlowFakeQase):
+    """Qase, который игнорирует фильтр suite_id в GET /case и к каждому кейсу добавляет «двойника» из другой папки
+    (тот же заголовок, описание и шаги). Двойник не хранится в self.cases — он только виден при поиске."""
+
+    def route(self, h, method, path, q, body):
+        if path.startswith('/v1/case/') and method == 'GET':
+            ents = []
+            for c in self.cases:
+                e = {'id': c['id'], 'title': c['title'], 'description': c.get('description'), 'suite_id': c.get('suite_id'), 'steps': c.get('steps') or []}
+                ents += [e, {**e, 'id': c['id'] + 100000, 'suite_id': (c.get('suite_id') or 0) + 100000}]
+            off, lim = int(q.get('offset', 0)), min(int(q.get('limit', 10)), 100)
+            return h.send({'status': True, 'result': {'total': len(ents), 'filtered': len(ents), 'count': len(ents[off:off + lim]), 'entities': ents[off:off + lim]}})
+        return super().route(h, method, path, q, body)
+
+
+@only_own
+class TestDedupChecksSuite(QaseBase):
+    """Если Qase не применит фильтр suite_id, одинаковый кейс из ДРУГОЙ папки не должен ни «приниматься», ни блокировать импорт."""
+    drop_at = 1
+
+    def extra_env(self):
+        env = super().extra_env()
+        self.qase.close()
+        self.qase = GhostSuiteQase(self.qase_suites, None); self.qase.drop_at = self.drop_at
+        env.update(QASE_API_URL=self.qase.url)
+        return env
+
+    def test_twin_in_other_suite_is_not_adopted(self):
+        self.translated(); self.post('/api/qase/import', self.body())
+        self.assertEqual(self.wait_import(60)['state'], 'failed')
+        self.post('/api/qase/import', self.body())
+        q = self.wait_import(60)
+        self.assertEqual(q['state'], 'done', q)
+        self.assertEqual(len(self.qase.cases), 3, [c['title'] for c in self.qase.cases])
+        by_key = {c['case_key']: c for c in q['cases']}
+        self.assertEqual([k for k, c in by_key.items() if c.get('adopted')], ['K-002'], q['cases'])
+        self.assertLess(by_key['K-002']['qase_id'], 100000, 'adopted the twin from another suite')
+
+
+@only_own
+class TestRestartRaceWithImport(QaseBase):
+    """Одновременные /api/restart и /api/qase/import: оба не могут быть приняты (импорт убил бы перезапуск)."""
+    delay = 1.0
+
+    def test_restart_and_import_are_not_both_accepted(self):
+        self.translated()
+        imp_body = self.body(); imp_h = self.api_headers('/api/qase/import', imp_body); rs_h = self.api_headers('/api/restart', {})
+        bar = threading.Barrier(2); out = {}
+        def go(name, path, body, h):
+            bar.wait(); out[name] = post_raw(self.port, path, body, h)
+        ts = [threading.Thread(target=go, args=('import', '/api/qase/import', imp_body, imp_h)),
+              threading.Thread(target=go, args=('restart', '/api/restart', {}, rs_h))]
+        for t in ts: t.start()
+        for t in ts: t.join(30)
+        imp_ok = out['import'][0] == 200 and out['import'][1].get('ok')
+        self.assertFalse(imp_ok and out['restart'][0] == 200, f'both accepted: {out}')
+        if out['restart'][0] == 200: time.sleep(2); self.wait_up(20)
+
+
+@only_own
+class TestBaEndpointsJobBinding(TestJobBinding):
+    """qa_fix / requirements_apply / requirements_test_update / ba_removal: запрос вкладки другой фичи → 409, ничего не делается."""
+
+    def test_ba_endpoints_reject_other_job(self):
+        for path, body in (('/api/qa_fix', {'action': 'start', 'index': 0, 'comment': 'x'}),
+                           ('/api/requirements_apply', {'id': 'RR-1'}),
+                           ('/api/requirements_test_update', {'id': 'RR-1', 'state': 'no_changes'}),
+                           ('/api/ba_removal', {'id': 'RR-1'})):
+            s, j = self.post(path, {**body, 'job': 'FEAT-A'}, ok=False)
+            self.assertEqual((s, j.get('job_mismatch')), (409, True), f'{path}: {s} {j}')
+
+
+class TestBeaconAutosave(unittest.TestCase):
+    """Автосохранение при закрытии вкладки должно передавать CSRF-токен и фичу (sendBeacon заголовки не передаёт → 403)."""
+
+    def test_unload_autosave_sends_api_headers(self):
+        js = (Path(__file__).resolve().parents[1] / 'static/app.js').read_text(encoding='utf-8')
+        self.assertNotIn('sendBeacon(', js)
+        self.assertRegex(js, r"fetch\('/api/autosave', \{ method: 'POST', keepalive: true, headers: apiHeaders\(\)")
+
+
 if __name__ == '__main__':
     unittest.main()

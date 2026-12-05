@@ -26,6 +26,12 @@
 - `python3 scripts/source_links.py scan requirements/<TASK>/` → `source_registry.json`: ссылки из Requirements Link / Description / AC / Wiki / Related.
 - Каждый релевантный документ читается доступными инструментами, копия — в `requirements/<TASK>/sources/`; обход вложенных ссылок — не глубже 1 уровня.
 - Недоступный документ → `SOURCE_UNAVAILABLE`, запрос файла/текста у QA Engineer; `prepare.py` и `lint_cases.py` блокируют генерацию по зависящим от него AC.
+- Повторный аудит (2026-12-05), исправления P1–P2, тесты — конец `review/tests/test_audit_risks.py`:
+  - **Дедупликация импорта:** найденный в Qase кейс принимается, только если его `suite_id` совпадает с целевой папкой — двойник из другой папки (если Qase не применит фильтр) не принимается и не блокирует импорт.
+  - **Restart / Shutdown:** проверка занятости и запрет новых фоновых операций — атомарно под `_data_lock`; после принятого перезапуска перевод, импорт, Apply и Fix with AI не стартуют.
+  - **Привязка к фиче:** `qa_fix`, `requirements_apply`, `requirements_test_update`, `ba_removal` проверяют фичу под той же блокировкой, что и действие.
+  - **Автосохранение при закрытии вкладки:** `sendBeacon` (без заголовков → 403) заменён на `fetch(keepalive)` с `X-QA-CSRF` / `X-QA-Job`.
+  - `busy_operation` читает флаги один раз (без `AttributeError` в watchdog). Команда остановки в `CLAUDE.md` получает токен из `/api/csrf`; `docs/QA_WORKSPACE.md` обновлён.
 - Закрытие рисков технического аудита (2026-12-05), тесты-воспроизведения — `review/tests/test_audit_risks.py`:
   - **CSRF / DNS rebinding:** API Dashboard принимает запросы только с `Host` 127.0.0.1/localhost этого порта, без чужого `Origin` / `Sec-Fetch-Site`; POST — только `Content-Type: application/json` и с токеном `X-QA-CSRF` (выдаёт `GET /api/csrf`, переживает Restart). `GET /api/status` остаётся открытым для `curl`.
   - **Привязка к фиче:** Dashboard шлёт ID фичи вкладки (`X-QA-Job`); экспорт, скачивание, перевод и импорт без него не выполняются, при расхождении с текущей фичей сервера (переключили в другой вкладке) — 409, ничего не делается. Переключение фичи и экспорт/перевод/импорт выполняются под одной блокировкой.

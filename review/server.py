@@ -114,7 +114,7 @@ WARN_BEFORE_S=300
 STARTED_AT=time.time()
 _activity={'last':time.time(),'warned':False}
 _lock=threading.Lock()
-_restart={'requested':False}
+_restart={'requested':False,'closing':False}  # closing: перезапуск/остановка принят — новые фоновые операции не запускаются
 # Режим ожидания («Stop server» из Dashboard): ревью остановлено, API данных отвечает 503, но процесс жив и
 # принимает /api/start — поэтому в Dashboard работает кнопка «Start server». Данные уже сохранены до остановки.
 # В ожидании действия пользователя не продлевают работу: по истечении таймера бездействия процесс завершается.
@@ -135,14 +135,21 @@ JOB_FREE=('/api/ping','/api/stop','/api/start','/api/restart','/api/shutdown','/
 # Запросы, которые выполняются целиком под _data_lock: записи данных, экспорт/перевод/импорт (проверка фичи и захват операции
 # атомарны) и переключение фичи (не происходит посреди чужого запроса).
 LOCKED_POST=('/api/save','/api/decision','/api/comment','/api/autosave','/api/requirements_issue','/api/requirements_resolution',
-             '/api/export','/api/export_qase','/api/translate','/api/qase/import','/api/job_select','/api/job_delete','/api/job_create')
+             '/api/export','/api/export_qase','/api/translate','/api/qase/import','/api/job_select','/api/job_delete','/api/job_create',
+             # проверка фичи и действие под одной блокировкой (повторный аудит 2026-12-05): ID вопросов разных фич могут совпадать
+             '/api/qa_fix','/api/requirements_apply','/api/requirements_test_update','/api/ba_removal')
 
 def busy_operation():
     """Идущая фоновая операция (её нельзя прерывать перезапуском или остановкой процесса) или None."""
-    if _qimport['running']: return f"Qase import ({_qimport['running']})"
-    if _translate['running']: return f"translation ({_translate['running']})"
-    if _ba['running']: return 'Fix with AI' if _ba['running'].get('kind')=='qa_fix' else f"Apply & Update Test Cases ({_ba['running'].get('issue')})"
+    q,t,b=_qimport['running'],_translate['running'],_ba['running']  # одно чтение: фоновый поток может сбросить флаг между проверкой и разбором
+    if q: return f"Qase import ({q})"
+    if t: return f"translation ({t})"
+    if b: return 'Fix with AI' if b.get('kind')=='qa_fix' else f"Apply & Update Test Cases ({b.get('issue')})"
     return None
+
+def closing_error():
+    """Перезапуск или остановка процесса уже приняты: новую фоновую операцию запускать нельзя (её убил бы execv/выход)."""
+    return 'The server is restarting or stopping. Reload the page and try again.' if _restart['closing'] else None
 
 def touch():
     with _lock: _activity['last']=time.time(); _activity['warned']=False
@@ -935,7 +942,9 @@ def start_translation(ack=None):
     """Только когда ВСЕ кейсы Approved. RU Qase JSON пересобирается, если он не актуален (с подтверждением QA, если нужно).
     Проверка «уже идёт» и захват операции — атомарно под _data_lock (параллельные запросы не запускают два перевода)."""
     with _data_lock:
-        if busy_operation(): return {'ok':False,'error':f'{busy_operation()} is already running'}
+        if closing_error(): return {'ok':False,'error':closing_error()}
+        busy=busy_operation()
+        if busy: return {'ok':False,'error':f'{busy} is already running'}
         _translate['running']=ACTIVE_JOB
     started=False
     try:
@@ -1389,6 +1398,7 @@ def start_ba_update(payload):
     iid=str(payload.get('id') or '')
     with _data_lock:
         recover_ba_updates()
+        if closing_error(): return 409,{'error':closing_error()}
         if _ba['running']: return 409,{'error':f"Another test case update is running ({_ba['running']['issue']}). Wait until it finishes."}
         if _translate['running'] or _qimport['running']: return 409,{'error':'Translation or Qase import is running. Try again when it finishes.'}
         old=find_requirement_issue(iid)
@@ -1521,6 +1531,7 @@ def qa_fix_action(payload):
         if rid:  # повторно доставленный запрос: тот же запуск, без нового сохранения и без нового вызова AI
             prev=next((r for r in doc['runs'] if isinstance(r,dict) and r.get('request_id')==rid),None)
             if prev: return 200,{'ok':True,'already':True,'reason':'request_id','ai_called':False,'run':prev}
+        if closing_error(): return 409,{'error':closing_error(),'saved':False,'ai_called':False}
         if _ba['running']:
             what=f"Fix with AI ({_ba['running'].get('key')})" if _ba['running'].get('kind')=='qa_fix' else f"BA Update ({_ba['running'].get('issue')})"
             return 409,{'error':f'Another test case update is running: {what}. Wait until it finishes. Nothing was saved.','saved':False,'ai_called':False}
@@ -1759,7 +1770,8 @@ def _qimport_worker(job,plan):
             g=' / '.join(rel[k]);sid=suites[g] if g else feat
             body=QI.case_payload(c,maps,customs,sid)
             if sid not in in_suite: in_suite[sid]=QI.suite_cases(code,sid)
-            hits=[e for e in in_suite[sid] if e.get('id') not in known and QI.same_case(e,body)]
+            # suite_id проверяется и здесь: если Qase не применит фильтр, одинаковый кейс из другой папки не будет «принят» (повторный аудит)
+            hits=[e for e in in_suite[sid] if e.get('id') not in known and str(e.get('suite_id'))==str(sid) and QI.same_case(e,body)]
             if len(hits)>1:
                 raise QI.QaseError(f'{k}: {len(hits)} identical cases already exist in this Qase folder (ids {", ".join(str(e.get("id")) for e in hits)}). '
                                    'Remove the duplicates in Qase, then click Import to Qase to continue.')
@@ -1777,7 +1789,9 @@ def _qimport_worker(job,plan):
 def start_qase_import(payload):
     """Проверка «уже идёт» и захват — атомарно под _data_lock: параллельные запросы не запускают второй импорт (дубли в Qase)."""
     with _data_lock:
-        if busy_operation(): return {'ok':False,'error':f'{busy_operation()} is already running'}
+        if closing_error(): return {'ok':False,'error':closing_error()}
+        busy=busy_operation()
+        if busy: return {'ok':False,'error':f'{busy} is already running'}
         _qimport['running']=ACTIVE_JOB
     started=False
     try:
@@ -1977,8 +1991,10 @@ class Handler(BaseHTTPRequestHandler):
                 if s['session'].get('status')=='paused': s['session']['status']='active';s['session']['resumed_at']=now_iso();write(SESSION,s)
                 return self.reply({'ok':True,'session':s['session']})
             if self.path in ('/api/restart','/api/shutdown'):
-                if busy_operation():  # перезапуск убил бы фоновую операцию (импорт в Qase → дубли, аудит 2026-12-05)
-                    return self.reply({'error':f'{busy_operation()} is running. Restart or stop the server when it finishes.','busy':True},409)
+                with _data_lock:  # проверка и закрытие для новых операций — атомарно с их захватом (повторный аудит 2026-12-05)
+                    busy=busy_operation()
+                    if busy: return self.reply({'error':f'{busy} is running. Restart or stop the server when it finishes.','busy':True},409)
+                    _restart['closing']=True
                 restart=self.path=='/api/restart';_restart['requested']=restart
                 print(('⟳ Перезапуск сервера по запросу из Dashboard. ' if restart else '■ Остановка сервера по запросу из Dashboard. ')+drafts_note(),flush=True)
                 self.reply({'ok':True,'restart':restart})

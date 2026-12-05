@@ -79,8 +79,10 @@ When reporting finished cases, or when asked how to start or stop the Dashboard,
 **Dashboard запущен: http://127.0.0.1:8765 — чтобы остановить сервер, нажмите Run**
 
 ```bash
-curl -s -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8765/api/shutdown
+T=$(curl -s -m 2 http://127.0.0.1:8765/api/csrf | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])') && curl -s -X POST -H 'Content-Type: application/json' -H "X-QA-CSRF: $T" -d '{}' http://127.0.0.1:8765/api/shutdown
 ```
+
+POST-запросы к Dashboard API требуют токен `X-QA-CSRF` (выдаёт `GET /api/csrf`); без него ответ 403. Во время импорта в Qase, перевода или Fix with AI / Apply остановка отклоняется (409) — дождитесь окончания операции.
 
 Add: «Перед остановкой несохранённые правки лучше сохранить в Dashboard (Save changes или ■ Stop server в шапке — он сохраняет правки сам); черновики автосохраняются примерно через 1 с после ввода. Решения QA остановка не меняет.» Never run the stop command yourself unless the user asks; it stops the user's review session.
 
