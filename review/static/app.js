@@ -1091,7 +1091,7 @@
     const chips = (label, list) => '<div class="rq-fgroup"><span class="rq-flabel" aria-hidden="true">' + label + '</span><div class="chips" role="group" aria-label="' + label + ' filter">' + list.map(([k, l]) =>
       '<button class="chip" data-act="oq-kind" data-v="' + k + '" aria-pressed="' + (S.oq.kind === k) + '">' + l + ' <b>' + cnt(k) + '</b></button>').join('') + '</div></div>';
     root.innerHTML =
-      '<section class="oq-summary"><div class="rq-top"><h2 title="Findings from comparing requirements and related sources. Test execution questions stay in Test Cases.">Requirements Review</h2>' + rqRunLine() +
+      '<section class="oq-summary"><div class="rq-top"><h2><span title="Findings from comparing requirements and related sources. Test execution questions stay in Test Cases.">Requirements Review</span></h2>' + rqRunLine() +
         '<div class="oq-metrics" aria-label="Requirements findings"><span><b>' + sm.total + '</b> Findings</span><span><b>' + sm.open + '</b> Open</span><span class="err-t"><b>' + sm.blocking + '</b> Blocking</span><span class="ok-t"><b>' + sm.resolved + '</b> Resolved</span></div>' +
         '<div class="row rq-actions"><button class="btn sm" data-act="req-copy">Copy questions</button><button class="btn sm primary" data-act="req-export">Export Questions</button></div></div>' +
         '<div class="rq-filters">' + chips('Status', L.REQ_STATUS_FILTERS) + chips('Type', L.REQ_TYPE_FILTERS) +
