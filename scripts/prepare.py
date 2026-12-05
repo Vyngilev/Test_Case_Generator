@@ -58,10 +58,12 @@ if __name__ == '__main__':
     ap.add_argument('--sources', help='реестр источников (по умолчанию ищется рядом с требованием)')
     a = ap.parse_args()
     import generation
-    try:  # данные фичи не трогаются, пока их держит другая операция (драйвер генерации, Dashboard)
-        generation.check_free('prepare.py')
+    try:  # данные фичи не трогаются, пока их держит другая операция (драйвер генерации, Dashboard); своя аренда — до выхода
+        lease = generation.cli_lease('prepare.py')
     except generation.LeaseBusy as e:
         raise SystemExit(f'BLOCKED: {e}')
+    import atexit
+    atexit.register(lease.__exit__, None, None, None)
     if generation.exists() and not a.keep:
         m = generation.load_manifest() or {}
         print(f'BLOCKED: в {rel(generation.GEN)} есть генерация порциями ({m.get("run_id")}, состояние {m.get("state")}) — '

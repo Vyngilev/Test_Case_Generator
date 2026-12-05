@@ -25,7 +25,8 @@ from pathlib import Path
 
 from _common import ROOT, PATHS, CONFIG, JOB, load, save, rel, norm, order_by_suite, suite_problems
 import generation as gen
-from generation import GenerationError, LeaseBusy
+from generation import GenerationError
+from gen_lease import LeaseBusy  # базовый класс: и занятость, и потеря аренды во время работы
 import claude_cli
 from claude_cli import CliError
 import qa_fix

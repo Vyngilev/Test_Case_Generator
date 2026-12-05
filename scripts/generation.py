@@ -4,20 +4,13 @@
 review/, assembly_report.json, events.jsonl. Пишет только scripts/batch_gen.py; остальные скрипты читают (lint, prepare) и
 проверяют аренду. «Генерация есть» = есть manifest.json (сам каталог может существовать только ради lease.json).
 """
-import contextlib
 import datetime
-import fcntl
 import hashlib
 import json
-import os
 import re
-import socket
-import subprocess
-import threading
-import time
-import uuid
 from pathlib import Path
 
+import gen_lease
 from _common import CONFIG, PATHS, ROOT, load, save
 
 GEN = PATHS['work'] / 'generation'
@@ -43,7 +36,7 @@ class GenerationError(Exception):
     """Понятная пользователю причина остановки (без traceback)."""
 
 
-class LeaseBusy(GenerationError):
+class LeaseBusy(GenerationError, gen_lease.LeaseBusy):
     pass
 
 
@@ -189,145 +182,46 @@ def plan_case_problems(plan, cases, extra_ok=frozenset(), removed=frozenset()):
     return errs
 
 
-# ── Аренда (§5) ──────────────────────────────────────────────────────────────────────────────
-def proc_start(pid):
-    """Время запуска процесса (строка ps) или None, если процесса нет. Отличает живой процесс от переиспользованного PID."""
-    if not pid:
-        return None
-    try:
-        os.kill(int(pid), 0)
-    except ProcessLookupError:
-        return None
-    except PermissionError:
-        pass
-    try:
-        out = subprocess.run(['ps', '-o', 'lstart=', '-p', str(int(pid))], capture_output=True, text=True, timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return 'unknown'
-    return out or None
+# ── Аренда (§5): реализация в gen_lease.py (общая с Dashboard), здесь — для каталога этой рабочей папки ──────────────────
+proc_start = gen_lease.proc_start
+describe = gen_lease.describe
+owner_is_self_or_parent = gen_lease.owner_is_self_or_parent
+Lease = gen_lease.Lease
 
 
-def _me():
-    return {'pid': os.getpid(), 'host': socket.gethostname(), 'process_started_at': proc_start(os.getpid())}
-
-
-@contextlib.contextmanager
 def _mutex():
-    """Короткая блокировка только на чтение-запись lease.json (атомарность захвата). Интервал работы защищает сам файл."""
-    GEN.mkdir(parents=True, exist_ok=True)
-    with open(LEASE_LOCK, 'a+') as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
+    return gen_lease.mutex(GEN)
 
 
 def lease_info():
-    return opt(LEASE)
-
-
-def describe(lease):
-    o = lease.get('owner') or {}
-    return f'{o.get("kind")}: {lease.get("operation")} (pid {o.get("pid")}, с {lease.get("acquired_at")}, heartbeat {lease.get("heartbeat_at")})'
-
-
-def owner_is_self_or_parent(lease):
-    o = (lease or {}).get('owner') or {}
-    return o.get('host') == socket.gethostname() and o.get('pid') in (os.getpid(), os.getppid())
+    return gen_lease.info(GEN)
 
 
 def check_free(action):
-    """Для скриптов, пишущих файлы job: свободно, или аренду держит этот процесс / его родитель (драйвер запустил скрипт)."""
-    cur = lease_info()
-    if cur and not owner_is_self_or_parent(cur):
-        raise LeaseBusy(f'{action}: данные фичи заняты — {describe(cur)}. Дождитесь окончания или см. batch_gen.py lease status')
+    """Для скриптов, пишущих файлы job: свободно, или аренду держит этот процесс / его родитель (драйвер, Dashboard)."""
+    try:
+        gen_lease.check_free(GEN, action)
+    except gen_lease.LeaseBusy as e:
+        raise LeaseBusy(str(e)) from None
 
 
-class Lease:
-    def __init__(self, data):
-        self.data = data
-        self.id = data['lease_id']
-        self._stop = threading.Event()
-        self._thread = None
-
-    def update(self, **fields):
-        with _mutex():
-            cur = lease_info()
-            if not cur or cur.get('lease_id') != self.id:
-                raise LeaseBusy('аренда потеряна (снята через recover?) — операция остановлена')
-            cur.update(fields)
-            cur['heartbeat_at'] = now_iso()
-            save(LEASE, cur)
-            self.data = cur
-
-    def start_heartbeat(self):
-        def loop():
-            while not self._stop.wait(HEARTBEAT_S):
-                try:
-                    self.update()
-                except Exception:
-                    return
-        self._thread = threading.Thread(target=loop, daemon=True)
-        self._thread.start()
-
-    def release(self):
-        self._stop.set()
-        with _mutex():
-            cur = lease_info()
-            if cur and cur.get('lease_id') == self.id:
-                LEASE.unlink(missing_ok=True)
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        self.release()
+def cli_lease(action):
+    """Аренда фичи на время записи CLI-скрипта (контекстный менеджер); занято → LeaseBusy (GenerationError) с описанием владельца."""
+    try:
+        return gen_lease.cli_hold(GEN, action)
+    except gen_lease.LeaseBusy as e:
+        raise LeaseBusy(f'{action}: данные фичи заняты — {e}. Дождитесь окончания или см. batch_gen.py lease status') from None
 
 
 def acquire(kind, operation, run_id=None, heartbeat=True):
-    with _mutex():
-        cur = lease_info()
-        if cur:
-            raise LeaseBusy(f'операция уже выполняется — {describe(cur)}')
-        data = {'lease_id': 'L-' + uuid.uuid4().hex[:12], 'owner': {'kind': kind, **_me()}, 'operation': operation, 'run_id': run_id,
-                'attempt_id': None, 'child_pid': None, 'child_started_at': None, 'acquired_at': now_iso(), 'heartbeat_at': now_iso(),
-                'ttl_s': LEASE_TTL_S}
-        save(LEASE, data)
-    lease = Lease(data)
-    if heartbeat:
-        lease.start_heartbeat()
-    return lease
-
-
-def _age_s(ts):
     try:
-        return (datetime.datetime.now() - datetime.datetime.strptime(ts, '%Y-%m-%dT%H:%M:%S')).total_seconds()
-    except (TypeError, ValueError):
-        return float('inf')
+        return gen_lease.acquire(GEN, kind, operation, run_id=run_id, heartbeat=heartbeat, ttl_s=LEASE_TTL_S, heartbeat_s=HEARTBEAT_S)
+    except gen_lease.LeaseBusy as e:
+        raise LeaseBusy(str(e)) from None
 
 
 def lease_status():
-    cur = lease_info()
-    if not cur:
-        return {'held': False}
-    o = cur.get('owner') or {}
-    same_host = o.get('host') == socket.gethostname()
-    owner_alive = same_host and proc_start(o.get('pid')) == o.get('process_started_at') and o.get('process_started_at') is not None
-    child = cur.get('child_pid')
-    child_alive = bool(child) and same_host and proc_start(child) is not None and proc_start(child) == cur.get('child_started_at')
-    stale = _age_s(cur.get('heartbeat_at')) > float(cur.get('ttl_s') or LEASE_TTL_S)
-    blockers = []
-    if not same_host:
-        blockers.append(f'аренда взята на другом компьютере ({o.get("host")})')
-    if owner_alive:
-        blockers.append(f'процесс владельца (pid {o.get("pid")}) работает')
-    if child_alive:
-        blockers.append(f'вызов модели (pid {child}) ещё выполняется')
-    if not stale:
-        blockers.append(f'heartbeat свежий ({cur.get("heartbeat_at")}, ttl {cur.get("ttl_s")} с)')
-    return {'held': True, 'lease': cur, 'description': describe(cur), 'owner_alive': owner_alive, 'child_alive': child_alive,
-            'heartbeat_stale': stale, 'recoverable': not blockers, 'blockers': blockers}
+    return gen_lease.status(GEN, LEASE_TTL_S)
 
 
 def recover(force=False, quote=None):

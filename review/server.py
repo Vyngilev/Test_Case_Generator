@@ -8,6 +8,8 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 import json, copy, os, re, shutil, sys, threading, webbrowser, hashlib, hmac, tempfile, time
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.append(str(ROOT/'scripts'))  # gen_lease (аренда данных фичи) и claude_cli — модули без зависимости от _common
+import gen_lease as GL, claude_cli, socket
 JOBS_ROOT=ROOT/'jobs'
 JOBS_INDEX=JOBS_ROOT/'index.json'
 ACTIVE_JOB_FILE=JOBS_ROOT/'active.json'
@@ -138,6 +140,10 @@ LOCKED_POST=('/api/save','/api/decision','/api/comment','/api/autosave','/api/re
              '/api/export','/api/export_qase','/api/translate','/api/qase/import','/api/job_select','/api/job_delete','/api/job_create',
              # проверка фичи и действие под одной блокировкой (повторный аудит 2026-12-05): ID вопросов разных фич могут совпадать
              '/api/qa_fix','/api/requirements_apply','/api/requirements_test_update','/api/ba_removal')
+# Запросы, которые пишут файлы фичи: перед ними сервер берёт аренду данных фичи (docs/BATCH_GENERATION_SPEC.md §5), чтобы не
+# писать одновременно с драйвером генерации (scripts/batch_gen.py) или другим CLI-скриптом. Не входят: выбор/создание фичи
+# (данные фичи не пишутся) и автосохранение черновика (только review_session.json, его не читает и не пишет драйвер).
+LEASED_POST=tuple(p for p in LOCKED_POST if p not in ('/api/job_select','/api/job_create','/api/autosave'))
 
 def busy_operation():
     """Идущая фоновая операция (её нельзя прерывать перезапуском или остановкой процесса) или None."""
@@ -479,7 +485,79 @@ def requirements_gate():
     reasons+=qa_fix_gate()
     return {'blocked':bool(reasons),'reasons':reasons}
 
+# ---------------- Генерация порциями (docs/BATCH_GENERATION_SPEC.md §10) ----------------
+# Состояние читает сам драйвер: scripts/batch_gen.py status --json (подтверждение плана проверяется по хэшам требований/AC/
+# изображений — та же логика, что у run). Результат кэшируется по mtime файлов; аренда читается заново при каждом запросе.
+_gen_cache={}
+GEN_INPUTS=('req_numbered.md','ac.json','source_registry.json','discrepancies.json','cases_compact.json')
+
+def generation_status(job=None):
+    job=job or ACTIVE_JOB;g=gen_dir(job);ls=GL.status(g,LEASE_TTL_S)
+    lease=None
+    if ls.get('held'):
+        cur=ls['lease'];o=cur.get('owner') or {}
+        lease={'kind':o.get('kind'),'operation':cur.get('operation'),'since':cur.get('acquired_at'),'heartbeat_at':cur.get('heartbeat_at'),
+               'pid':o.get('pid'),'owner_alive':ls.get('owner_alive'),'this_server':job in _leases and o.get('pid')==os.getpid(),
+               'recoverable':ls.get('recoverable'),'text':lease_owner_text(cur)}
+    if not (g/'manifest.json').exists(): return {'exists':False,'lease':lease}
+    files=[g/f for f in ('manifest.json','plan.json','approval.json','compact_edits.json')]+[g.parent/f for f in GEN_INPUTS]+\
+          [ROOT/'scripts'/f for f in ('batch_gen.py','generation.py')]
+    man=load(g/'manifest.json',{})  # изображения, на которых основано подтверждение плана (их изменение делает его недействительным)
+    imgs=((man.get('inputs') or {}).get('images') or {}) if isinstance(man,dict) else {}
+    files+=[ROOT/str(x) for x in sorted(imgs) if isinstance(x,str) and '..' not in x][:200]
+    sig=_files_sig(files);hit=_gen_cache.get(job)
+    if hit and hit[0]==sig: doc=hit[1]
+    else:
+        import subprocess
+        env=os.environ.copy();env.pop('QA_JOB',None)
+        args=[sys.executable,str(ROOT/'scripts/batch_gen.py'),'status','--json']+([] if job=='legacy' else ['--job',job])
+        try:
+            r=subprocess.run(args,cwd=ROOT,env=env,capture_output=True,text=True,timeout=60);doc=json.loads(r.stdout)
+            if not isinstance(doc,dict): raise ValueError('not an object')
+        except Exception as e:
+            doc={'exists':True,'state':'unknown','status_error':'scripts/batch_gen.py status could not run: '+str(e)[:400]}
+        _gen_cache[job]=(sig,doc)
+    appr=doc.get('approval') or {}
+    out={k:doc.get(k) for k in ('exists','run_id','state','blocked_reason','items','batches','assembly','review','status_error')}
+    out['approval']={'via':appr.get('via'),'approved_at':appr.get('approved_at'),'valid':not doc.get('approval_problem') and bool(appr),
+                     'problem':doc.get('approval_problem')}
+    out['lease']=lease
+    out['compact']=compact_origin(job,doc)
+    out['unavailable']=generation_gate(out)
+    return out
+
+def compact_origin(job,doc):
+    """Откуда текущий cases_compact.json: собран драйвером (driver), изменён только через Dashboard / BA Update / Fix with AI
+    (dashboard), изменён вне их (outside) или отсутствует (none)."""
+    cp=job_base(job)/'work/cases_compact.json';sha=file_sha(cp)
+    if not sha: return {'state':'none'}
+    drv=(doc.get('assembly') or {}).get('driver_sha256')
+    if not drv: return {'state':'not_assembled'}
+    if sha==drv: return {'state':'driver'}
+    ed=load(gen_dir(job)/'compact_edits.json',{});rows=ed.get('edits') if isinstance(ed,dict) else None
+    if any(isinstance(r,dict) and r.get('sha256')==sha for r in (rows if isinstance(rows,list) else [])): return {'state':'dashboard'}
+    return {'state':'outside'}
+
+def generation_gate(gs):
+    """Почему ревью/экспорт/перевод/импорт текущего набора сейчас недоступны из-за генерации (пусто — не мешает)."""
+    out=[];ls=gs.get('lease') or {}
+    if ls and not ls.get('this_server') and ls.get('kind')!='dashboard':
+        out.append('Batch generation is running ('+str(ls.get('operation'))+f", since {ls.get('since')})")
+    if not gs.get('exists'): return out
+    st=gs.get('state')
+    if st!='ready':
+        out.append(f"A new test case set is being generated (state: {st}"+(f" — {gs.get('blocked_reason')}" if gs.get('blocked_reason') else '')+
+                   '). The cases in Dashboard belong to the previous set or are not reviewed yet; finish with scripts/batch_gen.py run, or discard --archive')
+        return out
+    if not gs['approval']['valid']:
+        out.append('The approval of the generation plan is no longer valid: '+str(gs['approval']['problem'] or 'no approval')+' — build and approve a new plan')
+    if gs['compact']['state']=='outside':
+        out.append('work/cases_compact.json was changed outside the batch driver and Dashboard (BA Update / Fix with AI / Save) — the change is not traceable to the approved plan')
+    return out
+
 def gate_error():
+    gerr=generation_gate(generation_status(ACTIVE_JOB))
+    if gerr: return 'Export is blocked by test case generation — '+'; '.join(gerr)+'.'
     g=requirements_gate()
     return ('Export is blocked by Requirements Review — '+'; '.join(g['reasons'][:5])+('…' if len(g['reasons'])>5 else '')+'. Resolve these items in Requirements Review first.') if g['blocked'] else None
 
@@ -740,6 +818,7 @@ def export_readiness(job=None,draft=None):
         sets=sets+['work/cases_compact.json is missing although a requirements package exists (prepare.py cleared work/) — '
                    'the test cases belong to the previous package: generate and build them again (scripts/build_qase.py)']
     problems=([f"Lint: {lint['error_count']} error(s) in the current test cases — {'; '.join(lint['errors'][:3])}"+('…' if lint['error_count']>3 else '')] if lint['state'] in ('failed','error') else [])+sets
+    problems+=generation_gate(generation_status(job))  # генерация порциями: не завершена / подтверждение плана устарело / правки вне Dashboard
     doc=load(base/'work/discrepancies.json',{'items':[]});items=(doc.get('items') or []) if isinstance(doc,dict) else []
     other=sum(1 for x in items if isinstance(x,dict) and not x.get('blocks_development') and x.get('status') not in CLOSED_REQ_STATUSES)
     return {'lint':lint,'problems':problems,'warnings':ws,'warnings_sig':warnings_sig(ws),'open_questions':other}
@@ -840,13 +919,8 @@ def translate_paths(job):
     return {'meta':b/'output/approved/translate_meta.json','in':b/'work/translate_in.json','out':b/'work/translate_out.json','en':b/'output/approved/qase_import_en.json'}
 
 def claude_bin():
-    """CLI берётся из QA_CLAUDE_BIN (тесты), PATH или стандартного места установки."""
-    env=os.environ.get('QA_CLAUDE_BIN')
-    if env: return env
-    found=shutil.which('claude')
-    if found: return found
-    home=Path.home()/'.local/bin/claude'
-    return str(home) if home.exists() else None
+    """CLI берётся из QA_CLAUDE_BIN (тесты), PATH или стандартного места установки (общая реализация — scripts/claude_cli.py)."""
+    return claude_cli.claude_bin()
 
 def translation_status(draft,state,job=None):
     job=job or ACTIVE_JOB;tp=translate_paths(job);meta=load(tp['meta'],{})
@@ -868,34 +942,11 @@ def translation_status(draft,state,job=None):
 
 def _claude_call(system,instruction,payload,timeout,model,meta=None):
     """Один вызов локального Claude Code CLI: JSON на вход, текст ответа на выход. Без инструментов и MCP, во временном каталоге
-    (без CLAUDE.md проекта и без сохранения сессии). Используется переводом и BA Update."""
-    import subprocess,tempfile
-    exe=claude_bin()
-    if not exe: raise RuntimeError('Claude Code CLI (claude) not found. Install Claude Code or run this step in chat with Claude.')
-    with tempfile.TemporaryDirectory(prefix='qa-cli-') as tmp:
-        try:
-            r=subprocess.run([exe,'-p','--model',model,'--tools','','--strict-mcp-config','--no-session-persistence',
-                              '--output-format','json','--system-prompt',system,instruction],
-                             input=json.dumps(payload,ensure_ascii=False),cwd=tmp,capture_output=True,text=True,timeout=timeout)
-        except subprocess.TimeoutExpired:  # без командной строки (в ней системный промпт) — понятная причина для QA
-            raise RuntimeError(f'Claude Code CLI did not answer within {timeout} s (timeout). Nothing was changed by this call; try again later.') from None
-    try: res=json.loads(r.stdout)
-    except json.JSONDecodeError: raise RuntimeError('Claude Code CLI failed: '+((r.stderr or r.stdout).strip()[-500:] or f'exit code {r.returncode}'))
-    if meta is not None:  # QA FIX: число вызовов, токены и стоимость — только если CLI их вернул (usage / total_cost_usd)
-        meta['calls']=meta.get('calls',0)+1;u=res.get('usage') if isinstance(res.get('usage'),dict) else {}
-        mu=[v for v in (res.get('modelUsage') or {}).values() if isinstance(v,dict)] if isinstance(res.get('modelUsage'),dict) else []
-        if mu:  # usage — только основная модель; modelUsage — все модели вызова (CLI добавляет вспомогательную), как и total_cost_usd (Stage 6.4)
-            u={k:sum(v[c] for v in mu if isinstance(v.get(c),(int,float))) for k,c in (('input_tokens','inputTokens'),('output_tokens','outputTokens'),
-               ('cache_read_input_tokens','cacheReadInputTokens'),('cache_creation_input_tokens','cacheCreationInputTokens')) if any(isinstance(v.get(c),(int,float)) for v in mu)}
-        for k in ('input_tokens','output_tokens','cache_read_input_tokens','cache_creation_input_tokens'):
-            if isinstance(u.get(k),(int,float)): meta.setdefault('usage',{})[k]=meta.get('usage',{}).get(k,0)+u[k]
-        if isinstance(res.get('total_cost_usd'),(int,float)): meta['cost_usd']=round((meta.get('cost_usd') or 0)+res['total_cost_usd'],6)
-    text=str(res.get('result') or '')
-    if res.get('is_error') or r.returncode:
-        if re.search(r'authenticat|log ?in|oauth|api key',text,re.I):
-            raise RuntimeError('Claude Code CLI is not signed in ('+text[:200]+'). Open Terminal, run claude and sign in with /login, then try again.')
-        raise RuntimeError('Claude Code CLI error: '+text[:500])
-    return text
+    (без CLAUDE.md проекта и без сохранения сессии). Используется переводом, BA Update и Fix with AI. Реализация — общая с
+    драйвером генерации порциями: scripts/claude_cli.py."""
+    if not claude_bin(): raise RuntimeError('Claude Code CLI (claude) not found. Install Claude Code or run this step in chat with Claude.')
+    try: return claude_cli.call(system,instruction,payload,timeout,model,meta=meta)
+    except claude_cli.CliError as e: raise RuntimeError(str(e)) from None
 
 def _json_object(text,what):
     m=re.search(r'\{.*\}',text,re.S)
@@ -964,7 +1015,7 @@ def _start_translation(ack=None):
         if not r['ok']: return {'ok':False,'error':'Qase JSON not built: '+'; '.join(r.get('errors') or [])[:800]}
     job=ACTIVE_JOB;started=now_iso()  # _translate['running'] уже захвачен в start_translation
     write(translate_paths(job)['meta'],{'state':'running','fingerprint':export_fingerprint(draft,state),'started_at':started,'step':'starting','errors':[]})
-    threading.Thread(target=_translate_worker,args=(job,export_fingerprint(draft,state),started),daemon=True).start()
+    spawn(job,'translation',_translate_worker,(job,export_fingerprint(draft,state),started))
     return {'ok':True,'translation':translation_status(draft,state,job)}
 
 # ---------------- BA Update: Apply & Update Test Cases (Requirements Review V2, Stage 3) ----------------
@@ -979,6 +1030,72 @@ BA_CASE_FIELDS={'key','ac','title','description','preconditions','postconditions
 PLATFORM_SLUGS={o.get('slug') for o in (load(ROOT/'qa_config.json',{}).get('review_fields') or {}).get('platform',[]) if o.get('slug')}
 _ba={'running':None}          # {'job','issue','run_id'} — одна задача BA Update на сервер
 _data_lock=threading.RLock()  # запись кейсов/решений из Dashboard и фиксация BA Update не пересекаются
+
+# ---------------- Аренда данных фичи (docs/BATCH_GENERATION_SPEC.md §5) ----------------
+# Внутри сервера операции согласованы _data_lock и флагами _ba/_translate/_qimport, поэтому сервер держит ОДНУ аренду на фичу
+# (kind dashboard) со счётчиком своих операций: пока идёт хотя бы одна (сохранение, BA Update, перевод, импорт…), драйвер генерации
+# и CLI-скрипты получают отказ, и наоборот — при чужой аренде запрос Dashboard получает 409 с причиной, данные не меняются.
+LEASE_TTL_S=int((load(ROOT/'qa_config.json',{}).get('generation') or {}).get('lease_ttl_s',GL.DEFAULT_TTL_S))
+_leases={};_leases_lock=threading.Lock()
+
+class LeaseBusyError(Exception): pass
+
+def gen_dir(job): return job_base(job)/'work/generation'
+
+def lease_owner_text(lease):
+    o=(lease or {}).get('owner') or {}
+    who={'batch_driver':'batch test case generation (scripts/batch_gen.py)','cli':'a command-line script','dashboard':'another Dashboard server process'}.get(o.get('kind'),str(o.get('kind')))
+    return f"{who}: {lease.get('operation')} (pid {o.get('pid')}, since {lease.get('acquired_at')})"
+
+def _own_stale_lease(st):
+    """Аренда Dashboard от прошлого процесса сервера (падение, перезапуск): тот же компьютер, процесс-владелец не существует
+    (или PID переиспользован — другое время запуска) и дочернего вызова модели нет. Устаревания heartbeat не ждём: смерть владельца
+    доказана по PID и времени запуска, а без этого восстановление прерванного BA Update после быстрого перезапуска откладывалось бы
+    на ttl. Аренду с PID этого процесса тоже снимаем: перезапуск через execv сохраняет PID, а свои текущие аренды процесс учитывает
+    в _leases (сюда они не попадают). Аренды драйвера и CLI сервер не снимает никогда — только batch_gen.py lease recover."""
+    l=st.get('lease') or {};o=l.get('owner') or {}
+    if o.get('kind')!='dashboard' or o.get('host')!=socket.gethostname() or st.get('child_alive'): return False
+    return o.get('pid')==os.getpid() or not st.get('owner_alive')
+
+def lease_hold(job,op):
+    """Аренда фичи на операцию сервера → токен для lease_release. Занято другим процессом → LeaseBusyError (текст для QA)."""
+    with _leases_lock:
+        h=_leases.get(job)
+        if h: h['ops'].append(op);return (job,op)
+        try: l=GL.acquire(gen_dir(job),'dashboard',op,heartbeat=True,ttl_s=LEASE_TTL_S,take_over=_own_stale_lease)
+        except GL.LeaseBusy:
+            st=GL.status(gen_dir(job),LEASE_TTL_S);cur=st.get('lease') or {}
+            hint=(' The previous Dashboard process stopped; its lease is released automatically about '
+                  f"{cur.get('ttl_s') or LEASE_TTL_S} s after its last heartbeat." if (cur.get('owner') or {}).get('kind')=='dashboard' and not st.get('owner_alive') else
+                  ' Check: python3 scripts/batch_gen.py status' if (cur.get('owner') or {}).get('kind')=='batch_driver' else '')
+            raise LeaseBusyError(f"The feature data is in use by {lease_owner_text(cur) if cur else 'another operation'}. Nothing was changed; try again when it finishes.{hint}") from None
+        _leases[job]={'lease':l,'ops':[op]}
+    return (job,op)
+
+def lease_release(tok):
+    if not tok: return
+    job,op=tok
+    with _leases_lock:
+        h=_leases.get(job)
+        if not h: return
+        if op in h['ops']: h['ops'].remove(op)
+        if not h['ops']:
+            _leases.pop(job,None)
+            try: h['lease'].release()
+            except Exception as e: print('! Lease release failed: '+str(e)[:200],flush=True)
+
+def lease_try(job,op):
+    try: return lease_hold(job,op)
+    except LeaseBusyError: return None
+
+def spawn(job,op,target,args):
+    """Фоновая операция держит аренду фичи до своего завершения (поверх аренды запроса, который её запустил)."""
+    tok=lease_hold(job,op)
+    def run():
+        try: target(*args)
+        finally: lease_release(tok)
+    try: threading.Thread(target=run,daemon=True).start()
+    except Exception: lease_release(tok);raise
 
 def ba_paths(job):
     b=job_base(job)
@@ -1088,6 +1205,7 @@ def txn_write(P,files,run_id):
     """Согласованная запись нескольких файлов: всё готовится во временных файлах, оригиналы копируются, журнал фиксирует операцию.
     Сбой посередине → откат к оригиналам (txn_rollback), в т.ч. после перезапуска сервера по оставшемуся журналу."""
     journal={'run_id':run_id,'started_at':now_iso(),'files':[]}
+    files=list(files)+compact_edit_record(files,run_id)
     for path,value in files:
         path.parent.mkdir(parents=True,exist_ok=True)
         tmp=path.with_name(path.name+'.ba-new');tmp.write_text(json.dumps(value,ensure_ascii=False,indent=2),encoding='utf-8')
@@ -1109,6 +1227,18 @@ def txn_write(P,files,run_id):
     except OSError: pass  # данные уже на месте; txn_committed распознает фиксацию по отсутствию *.ba-new
     if hook=='crash:committed': os._exit(3)
     txn_cleanup(P,journal)
+
+def compact_edit_record(files,run_id):
+    """Набор собран драйвером генерации (work/generation/manifest.json): каждая запись cases_compact.json из Dashboard (Save,
+    BA Update, Fix with AI, удаление кейса) отмечается в work/generation/compact_edits.json в той же транзакции. Так экспорт
+    отличает правки через Dashboard от изменений файла вне Dashboard и драйвера (§10.2)."""
+    for path,value in files:
+        if path.name=='cases_compact.json' and (path.parent/'generation/manifest.json').exists():
+            body=json.dumps(value,ensure_ascii=False,indent=2).encode('utf-8')  # так же, как файл пишется ниже
+            jp=path.parent/'generation/compact_edits.json';doc=load(jp,{})
+            rows=doc.get('edits') if isinstance(doc,dict) and isinstance(doc.get('edits'),list) else []
+            return [(jp,{'edits':(rows+[{'at':now_iso(),'via':str(run_id).split('-',1)[0],'run_id':run_id,'sha256':hashlib.sha256(body).hexdigest()}])[-500:]})]
+    return []
 
 def txn_cleanup(P,journal):
     for f in journal.get('files') or []:
@@ -1151,9 +1281,26 @@ def ba_set_update(P,iid,run_id,**fields):
             x['history']=(list(x.get('history') or [])+[{'at':now_iso(),'source':'ba_update','changes':{'test_update':{'from':'updating','to':tu.get('state')}},'note':fields['history_note']}])[-100:]
         write(P['disc'],doc);return x
 
+def _recovery_candidate(P):
+    """Быстрая проверка без разбора: есть ли что восстанавливать (журнал транзакции, updating, running). Ложное «да» безопасно."""
+    if P['txn'].exists(): return True
+    for path,word in ((P['disc'],'"updating"'),(P['qa'],'"running"')):
+        try:
+            if word in path.read_text(encoding='utf-8'): return True
+        except OSError: pass
+    return False
+
 def recover_ba_updates(job=None):
-    """После перезапуска Dashboard: незавершённая запись откатывается по журналу, обновление не остаётся в updating навсегда."""
+    """После перезапуска Dashboard: незавершённая запись откатывается по журналу, обновление не остаётся в updating навсегда.
+    Пишет файлы фичи — только под арендой; фича занята драйвером генерации → восстановление откладывается до следующего вызова."""
     job=job or ACTIVE_JOB;P=ba_paths(job)
+    if not _recovery_candidate(P): return
+    tok=lease_try(job,'recover interrupted BA Update / Fix with AI')
+    if not tok: return
+    try: _recover_ba_updates(job,P)
+    finally: lease_release(tok)
+
+def _recover_ba_updates(job,P):
     with _data_lock:
         rolled=txn_rollback(P) if P['txn'].exists() else False
         run=_ba['running']
@@ -1440,7 +1587,7 @@ def start_ba_update(payload):
                 issue=x
         write(DISCREPANCIES,doc)
         _ba['running']={'job':ACTIVE_JOB,'issue':iid,'run_id':run_id}
-    threading.Thread(target=_ba_worker,args=(ACTIVE_JOB,iid,run_id),daemon=True).start()
+    spawn(ACTIVE_JOB,f'BA Update {iid}',_ba_worker,(ACTIVE_JOB,iid,run_id))
     return 200,{'ok':True,'issue':issue}
 
 # ---------------- QA FIX (Fix with AI для одного кейса, Stage 6.1) ----------------
@@ -1580,7 +1727,7 @@ def qa_fix_action(payload):
         if len(doc['runs'])>QA_FIX_HISTORY_MAX: doc['runs']=doc['runs'][-QA_FIX_HISTORY_MAX:]
         write(P['qa'],doc)
         _ba['running']={'job':ACTIVE_JOB,'issue':'QA FIX '+key,'kind':'qa_fix','key':key,'run_id':run_id}
-    threading.Thread(target=_qa_fix_worker,args=(ACTIVE_JOB,run_id),daemon=True).start()
+    spawn(ACTIVE_JOB,f'Fix with AI {key}',_qa_fix_worker,(ACTIVE_JOB,run_id))
     return 200,{'ok':True,'run':run,'saved':saved,'fingerprint':run['base_fingerprint']}
 
 def cancel_qa_fix(payload):
@@ -1826,7 +1973,7 @@ def _start_qase_import(payload):
     em=load(EXPORT_META,{})  # что QA подтвердил для этого набора кейсов — сохраняется вместе с записью об импорте
     m['confirmed_warnings']={'warnings_sig':em.get('warnings_ack'),'at':em.get('warnings_ack_at'),'items':em.get('acknowledged_items') or em.get('acknowledged_warnings') or []} if em.get('warnings_ack') else None
     write(path,m);job=ACTIVE_JOB  # _qimport['running'] уже захвачен в start_qase_import
-    threading.Thread(target=_qimport_worker,args=(job,{'project':code,'feature_title':ft,'groups':groups}),daemon=True).start()
+    spawn(job,'Qase import',_qimport_worker,(job,{'project':code,'feature_title':ft,'groups':groups}))
     return {'ok':True,'qase_import':qimport_status(draft,state,job)}
 
 class Handler(BaseHTTPRequestHandler):
@@ -1886,7 +2033,7 @@ class Handler(BaseHTTPRequestHandler):
             draft=load(DRAFT,{'project':'','cases':[]}); state=load(STATE,{'reviews':{}}); ai=load(AI_REVIEWS,{})
             rv=reviews_by_index(draft,state)
             discrepancies=load(DISCREPANCIES,{'items':[]})
-            self.reply({'draft':draft,'state':{'reviews':rv},'ba_changes':ba_changes(draft),'fingerprints':{str(i):case_fingerprint(c) for i,c in enumerate(draft.get('cases',[]))},'removed_cases':[{f:x.get(f) for f in ('key','qase_id','removed_at','reason','issue','decision_version','qa_comment')}|{'title':(x.get('case') or {}).get('title')} for x in (load(job_base(ACTIVE_JOB)/'output/removed_cases.json',{'cases':[]}).get('cases') or []) if isinstance(x,dict)],'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'requirements':requirements(),'discrepancies':discrepancies,'source_coverage':source_coverage(),'session':load_session(),'export_readiness':(rd:=export_readiness(ACTIVE_JOB,draft)),'export':export_status(draft,state,readiness=rd),'translation':translation_status(draft,state),'qase_import':qimport_status(draft,state),'requirements_gate':requirements_gate(),'ba_update':{'running':_ba['running'] if (_ba['running'] or {}).get('kind')!='qa_fix' else None,'removals':pending_removals()},'qa_fix':qa_fix_status(),'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
+            self.reply({'draft':draft,'state':{'reviews':rv},'ba_changes':ba_changes(draft),'fingerprints':{str(i):case_fingerprint(c) for i,c in enumerate(draft.get('cases',[]))},'removed_cases':[{f:x.get(f) for f in ('key','qase_id','removed_at','reason','issue','decision_version','qa_comment')}|{'title':(x.get('case') or {}).get('title')} for x in (load(job_base(ACTIVE_JOB)/'output/removed_cases.json',{'cases':[]}).get('cases') or []) if isinstance(x,dict)],'validation':{str(i):valid_case(c) for i,c in enumerate(draft.get('cases',[]))},'ai_reviews':ai,'requirements':requirements(),'discrepancies':discrepancies,'source_coverage':source_coverage(),'session':load_session(),'export_readiness':(rd:=export_readiness(ACTIVE_JOB,draft)),'export':export_status(draft,state,readiness=rd),'translation':translation_status(draft,state),'qase_import':qimport_status(draft,state),'requirements_gate':requirements_gate(),'generation':generation_status(ACTIVE_JOB),'ba_update':{'running':_ba['running'] if (_ba['running'] or {}).get('kind')!='qa_fix' else None,'removals':pending_removals()},'qa_fix':qa_fix_status(),'fields':review_fields(),'jobs':jobs_data(),'active_job':ACTIVE_JOB})
         elif self.path.split('?',1)[0]=='/api/qa_fix':
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
             from urllib.parse import parse_qs,urlsplit
@@ -1944,6 +2091,15 @@ class Handler(BaseHTTPRequestHandler):
             if jerr: return self.reply({'error':jerr,'job_mismatch':True},409)
             if self.path in ('/api/job_select','/api/job_delete','/api/job_create') and busy_operation():
                 return self.reply({'error':f'{busy_operation()} is running. Switch the feature when it finishes.'},409)
+            if self.path=='/api/job_delete':  # каталог фичи переносится в корзину: аренду не берём (её снятие создало бы каталог заново), только проверяем
+                tgt=str(payload.get('id','')).strip()
+                if JOB_ID_RE.fullmatch(tgt) and job_base(tgt).is_dir() and tgt not in _leases:
+                    cur=GL.info(gen_dir(tgt))
+                    if cur and not _own_stale_lease(GL.status(gen_dir(tgt),LEASE_TTL_S)):
+                        return self.reply({'error':f'The feature data is in use by {lease_owner_text(cur)}. The feature was not deleted.','lease_busy':True},409)
+            elif self.path in LEASED_POST:
+                try: self._lease=lease_hold(ACTIVE_JOB,self.path.rsplit('/',1)[-1])  # освобождается в finally ниже
+                except LeaseBusyError as e: return self.reply({'error':str(e),'lease_busy':True},409)
             if self.path=='/api/job_create':
                 job=create_job(str(payload.get('id','')).strip(),payload.get('title'))
                 return self.reply({'ok':True,'job':job,'active_job':ACTIVE_JOB,'jobs':jobs_data()})
@@ -2062,6 +2218,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({'error':'Not found'},404)
         except (ValueError,TypeError,json.JSONDecodeError) as e:self.reply({'error':str(e)},400)
         finally:
+            tok=getattr(self,'_lease',None)
+            if tok: self._lease=None;lease_release(tok)
             if getattr(self,'_locked',False): self._locked=False;_data_lock.release()
 
 if __name__=='__main__':

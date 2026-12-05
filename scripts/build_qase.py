@@ -11,6 +11,7 @@
 from _common import CONFIG, PATHS, load, save, rel, with_required_custom_fields, with_platform, case_suite, order_by_suite
 from pathlib import Path
 import json
+import sys
 
 D = CONFIG['qase_defaults']
 ORDER = CONFIG['qase_case_field_order']
@@ -81,7 +82,7 @@ def source_ref(c, ac_items):
     return '; '.join(refs)
 
 
-if __name__ == '__main__':
+def main():
     compact = load(PATHS['compact'])
     ac_doc = load(PATHS['ac'], default={'items': []})
     ac_items = {a['id']: a for a in ac_doc.get('items', [])}
@@ -108,3 +109,14 @@ if __name__ == '__main__':
     # Existing review decisions remain on disk, but are invalidated by content fingerprints in server.py.
     save(PATHS['dashboard_draft'], {'project': compact.get('project', ''), 'suite_path': compact['suite_path'], 'cases': flat})
     print(f'OK: {len(cases)} кейсов → {rel(PATHS["qase_candidates"])}, {rel(PATHS["dashboard_draft"])}')
+
+
+if __name__ == '__main__':
+    import generation  # аренда данных фичи (docs/BATCH_GENERATION_SPEC.md §5): не писать одновременно с драйвером генерации / Dashboard
+    try:
+        lease = generation.cli_lease('build_qase.py')
+    except generation.LeaseBusy as e:
+        print(f'ЗАНЯТО: {e}', file=sys.stderr)
+        sys.exit(3)
+    with lease:
+        main()

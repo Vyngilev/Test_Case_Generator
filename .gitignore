@@ -13,3 +13,6 @@ __pycache__/
 
 # Local backups of the project
 _backups/
+
+# Batch generation state and lease files (work/generation/), legacy layout
+work/generation/

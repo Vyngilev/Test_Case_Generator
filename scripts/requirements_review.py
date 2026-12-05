@@ -147,7 +147,12 @@ def main():
     try:result=merge(old,incoming)
     except ValueError as e:raise SystemExit(f'ERROR: {e}')
     if not a.check:
-        dest.parent.mkdir(parents=True,exist_ok=True);tmp=dest.with_suffix('.json.tmp');tmp.write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8');tmp.replace(dest)
+        # аренда данных фичи (docs/BATCH_GENERATION_SPEC.md §5): не писать одновременно с драйвером генерации / Dashboard
+        import sys;sys.path.insert(0,str(Path(__file__).resolve().parent));import gen_lease
+        try:lease=gen_lease.cli_hold(dest.parent/'generation','requirements_review.py')
+        except gen_lease.LeaseBusy as e:raise SystemExit(f'BUSY: {e}')
+        with lease:
+            dest.parent.mkdir(parents=True,exist_ok=True);tmp=dest.with_suffix('.json.tmp');tmp.write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8');tmp.replace(dest)
     print(f"OK: {len(result['items'])} requirements issues -> {dest.relative_to(ROOT)}" + (' (check only)' if a.check else ''))
 
 if __name__=='__main__':main()

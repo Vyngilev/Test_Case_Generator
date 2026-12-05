@@ -4,7 +4,7 @@
   * `files` — копии файлов (изображения) во временном каталоге; тогда модели доступен ТОЛЬКО инструмент Read в режиме
     --restricted (файловые инструменты ограничены этим каталогом). Работает ли чтение изображений в этой конфигурации —
     НЕ проверено (docs/BATCH_GENERATION_SPEC.md §3.4, P-14); драйвер не помечает изображение «проверенным».
-Сервер пока использует свою копию функции; объединение — этап 3.
+Тот же модуль использует review/server.py (перевод, BA Update, Fix with AI) — одна реализация вызова и учёта расхода.
 """
 import json
 import os
@@ -50,31 +50,43 @@ def call(system, instruction, payload, timeout, model, files=None, on_start=None
             on_start(proc.pid)
         try:
             out, err = proc.communicate(json.dumps(payload, ensure_ascii=False), timeout=timeout)
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired:  # без командной строки (в ней системный промпт) — понятная причина для QA
             proc.kill()
             proc.communicate()
-            raise CliError(f'Claude Code CLI did not answer within {timeout} s (timeout)') from None
+            raise CliError(f'Claude Code CLI did not answer within {timeout} s (timeout). Nothing was changed by this call; try again later.') from None
         finally:
             if on_start:
                 on_start(None)
     try:
         res = json.loads(out)
     except json.JSONDecodeError:
-        raise CliError('Claude Code CLI failed: ' + ((err or out).strip()[-500:] or f'exit code {proc.returncode}'))
+        raise CliError('Claude Code CLI failed: ' + ((err or out).strip()[-500:] or f'exit code {proc.returncode}')) from None
     if meta is not None:
-        meta['calls'] = meta.get('calls', 0) + 1
-        u = res.get('usage') if isinstance(res.get('usage'), dict) else {}
-        for k in ('input_tokens', 'output_tokens'):
-            if isinstance(u.get(k), (int, float)):
-                meta.setdefault('usage', {})[k] = meta.get('usage', {}).get(k, 0) + u[k]
-        if isinstance(res.get('total_cost_usd'), (int, float)):
-            meta['cost_usd'] = round((meta.get('cost_usd') or 0) + res['total_cost_usd'], 6)
+        add_usage(meta, res)
     text = str(res.get('result') or '')
     if res.get('is_error') or proc.returncode:
         if re.search(r'authenticat|log ?in|oauth|api key', text, re.I):
-            raise CliError('Claude Code CLI is not signed in (' + text[:200] + '). Run claude and sign in with /login.')
+            raise CliError('Claude Code CLI is not signed in (' + text[:200] + '). Open Terminal, run claude and sign in with /login, then try again.')
         raise CliError('Claude Code CLI error: ' + text[:500])
     return text
+
+
+def add_usage(meta, res):
+    """Число вызовов, токены и стоимость — только если CLI их вернул. usage — основная модель; modelUsage — все модели вызова
+    (CLI добавляет вспомогательную), как и total_cost_usd: при наличии modelUsage считаем по нему."""
+    meta['calls'] = meta.get('calls', 0) + 1
+    u = res.get('usage') if isinstance(res.get('usage'), dict) else {}
+    mu = [v for v in res['modelUsage'].values() if isinstance(v, dict)] if isinstance(res.get('modelUsage'), dict) else []
+    if mu:
+        pairs = (('input_tokens', 'inputTokens'), ('output_tokens', 'outputTokens'),
+                 ('cache_read_input_tokens', 'cacheReadInputTokens'), ('cache_creation_input_tokens', 'cacheCreationInputTokens'))
+        u = {k: sum(v[c] for v in mu if isinstance(v.get(c), (int, float))) for k, c in pairs
+             if any(isinstance(v.get(c), (int, float)) for v in mu)}
+    for k in ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'):
+        if isinstance(u.get(k), (int, float)):
+            meta.setdefault('usage', {})[k] = meta.get('usage', {}).get(k, 0) + u[k]
+    if isinstance(res.get('total_cost_usd'), (int, float)):
+        meta['cost_usd'] = round((meta.get('cost_usd') or 0) + res['total_cost_usd'], 6)
 
 
 def json_object(text):
