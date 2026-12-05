@@ -165,7 +165,8 @@
     const cvEl = $('case-view'); cvEl.scrollTop = cvEl.scrollHeight; await wait(100);
     ok('Footer: does not cover the end of the case', $('sec-review').getBoundingClientRect().bottom <= $('actionbar').getBoundingClientRect().top + 1);
     // Adaptive Review Block
-    { const L2 = window.__qa.L, find = st => S.data.draft.cases.findIndex((_, i) => L2.statusOf(S.data.state.reviews, i) === st && !String((S.data.state.reviews[String(i)] || {}).comment || '').trim());
+    // S.cmtOpen запоминает раскрытое поле для кейса (Quick nav → Review раскрывает его выше), поэтому берём кейс, который тест ещё не раскрывал
+    { const L2 = window.__qa.L, find = st => S.data.draft.cases.findIndex((c, i) => L2.statusOf(S.data.state.reviews, i) === st && !String((S.data.state.reviews[String(i)] || {}).comment || '').trim() && !S.cmtOpen[L2.ckey(c, i)]);
       ok('Review: commentExpanded rules', L2.commentExpanded('needs_fix', false) && !L2.commentExpanded('pending', false) && !L2.commentExpanded('approved', false) && L2.commentExpanded('approved', true));
       ok('Review: helper text moved to tooltip', /Comment-only changes preserve the current QA decision/.test(($('rv-tip') || {}).textContent || '') && !$('sec-review').querySelector('.hint'));
       const pi = find('pending');
