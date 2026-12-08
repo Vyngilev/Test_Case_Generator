@@ -143,8 +143,10 @@ def case_payload(c, maps, customs, suite_id):
                       for s in c.get('steps') or []]}
     for f in ('severity', 'priority', 'type', 'behavior', 'layer', 'is_flaky', 'status'):
         if c.get(f) is not None: body[f] = opt(f, c[f])
-    # Automation status всегда Manual (решение QA 2026-12-04). В Qase это опция isManual: 0 = Manual (не boolean, иначе HTTP 422).
-    body['isManual'] = opt('isManual', 'manual')
+    # Automation status всегда Manual (решение QA 2026-12-04). В Qase API isManual — boolean: true = Manual, false = Automated
+    # (developers.qase.io/reference/create-case). Не id опции из /system_field: 0 читается как false → кейс становится Automated.
+    # Валидация Qase — «Allowed values: 0, 1» по строковому виду: true проходит как "1" и сохраняется как Manual.
+    body['isManual'] = True
     cf = {}
     for f in c.get('custom_fields') or []:
         t = f.get('title')
