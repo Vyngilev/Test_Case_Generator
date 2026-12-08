@@ -205,12 +205,12 @@
   }
 
   // ---------------- Toasts ----------------
-  function toast(msg, kind = 'info', ms = 4500) {
+  function toast(msg, kind = 'info', ms = 4500, host = 'toasts') {
     const t = document.createElement('div');
     t.className = 'toast ' + kind; t.setAttribute('role', kind === 'error' ? 'alert' : 'status');
     t.innerHTML = '<span style="flex:1">' + esc(msg) + '</span><button aria-label="Close">×</button>';
     t.querySelector('button').onclick = () => t.remove();
-    $('toasts').appendChild(t);
+    ($(host) || $('toasts')).appendChild(t);
     if (ms) setTimeout(() => t.remove(), ms);
   }
 
@@ -334,9 +334,9 @@
       const label = L.STATUS_LABEL[status];
       if (advance) {
         const n = L.neighbor(order, i, 1);
-        if (n != null) { toast(label + ' saved. Next test case opened.', 'success'); openCase(n); resetScroll(); }
-        else toast(label + ' saved. This is the last test case in the list.', 'success');
-      } else toast(label + ' — QA decision saved.', 'success');
+        if (n != null) { toast(label + ' saved. Next test case opened.', 'success', 2000, 'case-toasts'); openCase(n); resetScroll(); }
+        else toast(label + ' saved. This is the last test case in the list.', 'success', 2000, 'case-toasts');
+      } else toast(label + ' — QA decision saved.', 'success', 2000, 'case-toasts');
     } catch (e) {
       try { await reload(); } catch (e2) { /* сервер недоступен */ }
       if (e.status === 409) { S.save = { state: 'idle' }; toast('Decision not saved. ' + e.message, 'error', 12000); }

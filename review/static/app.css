@@ -98,6 +98,10 @@ label.lbl{display:block;font-size:var(--fs-xs);font-weight:650;color:var(--text-
 .toast{background:var(--primary);color:#fff;padding:10px 14px;border-radius:var(--r2);box-shadow:0 8px 24px #20294633;font-size:var(--fs-sm);display:flex;gap:10px;align-items:flex-start;overflow-wrap:anywhere}
 .toast.success{background:var(--success)}.toast.error{background:var(--error)}.toast.warn{background:var(--warning)}
 .toast button{background:none;border:0;color:inherit;cursor:pointer;font-weight:700;padding:0 2px}
+/* Решение QA: уведомление в верху карточки тест-кейса, не перекрывает кнопки панели действий */
+#main{position:relative}
+.case-toasts{position:absolute;top:52px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:40;max-width:calc(100% - 32px);pointer-events:none}
+.case-toasts .toast{pointer-events:auto}
 /* Overview */
 .overview{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,2fr) auto;gap:var(--s4);align-items:center;padding:var(--s4) var(--s6) var(--s2)}
 .ov-title .eyebrow{font-size:var(--fs-xs);color:var(--text-2);display:flex;gap:6px;flex-wrap:wrap;align-items:center}
