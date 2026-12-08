@@ -9,6 +9,10 @@ import re
 from pathlib import Path
 
 
+# Раздел «Изменения Wiki …», который добавляется в конспект при его обновлении.
+UPDATE_HEAD = re.compile(r'## \d+\. Изменения Wiki')
+
+
 def extract(path, terms, max_chars=6000):
     if not Path(path).is_file():
         kb = Path(__file__).resolve().parent.parent / 'knowledge'
@@ -20,14 +24,23 @@ def extract(path, terms, max_chars=6000):
                          'укажите в отчёте, что оно не выполнено.'))
     text = Path(path).read_text(encoding='utf-8')
     sections = re.split(r'(?m)^(?=## )', text)
-    hits = []
+    hits, updates = [], []
+    match = lambda s: all(t.lower() in s.lower() for t in terms)
     for sec in sections:
         # Оглавление содержит все названия и совпадает с любым запросом.
         if not sec.startswith('## ') or sec.startswith('## Оглавление'):
             continue
-        low = sec.lower()
-        if all(t.lower() in low for t in terms):
+        if UPDATE_HEAD.match(sec):
+            # Раздел изменений Wiki важнее старых разделов: идёт первым и только с подходящими подразделами,
+            # иначе при лимите --max-chars он, стоя в конце файла, не попадал в ответ.
+            head, *subs = re.split(r'(?m)^(?=### )', sec)
+            subs = [s.strip() for s in subs if match(s)]
+            if subs:
+                updates.append('\n\n'.join([head.strip()] + subs))
+            continue
+        if match(sec):
             hits.append(sec.strip())
+    hits = updates + hits
     out, total = [], 0
     for h in hits:
         if total + len(h) > max_chars:
