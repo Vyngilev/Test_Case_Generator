@@ -73,7 +73,9 @@
         item.dataset.index = index; menu.appendChild(item);
       });
     };
-    const setOpen = on => { closePrettySelects(on ? wrap : null); wrap.classList.toggle('open', on); trigger.setAttribute('aria-expanded', String(on)); menu.hidden = !on; if (on) { const cur = menu.querySelector('[aria-selected=true]'); if (cur) { cur.classList.add('kbd'); cur.scrollIntoView({ block: 'nearest' }); } } };
+    // Прокрутка только внутри меню: scrollIntoView сдвигал по горизонтали всю панель списка (меню шире колонки фильтра).
+    const reveal = el => { if (!el) return; const t = el.offsetTop, b = t + el.offsetHeight; if (t < menu.scrollTop) menu.scrollTop = t; else if (b > menu.scrollTop + menu.clientHeight) menu.scrollTop = b - menu.clientHeight; };
+    const setOpen = on => { closePrettySelects(on ? wrap : null); wrap.classList.toggle('open', on); trigger.setAttribute('aria-expanded', String(on)); menu.hidden = !on; if (on) { const cur = menu.querySelector('[aria-selected=true]'); if (cur) { cur.classList.add('kbd'); reveal(cur); } } };
     trigger.addEventListener('click', e => { e.stopPropagation(); setOpen(!wrap.classList.contains('open')); });
     trigger.addEventListener('keydown', e => {
       if (e.key === 'Escape') { setOpen(false); return; }
@@ -82,7 +84,7 @@
       const items = [...menu.querySelectorAll('.ps-option:not(:disabled)')], cur = menu.querySelector('.ps-option.kbd') || menu.querySelector('[aria-selected=true]'); let i = Math.max(0, items.indexOf(cur));
       if (e.key === 'Enter' || e.key === ' ') { (cur || items[0]).click(); return; }
       i = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : Math.max(0, Math.min(items.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
-      items.forEach(x => x.classList.remove('kbd')); if (items[i]) { items[i].classList.add('kbd'); items[i].scrollIntoView({ block: 'nearest' }); }
+      items.forEach(x => x.classList.remove('kbd')); if (items[i]) { items[i].classList.add('kbd'); reveal(items[i]); }
     });
     sel.addEventListener('change', sync); sync();
   }
@@ -210,7 +212,10 @@
     t.className = 'toast ' + kind; t.setAttribute('role', kind === 'error' ? 'alert' : 'status');
     t.innerHTML = '<span style="flex:1">' + esc(msg) + '</span><button aria-label="Close">×</button>';
     t.querySelector('button').onclick = () => t.remove();
-    ($(host) || $('toasts')).appendChild(t);
+    const box = $(host) || $('toasts');
+    box.appendChild(t);
+    // Тосты решений QA (Approved / Needs Fix) при быстром ревью не копятся: на экране не больше 3, самый старый убирается.
+    if (box.id === 'case-toasts') while (box.children.length > 3) box.firstElementChild.remove();
     if (ms) setTimeout(() => t.remove(), ms);
   }
 
@@ -422,14 +427,14 @@
     const gtext = L.gateSummary(gate.reasons).map(g => g.label + ':\n  ' + g.items.join('\n  ')).join('\n');
     const tip = gate.blocked && !qi.imported && !qi.changed ? 'Export is blocked:\n' + gtext + '\nResolve these items first (Requirements Review, BA Update or Fix with AI in Review).'
       : qi.imported ? 'These test cases are in Qase: ' + (q.project || '') + ' / ' + (q.feature_title || '') + '. Click to see them.'
-      : qi.changed ? 'Test cases changed locally after the import. The copy in Qase is NOT updated (updating imported cases is not supported). Click to see what was imported.'
+      : qi.changed ? 'Test cases changed after the import (' + reimportText(q) + '). The copy in Qase is outdated. ' + (ex.allApproved && !gate.blocked ? 'Click to import again: translate, then update the changed cases in Qase (Replace matching test cases) and create the new ones.' : 'Approve all test cases (and resolve the export gate), then import again.')
       : !ex.allApproved ? 'Approve all test cases first: ' + n + ' of ' + c.total + ' approved'
       : qi.running ? 'Importing to Qase…' : tr.running ? 'Translating to English…'
       : 'All ' + c.total + ' test cases are approved. Choose a Qase project, translate to English, confirm and import into ' + QI_ROOT + '.';
     const label = qi.running ? '<span class="spin" aria-hidden="true"></span>Importing…'
       : tr.running || S.translating ? '<span class="spin" aria-hidden="true"></span>Translating…'
       : S.exporting ? '<span class="spin" aria-hidden="true"></span>Building…'
-      : qi.imported ? '✓ In Qase (' + (q.cases || []).length + ')' : qi.changed ? '⚠ Qase copy outdated'
+      : qi.imported ? '✓ In Qase (' + (q.cases || []).length + ')' : qi.changed ? '⤒ Import to Qase again (' + reimportText(q) + ')'
       : '⤒ Import to Qase (' + n + '/' + c.total + ')';
     const btn = '<button class="btn ' + (qi.imported ? 'success' : qi.changed ? 'warn' : 'primary') + '" data-act="export"' + (ok ? '' : ' disabled') + ' title="' + esc(tip) + '">' + label + '</button>';
     const rd = L.readinessView(S.data.export_readiness, e), wtext = rd.warnings.map(w => w.text).join('\n');
@@ -1762,6 +1767,11 @@
   // Шаги: setup (проект, папка фичи, подпапки) → translating → confirm (явное подтверждение) → importing → result.
   // Импорт выполняет сервер (токен QASE_API_TOKEN только там); окно лишь показывает состояние из /api/data.
   const QI_ROOT = 'Feature Testing — In Progress';
+  // Что уйдёт в Qase при повторном импорте: изменённые после импорта кейсы (правки по новым требованиям, ошибки, доработки) и новые.
+  function reimportText(q) {
+    const ch = (q.changed_keys || []).length, nw = (q.new_keys || []).length;
+    return [ch ? ch + ' changed' : '', nw ? nw + ' new' : ''].filter(Boolean).join(', ') || 'QA decisions changed';
+  }
   function defaultFeatureTitle() {
     const meta = L.deriveMeta(S.data && S.data.draft, S.data && S.data.requirements);
     const job = ((S.data && S.data.jobs) || []).find(j => j.id === (S.data && S.data.active_job));
@@ -1772,14 +1782,17 @@
   function openImport() {
     const q = S.data.qase_import || {}, qi = L.qaseImportView(q);
     const resume = qi.failed && (q.cases || []).length;
-    S.qi = { open: true, step: qi.imported || qi.changed ? 'result' : qi.running ? 'importing' : 'setup', projects: null, error: '',
+    // Повторный импорт (кейсы правились после импорта): та же папка в том же проекте, изменённые кейсы по умолчанию обновляются на месте.
+    const again = qi.changed && L.progress(cases(), reviews()).allApproved && !(S.data.requirements_gate || {}).blocked;
+    S.qi = { open: true, step: qi.imported || (qi.changed && !again) ? 'result' : qi.running ? 'importing' : 'setup', projects: null, error: '',
       project: q.project || '', projectTitle: q.project_title || '', feature: q.feature_title || defaultFeatureTitle(),
-      groups: Object.assign({}, q.groups || {}), resume }; // подпапки пока не задаются в окне (отдельная фича); при продолжении — как в прерванном импорте
+      groups: Object.assign({}, q.groups || {}), resume: resume || again, again, replace: q.replace !== false }; // подпапки пока не задаются в окне (отдельная фича); при продолжении — как в прерванном импорте
     let d = $('qdlg');
     if (!d) { d = document.createElement('dialog'); d.id = 'qdlg'; d.className = 'cdlg qdlg'; d.setAttribute('aria-labelledby', 'qdlg-title');
       d.addEventListener('cancel', e => { e.preventDefault(); closeImport(); });
       d.addEventListener('input', e => { const f = e.target;
         if (f.id === 'qi-feature') S.qi.feature = f.value;
+        if (f.id === 'qi-replace') { S.qi.replace = f.checked; return renderImport(); }
         const p = $('qi-path'); if (p) p.textContent = pathText(); });
       document.body.append(d); }
     renderImport(); d.showModal();
@@ -1813,7 +1826,7 @@
   async function confirmImport() {
     S.qi.step = 'importing'; S.qi.error = ''; renderImport();
     try {
-      await api('qase/import', { confirm: true, project: S.qi.project, project_title: S.qi.projectTitle, feature_title: S.qi.feature, groups: S.qi.groups });
+      await api('qase/import', { confirm: true, project: S.qi.project, project_title: S.qi.projectTitle, feature_title: S.qi.feature, groups: S.qi.groups, replace: S.qi.replace });
       await reload(); render(); syncImportStep();
     } catch (e) { S.qi.step = 'confirm'; S.qi.error = e.message; renderImport(); }
   }
@@ -1834,7 +1847,11 @@
         '<section class="qdlg-sec"><h3>1. Qase project</h3>' + plist + '</section>' +
         '<section class="qdlg-sec"><h3>2. Feature folder</h3><input id="qi-feature" class="input" value="' + esc(S.qi.feature) + '" maxlength="255" placeholder="45957 | Compromised accounts"' + (S.qi.resume ? ' readonly' : '') + '>' +
           '<p class="cdlg-note">Format «ID | Feature». The ready feature folder is created inside ' + esc(QI_ROOT) + ' (the root folder is created if the project has none).</p>' +
-          '<p class="qdlg-path" id="qi-path">' + esc(pathText()) + '</p></section>';
+          '<p class="qdlg-path" id="qi-path">' + esc(pathText()) + '</p></section>' +
+        '<section class="qdlg-sec"><label class="qdlg-check"><input type="checkbox" id="qi-replace"' + (S.qi.replace ? ' checked' : '') + '> Replace matching test cases</label>' +
+          '<p class="cdlg-note">' + (S.qi.replace ? 'Test cases already in Qase (imported before, or with a Qase ID) are updated in place — same Qase ID, new content. Unchanged ones are not sent.'
+            : 'Changed test cases are created in Qase as NEW cases; the old ones stay in Qase unchanged. Unchanged ones are not sent.') + '</p>' +
+          (S.qi.again ? '<p class="cdlg-note">Import again: ' + esc(reimportText(q)) + ' since the last import.</p>' : '') + '</section>';
       // Разбивка по подпапкам (логические сьюты) — отдельная будущая фича; сейчас все кейсы идут прямо в папку фичи.
       foot = '<button class="btn" data-act="qi-close">Cancel</button><button class="btn primary" data-act="qi-next"' + (ps && ps.length ? '' : ' disabled') + '>' + (L.translationView(tr).ready ? 'Next' : 'Translate to English') + '</button>';
     } else if (st === 'translating') {
@@ -1846,13 +1863,19 @@
       const ordered = (tr.titles || []).length ? (tr.titles || []).map(x => cs.find(c => c.case_key === x.case_key)).filter(Boolean) : cs;
       ordered.forEach(c => { const g = ((S.qi.groups || {})[c.case_key] || suiteOf.get(c.case_key) || '').trim(); (groups[g] = groups[g] || []).push(c); });
       const order = Object.keys(groups);
-      body = head('Confirm import', 'Check where the test cases go. This sends data to Qase.') + err +
-        '<dl class="qdlg-sum"><dt>Project</dt><dd>' + esc(S.qi.projectTitle) + ' <small>' + esc(S.qi.project) + '</small></dd><dt>Folder</dt><dd>' + esc(QI_ROOT) + ' / <b>' + esc(S.qi.feature) + '</b></dd><dt>Test cases</dt><dd>' + cs.length + ' · English · status Draft</dd></dl>' +
+      const done = new Set((q.cases || []).map(x => x.case_key)), chg = new Set(q.changed_keys || []);
+      const act = k => !done.has(k) ? 'new' : chg.has(k) ? (S.qi.replace ? 'update' : 'new copy') : 'unchanged';
+      const cnt = a => cs.filter(c => act(c.case_key) === a).length;
+      const plan = done.size ? [['new', 'create'], ['update', 'update'], ['new copy', 'create as new'], ['unchanged', 'not sent']].filter(x => cnt(x[0])).map(x => cnt(x[0]) + ' ' + x[1]).join(' · ') : '';
+      body = head(S.qi.again ? 'Confirm import again' : 'Confirm import', 'Check where the test cases go. This sends data to Qase.') + err +
+        '<dl class="qdlg-sum"><dt>Project</dt><dd>' + esc(S.qi.projectTitle) + ' <small>' + esc(S.qi.project) + '</small></dd><dt>Folder</dt><dd>' + esc(QI_ROOT) + ' / <b>' + esc(S.qi.feature) + '</b></dd><dt>Test cases</dt><dd>' + cs.length + ' · English · status Draft</dd>' +
+          '<dt>Replace matching</dt><dd>' + (S.qi.replace ? 'Yes — update in place' : 'No — changed cases are created as new') + '</dd>' + (plan ? '<dt>Changes</dt><dd>' + esc(plan) + '</dd>' : '') + '</dl>' +
         '<div class="qdlg-tree">' + order.map(g => '<div class="qdlg-g"><div class="qdlg-gname">' + '📁 ' + esc(g ? S.qi.feature + ' / ' + g : S.qi.feature) + '</div><ul>' +
-          groups[g].map(c => '<li><span class="qdlg-key">' + esc(c.case_key) + '</span>' + esc(titles.get(c.case_key) || c.title || '') + '</li>').join('') + '</ul></div>').join('') + '</div>' +
-        '<p class="cdlg-note">Existing folders with the same names are reused. Already imported test cases are not created again.</p>' +
+          groups[g].map(c => '<li><span class="qdlg-key">' + esc(c.case_key) + '</span>' + esc(titles.get(c.case_key) || c.title || '') + (done.size ? ' <small class="qdlg-act">' + esc(act(c.case_key)) + '</small>' : '') + '</li>').join('') + '</ul></div>').join('') + '</div>' +
+        '<p class="cdlg-note">Existing folders with the same names are reused. Unchanged test cases already in Qase are not sent again.</p>' +
         '<p class="cdlg-note"><a href="/api/translate/download?job=' + encodeURIComponent(activeJob() || '') + '" download>Download English JSON</a> to review the full text.</p>';
-      foot = '<button class="btn" data-act="qi-back">Back</button><button class="btn primary" data-act="qi-confirm">Import ' + cs.length + ' test cases</button>';
+      const sendN = done.size ? cs.length - cnt('unchanged') : cs.length;
+      foot = '<button class="btn" data-act="qi-back">Back</button><button class="btn primary" data-act="qi-confirm">' + (done.size ? 'Send ' + sendN + ' test case' + (sendN === 1 ? '' : 's') + ' to Qase' : 'Import ' + cs.length + ' test cases') + '</button>';
     } else if (st === 'importing') {
       body = head('Importing to Qase', S.qi.projectTitle + ' / ' + QI_ROOT + ' / ' + S.qi.feature) + loader(q.step ? 'Import: ' + q.step + '…' : 'Starting…') + '<p class="cdlg-note">Do not close Dashboard until the import finishes.</p>';
       foot = '<button class="btn" data-act="qi-close">Close</button>';
@@ -1861,7 +1884,9 @@
       list.forEach(x => (byG[x.suite || ''] = byG[x.suite || ''] || []).push(x));
       const ok = qi.imported || qi.changed;
       body = head(ok ? 'Test cases are in Qase' : 'Import failed', (q.project_title || q.project || '') + ' / ' + QI_ROOT + ' / ' + (q.feature_title || '')) +
-        (qi.changed ? '<div class="cdlg-warn">Test cases changed after the import. Updating cases already in Qase is not supported yet — nothing will be sent again.</div>' : '') +
+        (qi.changed ? '<div class="cdlg-warn">Test cases changed after the import (' + esc(reimportText(q)) + '). Approve all test cases, then click Import to Qase again to update them.</div>' : '') +
+        (qi.imported && q.last_run && (q.last_run.updated || q.last_run.created) ? '<p class="cdlg-note">Last run: ' + q.last_run.created + ' created, ' + q.last_run.updated + ' updated.</p>' : '') +
+        ((q.removed_keys || []).length ? '<p class="cdlg-note">Removed locally but still in Qase (not deleted by import): ' + esc(q.removed_keys.join(', ')) + '.</p>' : '') +
         (qi.failed ? '<div class="cdlg-warn qdlg-err">' + esc((q.errors || []).join(' ')) + '</div><p class="cdlg-note">' + list.length + ' of ' + cs.length + ' test cases were created. Retry continues with the missing ones (same project and folder).</p>' : '') +
         (q.feature_suite_url ? '<p class="cdlg-note"><a href="' + esc(q.feature_suite_url) + '" target="_blank" rel="noopener">Open the feature folder in Qase ↗</a></p>' : '') +
         '<div class="qdlg-tree">' + Object.keys(byG).map(g => '<div class="qdlg-g"><div class="qdlg-gname">📁 ' + esc(g ? (q.feature_title || '') + ' / ' + g : q.feature_title || '') + '</div><ul>' +

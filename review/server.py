@@ -1705,12 +1705,25 @@ def qimport_path(job=None): return job_base(job or ACTIVE_JOB)/'output/approved/
 def qimport_status(draft,state,job=None):
     job=job or ACTIVE_JOB;m=load(qimport_path(job),{})
     if not m: return {'state':'none'}
-    info={k:m.get(k) for k in ('project','project_title','feature_title','feature_suite_url','started_at','finished_at','errors','step','groups')}
+    info={k:m.get(k) for k in ('project','project_title','feature_title','feature_suite_url','started_at','finished_at','errors','step','groups','last_run')}
     info['cases']=[{'case_key':k,**v} for k,v in (m.get('cases') or {}).items()]
     st=m.get('state')
     if st=='running' and _qimport['running']!=job: st='failed';info['errors']=['Import was interrupted (server restarted). Click Import to Qase to continue — already created cases are kept.']
     if st=='done' and m.get('fingerprint')!=export_fingerprint(draft,state,job): st='changed'
+    info['replace']=m.get('replace',True)
+    info.update(qimport_delta(draft,m))
     return {'state':st,**info}
+
+def qimport_fps(draft):
+    """case_key → case_fingerprint(RU-кейс) для текущего черновика."""
+    return {ckey(c,i):case_fingerprint(c) for i,c in enumerate(draft.get('cases',[]))}
+
+def qimport_delta(draft,m):
+    """Что изменилось после импорта: changed — кейс в Qase есть, но его содержание правилось (или журнал старый, без отпечатка);
+    new — кейса в Qase ещё нет; removed — кейс удалён локально, но остался в Qase (импорт его не удаляет)."""
+    done=m.get('cases') or {};cur=qimport_fps(draft)
+    return {'changed_keys':[k for k in cur if k in done and done[k].get('fp')!=cur[k]],
+            'new_keys':[k for k in cur if k not in done],'removed_keys':[k for k in done if k not in cur]}
 
 def _en_cases(job):
     """EN-кейсы + их case_key + путь сьюта внутри папки фичи (порядок approved_keys.json = порядок обхода qase_import_en.json)."""
@@ -1736,11 +1749,20 @@ def _qimport_worker(job,plan):
         triples=_en_cases(job);maps=QI.field_maps();customs=QI.project_custom_fields(code)
         groups=plan.get('groups') or {}  # старый формат диалога: case_key → одна подпапка
         rel={k:([groups[k]] if groups.get(k) else p) for k,_,p in triples}  # путь сьюта внутри папки фичи
-        todo=[(k,c) for k,c,_ in triples if k not in (m.get('cases') or {})]
+        fps=plan.get('fps') or {};replace=bool(plan.get('replace',True));prev=m.get('cases') or {}
+        # Повторный импорт (кейсы правились после импорта — требования изменились, ошибки, доработки):
+        # новые кейсы создаются; изменённые (отпечаток RU-кейса не совпадает с журналом) при «Replace matching test cases»
+        # обновляются в Qase на месте (PATCH /case/{code}/{id}, тот же Qase ID), без него — создаются заново как новые кейсы
+        # (старые остаются в Qase нетронутыми, их ID сохраняются в previous_qase_ids). Неизменённые кейсы не отправляются.
+        # Кейс с Qase ID из выгрузки Qase (поле id) при Replace обновляется по этому ID, без Replace — создаётся новый.
+        todo,upd=[],[]
+        for k,c,_ in triples:
+            if k in prev:
+                if prev[k].get('fp')!=fps.get(k): (upd if replace else todo).append((k,c))
+            elif c.get('id') is not None and replace: upd.append((k,c))
+            else: todo.append((k,c))
         # 1) Все кейсы проверяются ДО первой записи: неизвестное значение поля блокирует импорт целиком.
-        for k,c in todo:
-            if c.get('id') is not None: raise QI.QaseError(f'{k} already exists in Qase (id {c["id"]}); updating existing cases is not supported yet')
-            QI.case_payload(c,maps,customs,0)
+        for k,c in todo+upd: QI.case_payload(c,maps,customs,0)
         # 2) Папки: корневая → фича → дерево сьютов фичи (существующие переиспользуются, порядок = порядок тестирования).
         save(step='creating folders');created=list(m.get('created_suites') or [])
         root,new=QI.ensure_suite(code,QI.ROOT_SUITE,None)
@@ -1750,7 +1772,7 @@ def _qimport_worker(job,plan):
         feat,new=QI.ensure_suite(code,ft,root,desc)
         if new: created.append(ft)
         suites=dict(m.get('suites') or {})  # ' / '.join(путь) → id сьюта
-        need={' / '.join(rel[k][:d]) for k,_ in todo for d in range(1,len(rel[k])+1)}
+        need={' / '.join(rel[k][:d]) for k,_ in todo+[(k,c) for k,c in upd if k in prev] for d in range(1,len(rel[k])+1)}
         for k,_,_ in triples:
             parent=feat
             for d in range(1,len(rel[k])+1):
@@ -1778,8 +1800,21 @@ def _qimport_worker(job,plan):
             adopted=bool(hits)
             qid=hits[0]['id'] if hits else QI.call('POST',f'/case/{code}',body)['id']
             known.add(qid)
-            done[k]={'qase_id':qid,'title':c['title'],'suite':g,'url':QI.case_url(code,qid),**({'adopted':True} if adopted else {})};save(cases=done)
-        save(state='done',step='done',finished_at=now_iso(),errors=[])
+            old=done.get(k) or {};olds=list(old.get('previous_qase_ids') or [])+([old['qase_id']] if old.get('qase_id') and old.get('qase_id')!=qid else [])
+            done[k]={'qase_id':qid,'title':c['title'],'suite':g,'url':QI.case_url(code,qid),'fp':fps.get(k),'imported_at':now_iso(),
+                     **({'adopted':True} if adopted else {}),**({'previous_qase_ids':olds} if olds else {})};save(cases=done)
+        # 4) Обновление изменённых кейсов на месте (Replace matching test cases): тот же Qase ID, новое содержание.
+        for n,(k,c) in enumerate(upd,1):
+            save(step=f'updating cases {n}/{len(upd)}');touch()
+            if k in done:  # кейс создан этим импортом раньше — его папка наша, переносим в актуальную подпапку
+                qid=done[k]['qase_id'];g=' / '.join(rel[k]);body=QI.case_payload(c,maps,customs,suites[g] if g else feat)
+            else:  # кейс пришёл из выгрузки Qase (id) — обновляем содержание, папку не трогаем
+                qid=c['id'];g=None;body=QI.case_payload(c,maps,customs,0);body.pop('suite_id',None)
+            QI.call('PATCH',f'/case/{code}/{qid}',body)
+            old=done.get(k) or {}
+            done[k]={**old,'qase_id':qid,'title':c['title'],'suite':g if g is not None else old.get('suite',''),'url':QI.case_url(code,qid),
+                     'fp':fps.get(k),'updated_at':now_iso(),**({} if k in prev else {'external':True})};save(cases=done)
+        save(state='done',step='done',finished_at=now_iso(),errors=[],last_run={'created':len(todo),'updated':len(upd),'replace':replace})
         print(f'✓ Импорт в Qase: {len(done)} кейсов → {code} / {QI.ROOT_SUITE} / {ft}',flush=True)
     except Exception as e:
         save(state='failed',finished_at=now_iso(),errors=[str(e)[:2000]])
@@ -1815,18 +1850,18 @@ def _start_qase_import(payload):
     try: QI.token()
     except QI.QaseError as e: return {'ok':False,'error':str(e)}
     fp=export_fingerprint(draft,state);path=qimport_path();m=load(path,{})
+    replace=payload.get('replace',True) is not False  # «Replace matching test cases»: по умолчанию изменённые кейсы обновляются на месте
     if m.get('cases'):
         if m.get('fingerprint')==fp and m.get('state')=='done': return {'ok':False,'error':'These test cases are already in Qase'}
-        if m.get('fingerprint')!=fp: return {'ok':False,'error':'Test cases changed after they were imported to Qase. Updating imported cases is not supported yet — nothing was sent.'}
-        if m.get('project')!=code or m.get('feature_title')!=ft:
-            return {'ok':False,'error':f'Import into {m.get("project")} / {m.get("feature_title")} was interrupted. Continue it with the same project and folder.'}
+        if m.get('project')!=code or m.get('feature_title')!=ft:  # и продолжение прерванного, и повторный импорт — в ту же папку
+            return {'ok':False,'error':f'These test cases are already in {m.get("project")} / {m.get("feature_title")}. Import them again into the same project and folder.'}
     else: m={}
     m.update({'state':'running','step':'starting','project':code,'project_title':str(payload.get('project_title') or code)[:200],'feature_title':ft,
-              'groups':groups,'fingerprint':fp,'started_at':now_iso(),'finished_at':None,'errors':[]})
+              'groups':groups,'fingerprint':fp,'replace':replace,'started_at':now_iso(),'finished_at':None,'errors':[]})
     em=load(EXPORT_META,{})  # что QA подтвердил для этого набора кейсов — сохраняется вместе с записью об импорте
     m['confirmed_warnings']={'warnings_sig':em.get('warnings_ack'),'at':em.get('warnings_ack_at'),'items':em.get('acknowledged_items') or em.get('acknowledged_warnings') or []} if em.get('warnings_ack') else None
     write(path,m);job=ACTIVE_JOB  # _qimport['running'] уже захвачен в start_qase_import
-    threading.Thread(target=_qimport_worker,args=(job,{'project':code,'feature_title':ft,'groups':groups}),daemon=True).start()
+    threading.Thread(target=_qimport_worker,args=(job,{'project':code,'feature_title':ft,'groups':groups,'replace':replace,'fps':qimport_fps(draft)}),daemon=True).start()
     return {'ok':True,'qase_import':qimport_status(draft,state,job)}
 
 class Handler(BaseHTTPRequestHandler):

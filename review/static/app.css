@@ -1084,3 +1084,9 @@ textarea[readonly]#qa-comment{background:var(--muted-bg);cursor:not-allowed}
 .ch-compact .ch-tags{margin:0}.ch-compact .ch-tags .tags{display:inline-flex;flex-wrap:wrap;gap:4px;margin:0;padding:0;border:0;background:none}
 .ch-compact .ch-tags .tag{font-size:11px;padding:1px 7px}
 body.density-compact .ch-compact .prop-v{min-height:0}
+.qdlg-check{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer}
+.qdlg-check input{width:16px;height:16px;margin:0}
+.qdlg-act{margin-left:6px;padding:0 6px;border-radius:999px;background:var(--accent-weak);color:var(--text-2);font-size:11px}
+/* Фильтр в правой колонке списка: меню открывается влево, не выходя за край панели (иначе панель прокручивалась вбок и список «сужался») */
+.list-tools .row .pretty-select:last-child .ps-menu{left:auto;right:0}
+.list-tools .ps-menu{max-width:calc(100vw - 24px)}

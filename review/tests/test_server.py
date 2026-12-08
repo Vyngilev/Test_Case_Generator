@@ -542,6 +542,7 @@ class FakeQase:
                 return fake.route(self, method, u.path, q, body)
             def do_GET(self): self.handle_any('GET')
             def do_POST(self): self.handle_any('POST')
+            def do_PATCH(self): self.handle_any('PATCH')
         self.httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.url = f'http://127.0.0.1:{self.httpd.server_address[1]}/v1'
@@ -586,9 +587,13 @@ class FakeQase:
             if self.fail_case_at is not None and len(self.cases) == self.fail_case_at:
                 self.fail_case_at = None; return h.send({'status': False, 'errorMessage': 'Temporary failure'}, 500)
             self.next_id += 1; self.cases.append({'id': self.next_id, 'project': path.split('/')[3], **body}); return ok({'id': self.next_id})
+        if path.startswith('/v1/case/') and method == 'PATCH':  # Update test case: PATCH /case/{code}/{id}
+            cid = int(path.split('/')[4]); hit = next((c for c in self.cases if c['id'] == cid), None)
+            if hit is None: return h.send({'status': False, 'errorMessage': 'Test case not found'}, 404)
+            hit.update(dict(body, isManual=str(body.get('isManual', 1)) == '1')); return ok({'id': cid})
         return h.send({'status': False, 'errorMessage': 'not found'}, 404)
 
-    def writes(self): return [r for r in self.requests if r[0] == 'POST']
+    def writes(self): return [r for r in self.requests if r[0] in ('POST', 'PATCH')]
     def close(self): self.httpd.shutdown(); self.httpd.server_close()
 
 
@@ -666,6 +671,38 @@ class TestQaseImport(TestTranslation):
         self.post('/api/decision', {'index': 0, 'status': 'needs_fix', 'comment': ''})
         self.assertEqual(self.get('/api/data')['qase_import']['state'], 'changed')
         self.assertEqual(len(self.qase.writes()), n)  # повторно ничего не отправлено
+
+    def edit_and_retranslate(self, i, title):
+        c = self.get('/api/data')['draft']['cases'][i]; c['title'] = title
+        self.post('/api/save', {'index': i, 'case': c})
+        q = self.get('/api/data')['qase_import']; self.assertEqual(q['state'], 'changed'); self.assertEqual(q['changed_keys'], [c['case_key']])
+        self.translated()
+
+    def test_reimport_replaces_changed_cases_in_place(self):
+        if self.token != 'test-token' or self.fail_case_at is not None: self.skipTest('base Qase setup only')
+        self.translated(); self.post('/api/qase/import', self.body()); q = self.wait_import()
+        ids = {x['case_key']: x['qase_id'] for x in q['cases']}; n = len(self.qase.cases)
+        self.edit_and_retranslate(0, 'Изменённый заголовок кейса 1')
+        s, j = self.post('/api/qase/import', self.body(project='ST'), ok=False); self.assertEqual(s, 409)  # только тот же проект и папка
+        before = len(self.qase.writes())
+        self.post('/api/qase/import', self.body()); q = self.wait_import(); self.assertEqual(q['state'], 'done', q)
+        sent = self.qase.writes()[before:]
+        self.assertEqual([(r[0], r[1]) for r in sent], [('PATCH', '/v1/case/VALETAX/' + str(ids['K-001']))])  # только изменённый кейс
+        self.assertEqual(len(self.qase.cases), n)  # дубликаты не созданы
+        self.assertEqual({x['case_key']: x['qase_id'] for x in q['cases']}, ids)
+        self.assertEqual((q['changed_keys'], q['last_run']), ([], {'created': 0, 'updated': 1, 'replace': True}))
+        self.assertIs(next(c for c in self.qase.cases if c['id'] == ids['K-001'])['isManual'], True)
+
+    def test_reimport_without_replace_creates_new_case(self):
+        if self.token != 'test-token' or self.fail_case_at is not None: self.skipTest('base Qase setup only')
+        self.translated(); self.post('/api/qase/import', self.body()); q = self.wait_import()
+        old = next(x['qase_id'] for x in q['cases'] if x['case_key'] == 'K-002'); n = len(self.qase.cases)
+        self.edit_and_retranslate(1, 'Изменённый заголовок кейса 2')
+        self.post('/api/qase/import', self.body(replace=False)); q = self.wait_import(); self.assertEqual(q['state'], 'done', q)
+        self.assertEqual(len(self.qase.cases), n + 1)
+        row = next(x for x in q['cases'] if x['case_key'] == 'K-002')
+        self.assertNotEqual(row['qase_id'], old); self.assertEqual(row['previous_qase_ids'], [old])
+        self.assertFalse(any(r[0] == 'PATCH' for r in self.qase.requests))
 
     def test_unknown_value_blocks_before_any_write(self):
         c = self.get('/api/data')['draft']['cases'][2]; c['severity'] = 'blocker'
