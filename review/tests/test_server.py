@@ -579,8 +579,8 @@ class FakeQase:
             off, lim = int(q.get('offset', 0)), min(int(q.get('limit', 10)), 100)
             return ok({'total': len(hits), 'filtered': len(hits), 'count': len(hits[off:off + lim]), 'entities': hits[off:off + lim]})
         if path.startswith('/v1/case/') and method == 'POST':
-            im = body.get('isManual', True); im_s = ('1' if im else '') if isinstance(im, bool) else str(im)
-            if im_s not in ('0', '1'):  # как реальный Qase: проверка строкой (true → "1", false → "") …
+            im = body.get('isManual', 1); im_s = None if isinstance(im, bool) else str(im)
+            if im_s not in ('0', '1'):  # как реальный Qase: JSON true/false отклоняется (422 при импорте 2026-12-08) …
                 return h.send({'status': False, 'errorMessage': 'The selected field value is invalid. Allowed values: 0, 1.'}, 422)
             body = dict(body, isManual=im_s == '1')  # … а хранится boolean: 0 → false = Automated (баг до 2026-12-08)
             if self.fail_case_at is not None and len(self.cases) == self.fail_case_at:
@@ -707,7 +707,7 @@ class TestQaseImportSuites(TestQaseImport):
 
 
 class TestQaseCasePayload(unittest.TestCase):
-    """case_payload: Automation status всегда Manual (isManual true, boolean); Platform пропускается в проекте без этого поля."""
+    """case_payload: Automation status всегда Manual (isManual = 1; true → 422, 0 → Automated); Platform пропускается в проекте без этого поля."""
     def test_payload(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import qase_import as QI
         maps = {'priority': {'high': 1}, 'isManual': {'manual': 0, 'automated': 1}}
@@ -715,11 +715,11 @@ class TestQaseCasePayload(unittest.TestCase):
         c = {'title': 'T', 'priority': 'high', 'automation': 'is-not-automated',
              'custom_fields': [{'title': 'Case Kind', 'value': ['Checklist']}, {'title': 'Platform', 'value': ['Web']}]}
         b = QI.case_payload(c, maps, {'Case Kind': kind, 'Platform': plat}, 7)
-        self.assertEqual((b['isManual'], b['custom_field'], b['suite_id']), (True, {'3': '2', '4': '2'}, 7))
-        self.assertIs(b['isManual'], True)  # boolean, не 0: Qase читает 0 как false → Automated
+        self.assertEqual((b['isManual'], b['custom_field'], b['suite_id']), (1, {'3': '2', '4': '2'}, 7))
+        self.assertIs(type(b['isManual']), int)  # 1, не true (Qase → 422) и не 0 (Qase хранит как false → Automated)
         self.assertNotIn('isToBeAutomated', b)
         self.assertEqual(QI.case_payload(c, maps, {'Case Kind': kind, 'Platform': None}, 7)['custom_field'], {'3': '2'})
-        self.assertEqual(QI.case_payload(dict(c, automation='automated'), maps, {'Case Kind': kind}, 7)['isManual'], True)  # всегда Manual
+        self.assertEqual(QI.case_payload(dict(c, automation='automated'), maps, {'Case Kind': kind}, 7)['isManual'], 1)  # всегда Manual
         with self.assertRaises(QI.QaseError): QI.case_payload(c, maps, {'Case Kind': None, 'Platform': plat}, 7)
         bad = dict(c, custom_fields=[{'title': 'Case Kind', 'value': ['Checklist']}, {'title': 'Platform', 'value': ['iOS']}])
         with self.assertRaises(QI.QaseError): QI.case_payload(bad, maps, {'Case Kind': kind, 'Platform': plat}, 7)
