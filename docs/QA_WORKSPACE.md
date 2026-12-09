@@ -382,6 +382,20 @@ UI поверх backend Stage 6.1; новых страниц, сервисов �
 **Отложено:** происхождение AC (`origin` в `ac.json`: Story AC / Story TODO / Wiki-раздел) — меняет контракт генератора, отдельная задача.
 
 
+## Общие данные для git worktree (2026-12-09)
+
+Проблема: `jobs/`, `output/`, `knowledge/`, `requirements/<TASK>/` не хранятся в git. Фича, созданная в worktree (`.claude/worktrees/...`), оставалась только там: Dashboard из основной папки её не видел, Dashboard из worktree не видел прежние фичи, а при слиянии в main данные не переносились.
+
+Решение: `scripts/shared_data.py`. В linked worktree эти папки (и не отслеживаемые git папки задач `requirements/<TASK>/`) заменяются символическими ссылками на папки основного checkout. Запускается автоматически: хук SessionStart (`.claude/settings.json`), импорт `scripts/_common.py`, старт `review/server.py`, `requirements_review.py`, `wiki_kb.py`, `kb_extract.py`, `ado_images.py`. В основном checkout ничего не делает.
+
+- Данные, уже созданные в worktree, переносятся в основную папку без потерь: отсутствующие там файлы переносятся, одинаковые удаляются, отличающиеся остаются в версии основной папки, а версия worktree сохраняется в `_backups/worktree-merge-<время>/`.
+- Папки задач `requirements/<TASK>/` с файлами в git не трогаются (остаются в ветке).
+- Ссылки игнорируются git (`.gitignore`: `/jobs`, `/output`, `/knowledge`, `/work_archive`, `requirements/*`).
+- Проверка: `python3 scripts/shared_data.py --check`; отключение: `QA_SHARED_DATA=0`; другая папка данных: `QA_SHARED_ROOT=<путь>`.
+- Dashboard можно запускать из любой рабочей копии — список фич один и тот же. Одновременно работает только один сервер (порт 8765).
+
+Тесты: `python3 -m unittest discover -s review/tests -p 'test_shared_data.py'` (временный git-репозиторий с worktree).
+
 ## Инварианты при изменении кода Dashboard
 
 - `review/static/logic.js` содержит чистую логику без DOM. Функция `validCase()` в ней должна совпадать с `valid_case()` в `review/server.py`; меняйте обе реализации в одном изменении.

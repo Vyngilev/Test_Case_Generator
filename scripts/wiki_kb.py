@@ -31,6 +31,9 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'scripts'))
+from shared_data import ensure as _ensure_shared, to_rel as _to_rel  # noqa: E402  (одно место данных для worktree)
+_ensure_shared(ROOT)
 KB = ROOT / 'knowledge'
 RAW = KB / '_raw'
 REPO = RAW / 'wiki_repo'

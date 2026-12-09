@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Validate and merge a Requirements Review run without generating test cases."""
 from __future__ import annotations
-import argparse, hashlib, json, os, re, time
+import argparse, hashlib, json, os, re, sys, time
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+from shared_data import ensure as _ensure_shared  # noqa: E402  (одно место данных для worktree)
+_ensure_shared(ROOT)
 JOB_ID_RE=re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}')
 TYPES={'discrepancy','missing_requirement','ambiguity','untestable_requirement','missing_scenario','scope_clarification','dependency','risk'}
 SEVERITIES={'blocking','major','minor'}

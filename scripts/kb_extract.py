@@ -6,7 +6,12 @@
 """
 import argparse
 import re
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from shared_data import ensure as _ensure_shared  # noqa: E402  (knowledge/ общая для worktree)
+_ensure_shared(Path(__file__).resolve().parents[1])
 
 
 # Раздел «Изменения Wiki …», который добавляется в конспект при его обновлении.

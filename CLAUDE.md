@@ -46,6 +46,7 @@ After scope confirmation—or when the user explicitly requests the full pipelin
 Repository-specific orchestration:
 - `scripts/prepare.py` accepts a requirement file. If source material is in a folder, first create a traceable consolidated requirement file with exact AC wording and source references.
 - For concurrent features, select/create the Dashboard workspace and use one `FEATURE-ID` consistently: pass `--job FEATURE-ID` (or `QA_JOB`) to scripts and both agent prompts. Artifacts belong under `jobs/<FEATURE-ID>/`; never mix jobs.
+- **One place for QA data.** `jobs/`, `output/`, `knowledge/`, `work_archive/` and untracked `requirements/<TASK>/` always live in the main checkout. In a git worktree `scripts/shared_data.py` (run by the SessionStart hook, `_common.py`, `review/server.py`) replaces them with symlinks to the main checkout, so features created in any worktree appear in the one Dashboard and survive the merge to main. Write task data through the worktree paths (`requirements/<TASK>/`, `jobs/<ID>/`); never copy jobs between checkouts by hand. Check: `python3 scripts/shared_data.py --check`.
 - Delegate generation to `.claude/agents/test-case-generator.md` and independent review to `.claude/agents/test-case-reviewer.md`. The Test Case Plan is reviewed before full case generation. Apply at most one targeted correction round; unresolved findings go to human review.
 - Preserve the existing compact case schema and Dashboard contract. Python scripts build and validate Qase output.
 

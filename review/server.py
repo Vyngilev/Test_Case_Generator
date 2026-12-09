@@ -8,6 +8,10 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 import json, copy, os, re, shutil, sys, threading, webbrowser, hashlib, hmac, tempfile, time
 ROOT=Path(__file__).resolve().parents[1]
+# В git worktree jobs/, output/, knowledge/, requirements/<TASK>/ — ссылки на основной checkout: все фичи в одном месте.
+sys.path.append(str(ROOT/'scripts'))
+from shared_data import ensure as _ensure_shared
+_ensure_shared(ROOT)
 JOBS_ROOT=ROOT/'jobs'
 JOBS_INDEX=JOBS_ROOT/'index.json'
 ACTIVE_JOB_FILE=JOBS_ROOT/'active.json'
