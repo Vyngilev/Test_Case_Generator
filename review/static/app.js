@@ -1952,11 +1952,11 @@
   function openImport() {
     const q = S.data.qase_import || {}, qi = L.qaseImportView(q);
     const resume = qi.failed && (q.cases || []).length;
-    // Повторный импорт (кейсы правились после импорта): та же папка в том же проекте, изменённые кейсы по умолчанию обновляются на месте.
+    // Повторный импорт (кейсы правились после импорта): та же папка в том же проекте; обновлять ли кейсы на месте — выбор QA (Replace matching).
     const again = qi.changed && L.progress(cases(), reviews()).allApproved && !(S.data.requirements_gate || {}).blocked;
     S.qi = { open: true, step: qi.imported || (qi.changed && !again) ? 'result' : qi.running ? 'importing' : 'setup', projects: null, error: '',
       project: q.project || '', projectTitle: q.project_title || '', feature: q.feature_title || defaultFeatureTitle(),
-      groups: Object.assign({}, q.groups || {}), resume: resume || again, again, replace: q.replace !== false }; // подпапки пока не задаются в окне (отдельная фича); при продолжении — как в прерванном импорте
+      groups: Object.assign({}, q.groups || {}), resume: resume || again, again, replace: resume ? q.replace === true : false }; // Replace matching выключен по умолчанию (2026-12-09); прерванный импорт продолжается с прежним выбором // подпапки пока не задаются в окне (отдельная фича); при продолжении — как в прерванном импорте
     let d = $('qdlg');
     if (!d) { d = document.createElement('dialog'); d.id = 'qdlg'; d.className = 'cdlg qdlg'; d.setAttribute('aria-labelledby', 'qdlg-title');
       d.addEventListener('cancel', e => { e.preventDefault(); closeImport(); });
