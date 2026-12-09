@@ -42,3 +42,8 @@
 
 ## 2026-12-09: одно место для данных QA
 - `scripts/shared_data.py`: в git worktree `jobs/`, `output/`, `knowledge/`, `work_archive/`, `requirements/<TASK>/` — ссылки на основной checkout; все фичи видны в одном Dashboard и не теряются при слиянии в main. Подробности: `docs/QA_WORKSPACE.md` → «Общие данные для git worktree».
+
+## 2026-12-09: Fix all with AI и лоадер обновления кейсов
+- **Fix all with AI (N):** когда все кейсы просмотрены (Pending = 0), а часть в Needs Fix, кнопка Approve & Next заменяется на «✦ Fix all with AI (N)». AI исправляет кейсы Needs Fix по очереди, каждый по своему QA-комментарию (тот же конвейер Fix with AI: генератор → lint → AI Reviewer → запись). Без комментария запуск не начинается — Dashboard откроет кейс, где его надо написать. API: `POST /api/qa_fix` `action=batch_start|batch_stop|batch_dismiss`, состояние — `/api/data` → `qa_fix.batch`. Ошибка одного кейса не останавливает остальные; «Stop after this test case» останавливает после текущего.
+- **Лоадер:** пока идёт Fix all with AI или Apply & Update Test Cases, страница закрыта оверлеем с прогрессом (кейс X из N / шаг обновления, время). По окончании данные обновляются сами: список фильтруется на Pending, открывается первый изменённый кейс, итог — в карточке «Review N test cases». Ничего не утверждается и не отправляется в Qase; Gate держит экспорт до Approve QA.
+- Тесты: `review/tests/test_qa_fix_batch.py` (предусловия, порядок, ошибка одного кейса, блокировки и остановка).

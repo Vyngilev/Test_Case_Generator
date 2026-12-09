@@ -149,6 +149,7 @@ def busy_operation():
     if q: return f"Qase import ({q})"
     if t: return f"translation ({t})"
     if b: return 'Fix with AI' if b.get('kind')=='qa_fix' else f"Apply & Update Test Cases ({b.get('issue')})"
+    if qa_batch_running(): return 'Fix all with AI'  # между кейсами пакета _ba свободен, но пакет нельзя прерывать
     return None
 
 def closing_error():
@@ -1490,6 +1491,7 @@ def qa_fix_gate(job=None):
     P=ba_paths(job or ACTIVE_JOB);doc=qa_runs(P);reasons=[]
     draft=load(P['draft'],{'cases':[]});rv=(load(P['state'],{'reviews':{}}).get('reviews') or {})
     cases={ckey(c,i):c for i,c in enumerate(draft.get('cases') or [])}
+    if qa_batch_running() and _qbatch['cur'].get('job')==(job or ACTIVE_JOB): reasons.append('Fix all with AI is running')
     for r in doc['runs']:
         if isinstance(r,dict) and r.get('status')=='running': reasons.append(f"{r.get('key')}: Fix with AI is running")
     for r in qa_unresolved(doc):
@@ -1509,7 +1511,7 @@ def qa_fix_status(key=None,history=False):
     for r in runs:
         latest[r.get('key')]=r
         hist.setdefault(r.get('key'),[]).append(qa_run_summary(r))
-    out={'running':run,'latest':latest,'history':hist,'unresolved':[r.get('run_id') for r in qa_unresolved(doc,key)],'gate':qa_fix_gate()}
+    out={'running':run,'latest':latest,'history':hist,'unresolved':[r.get('run_id') for r in qa_unresolved(doc,key)],'gate':qa_fix_gate(),'batch':qa_batch_status()}
     if history: out['runs']=list(reversed(runs))[:200]
     return out
 
@@ -1526,6 +1528,9 @@ def qa_run_summary(r):
 def qa_fix_action(payload):
     action=payload.get('action') or 'start'
     if action=='cancel': return cancel_qa_fix(payload)
+    if action=='batch_start': return qa_batch_start(payload)
+    if action=='batch_stop': return qa_batch_stop(payload)
+    if action=='batch_dismiss': return qa_batch_dismiss(payload)
     if action not in ('start','retry'): return 400,{'error':'action must be start, retry or cancel'}
     retry=action=='retry'
     with _data_lock:
@@ -1536,6 +1541,8 @@ def qa_fix_action(payload):
             prev=next((r for r in doc['runs'] if isinstance(r,dict) and r.get('request_id')==rid),None)
             if prev: return 200,{'ok':True,'already':True,'reason':'request_id','ai_called':False,'run':prev}
         if closing_error(): return 409,{'error':closing_error(),'saved':False,'ai_called':False}
+        if qa_batch_running() and not str(rid or '').startswith(_qbatch['cur']['batch_id']+':'):
+            return 409,{'error':'Fix all with AI is running. Wait until it finishes. Nothing was saved.','saved':False,'ai_called':False}
         if _ba['running']:
             what=f"Fix with AI ({_ba['running'].get('key')})" if _ba['running'].get('kind')=='qa_fix' else f"BA Update ({_ba['running'].get('issue')})"
             return 409,{'error':f'Another test case update is running: {what}. Wait until it finishes. Nothing was saved.','saved':False,'ai_called':False}
@@ -1690,6 +1697,102 @@ def _qa_fix_worker(job,run_id):
         fail([str(e)])
     finally:
         if _ba['running'] and _ba['running'].get('run_id')==run_id: _ba['running']=None
+        touch()
+
+# ---------------- Fix all with AI (пакетный QA FIX, 2026-12-09) ----------------
+# Когда все кейсы просмотрены (Pending = 0), а часть в Needs Fix: Fix with AI по очереди для каждого такого кейса
+# с его сохранённым комментарием QA. Каждый кейс — обычный запуск QA FIX (qa_fix_action → _qa_fix_worker: те же проверки,
+# lint, Reviewer, транзакция, история qa_fixes.json). Исправленный кейс → Pending (QA проверяет и одобряет заново);
+# пакет ничего не одобряет. Пока пакет идёт, переключение фичи, остановка и перезапуск сервера отклоняются (busy_operation).
+_qbatch={'cur':None}   # {'batch_id','job','keys','results':{key:{status,run_id,error}},'current','state','started_at','finished_at','stop'}
+QB_RUNNING='running'
+
+def needs_fix_targets(job):
+    """Кейсы в Needs Fix (с сохранённым комментарием QA) и число непросмотренных (Pending) кейсов фичи."""
+    P=ba_paths(job);draft=load(P['draft'],{'cases':[]});rv=(load(P['state'],{'reviews':{}}).get('reviews') or {})
+    out=[];pending=0
+    for i,c in enumerate(draft.get('cases') or []):
+        k=ckey(c,i);rec=rv.get(k) or {};st=effective_review(c,rec,job).get('status','pending')
+        if st=='needs_fix': out.append({'index':i,'key':k,'title':c.get('title'),'comment':str(rec.get('comment') or '').strip()})
+        elif st!='approved': pending+=1
+    return out,pending
+
+def qa_batch_status(job=None):
+    b=_qbatch['cur']
+    if not b or b.get('job')!=(job or ACTIVE_JOB): return None
+    return {k:(copy.deepcopy(v) if isinstance(v,(dict,list)) else v) for k,v in b.items()}
+
+def qa_batch_running():
+    b=_qbatch['cur'];return bool(b and b.get('state')==QB_RUNNING)
+
+def qa_batch_start(payload):
+    with _data_lock:
+        recover_ba_updates()
+        if closing_error(): return 409,{'error':closing_error(),'ai_called':False}
+        if qa_batch_running(): return 409,{'error':'Fix all with AI is already running. Wait until it finishes.','batch':qa_batch_status()}
+        if _ba['running']:
+            what=f"Fix with AI ({_ba['running'].get('key')})" if _ba['running'].get('kind')=='qa_fix' else f"BA Update ({_ba['running'].get('issue')})"
+            return 409,{'error':f'Another test case update is running: {what}. Wait until it finishes.','ai_called':False}
+        if _translate['running'] or _qimport['running']: return 409,{'error':'Translation or Qase import is running. Try again when it finishes.','ai_called':False}
+        targets,pending=needs_fix_targets(ACTIVE_JOB)
+        if not targets: return 409,{'error':'No test cases in Needs Fix.','ai_called':False}
+        if pending: return 409,{'error':f'Review all test cases first: {pending} still Pending.','pending':pending,'ai_called':False}
+        want=payload.get('keys')
+        if isinstance(want,list) and sorted(map(str,want))!=sorted(t['key'] for t in targets):
+            return 409,{'error':'The list of Needs Fix test cases changed (another tab). Reload the page.','stale':True,'ai_called':False}
+        missing=[t['key'] for t in targets if not t['comment']]
+        if missing: return 400,{'error':'Write a QA comment for every Needs Fix test case: it tells the AI what to fix. Missing: '+', '.join(missing),'missing_comment':missing,'ai_called':False}
+        P=ba_paths(ACTIVE_JOB);unresolved=[t['key'] for t in targets if qa_unresolved(qa_runs(P),t['key'])]
+        if unresolved: return 409,{'error':'Previous Fix with AI ended with an error for: '+', '.join(unresolved)+'. Open the test case and click Retry or Cancel first.','unresolved':unresolved,'ai_called':False}
+        if not COMPACT.exists(): return 409,{'error':'work/cases_compact.json not found: Fix with AI keeps cases.json and cases_compact.json in sync.','ai_called':False}
+        if not claude_bin(): return 409,{'error':'Claude Code CLI (claude) not found. Install Claude Code to run Fix with AI.','ai_called':False}
+        bid='qb-'+time.strftime('%Y%m%d%H%M%S')+'-'+os.urandom(3).hex()
+        _qbatch['cur']={'batch_id':bid,'job':ACTIVE_JOB,'keys':[t['key'] for t in targets],'results':{},'current':None,'state':QB_RUNNING,
+                        'started_at':now_iso(),'finished_at':None,'stop':False}
+    print(f'▶ Fix all with AI {bid}: {len(targets)} test case(s) — {", ".join(t["key"] for t in targets)}',flush=True)
+    threading.Thread(target=_qa_batch_worker,args=(bid,),daemon=True).start()
+    return 200,{'ok':True,'batch':qa_batch_status()}
+
+def qa_batch_stop(payload):
+    b=_qbatch['cur']
+    if not b or b.get('job')!=ACTIVE_JOB or b.get('state')!=QB_RUNNING: return 409,{'error':'Fix all with AI is not running.'}
+    if payload.get('batch_id') and payload['batch_id']!=b['batch_id']: return 409,{'error':'This Fix all with AI run has already finished. Reload the page.'}
+    b['stop']=True
+    return 200,{'ok':True,'batch':qa_batch_status()}
+
+def qa_batch_dismiss(payload):
+    b=_qbatch['cur']
+    if b and b.get('job')==ACTIVE_JOB and b.get('state')!=QB_RUNNING: _qbatch['cur']=None
+    return 200,{'ok':True}
+
+def _qa_batch_worker(bid):
+    b=_qbatch['cur'];job=b['job']
+    def res(key,**f): b['results'][key]=f;touch()
+    try:
+        for key in b['keys']:
+            if b.get('stop'): break
+            if ACTIVE_JOB!=job: b['stop']=True;break
+            b['current']=key;touch()
+            with _data_lock:
+                targets,_=needs_fix_targets(job);t=next((x for x in targets if x['key']==key),None)
+                if t is None: res(key,status='skipped',error='No longer in Needs Fix (QA changed the decision).');continue
+                if not t['comment']: res(key,status='skipped',error='The QA comment was removed.');continue
+                cur=load(DRAFT,{'cases':[]})['cases'][t['index']]
+                code,r=qa_fix_action({'action':'start','index':t['index'],'key':key,'base_fingerprint':case_fingerprint(cur),'comment':t['comment'],'request_id':f'{bid}:{key}'})
+            if code!=200: res(key,status='failed',error=str(r.get('error') or 'Fix with AI did not start')[:400]);continue
+            run=r.get('run') or {}
+            if r.get('already'): res(key,status=run.get('status') or 'no_changes',run_id=run.get('run_id'),error='This comment was already processed for this version — the AI was not called again.');continue
+            rid=run.get('run_id')
+            while (_ba['running'] or {}).get('run_id')==rid: time.sleep(0.5)
+            fin=next((x for x in qa_runs(ba_paths(job))['runs'] if isinstance(x,dict) and x.get('run_id')==rid),{})
+            res(key,status=fin.get('status') or 'failed',run_id=rid,error='; '.join(fin.get('errors') or [])[:400] or None)
+    except Exception as e:
+        print(f'✗ Fix all with AI {bid}: {e}',flush=True)
+        b['error']=str(e)[:400]
+    finally:
+        b['current']=None;b['state']='stopped' if b.get('stop') and len(b['results'])<len(b['keys']) else 'done';b['finished_at']=now_iso()
+        ok=sum(1 for v in b['results'].values() if v.get('status') in ('completed','partial'))
+        print(f'■ Fix all with AI {bid}: {b["state"]} — changed {ok} of {len(b["keys"])}. В Qase ничего не отправлено.',flush=True)
         touch()
 
 # ---------------- Импорт в Qase (Import to Qase, шаг 2) ----------------

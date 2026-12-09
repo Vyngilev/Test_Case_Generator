@@ -760,13 +760,122 @@
       try { await reload(); } catch (e) { /* сервер недоступен — следующая попытка */ }
       if (qfRun()) { qfLive(); pollQaFix(); return; }
       const done = qfWatch; qfWatch = null;
-      if (done) {
+      if (done && !qbData()) {
         const n = indexOfKey(done.key), l = n >= 0 ? qfLatest(n) : null, v = l && l.run_id === done.run_id ? L.qaFixView(l, F()) : null;
         if (v) toast(done.key + ': ' + v.title + (v.counts ? ' — ' + L.qaFixSummary(v.counts) + (v.unapplied.length ? ', ' + plural(v.unapplied.length, 'request') + ' not applied' : '') + '. Review and approve it.' : '.'), v.unresolved ? 'error' : 'success', 10000);
       }
       render();
     }, 1500);
   }
+  // ---------------- Fix all with AI (пакетный QA FIX, 2026-12-09) ----------------
+  // Кнопка заменяет Approve & Next, когда Pending = 0 и есть кейсы в Needs Fix. Сервер запускает Fix with AI по очереди
+  // для каждого такого кейса (qa_fix_action), состояние пакета — /api/data → qa_fix.batch. Пока пакет идёт — оверлей с прогрессом
+  // (редактирование закрыто); по окончании данные перезагружаются, список показывает кейсы в Pending, открыт первый исправленный.
+  const qbData = () => qfData().batch || null;
+  const qbRunning = () => { const b = qbData(); return !!(b && b.state === 'running'); };
+  const QB_PHASE = { generating: 'AI is rewriting the test case', validating: 'Checking the change (lint)', reviewing: 'AI Reviewer is checking the change', saving: 'Saving the test case' };
+  const QB_DONE = { completed: 'Fixed', partial: 'Partly fixed', no_changes: 'No changes needed', conflict: 'Conflict — not changed', failed: 'Failed — not changed', skipped: 'Skipped', cancelled: 'Cancelled' };
+  const needsFixIdx = () => cases().map((_, i) => i).filter(i => statusOf(i) === 'needs_fix');
+  const showFixAll = () => { const c = L.counts(cases(), reviews()); return !qbRunning() && c.pending === 0 && c.needs_fix > 0; };
+
+  async function fixAll() {
+    if (S.busy || qbRunning()) return;
+    if (dirtyIndexes().length) { toast('Save or discard your unsaved edits first.', 'error', 8000); return; }
+    const list = needsFixIdx();
+    if (!list.length) return;
+    const missing = list.filter(i => !savedComment(i).trim());
+    if (missing.length) {
+      const go = await confirmDialog({ title: 'Add QA comments first', icon: 'check', note: 'Fix with AI changes a test case by its QA comment. Write what to fix in Review → QA Comment and save it for:',
+        items: missing.map(i => keyOf(i) + ' — ' + (cases()[i].title || '')), confirmLabel: 'Open ' + keyOf(missing[0]) });
+      if (go) {
+        await selectCase(missing[0]);
+        const r = $('sec-review'); if (r) r.scrollIntoView({ block: 'center' });
+        const t = $('qa-comment'); if (t) t.focus(); else { const b = document.querySelector('[data-act="cmt-open"]'); if (b) b.click(); }
+      }
+      return;
+    }
+    const ok = await confirmDialog({ title: 'Fix all with AI?', icon: 'check',
+      note: 'AI updates ' + plural(list.length, 'test case') + ' in Needs Fix one by one, each by its QA comment. It can take a few minutes; the page shows the progress and updates by itself. Changed test cases return to Pending for your review — nothing is approved or sent to Qase.',
+      items: list.map(i => keyOf(i) + ': ' + savedComment(i).trim().slice(0, 160)), confirmLabel: 'Fix all with AI' });
+    if (!ok) return;
+    S.busy = true; render();
+    try { await api('qa_fix', { action: 'batch_start', keys: list.map(keyOf) }); qbSeen = null; }
+    catch (e) { toast('Fix all with AI not started: ' + e.message, 'error', 12000); }
+    finally { S.busy = false; }
+    try { await reload(); } catch (e) { /* */ }
+    render();
+  }
+  async function fixAllStop() {
+    const b = qbData(); if (!b) return;
+    try { await api('qa_fix', { action: 'batch_stop', batch_id: b.batch_id }); toast('Stopping after the current test case…', 'success'); } catch (e) { toast(e.message, 'error', 8000); }
+    try { await reload(); } catch (e) { /* */ }
+    render();
+  }
+  async function fixAllDismiss() {
+    try { await api('qa_fix', { action: 'batch_dismiss' }); } catch (e) { /* только скрыть итог */ }
+    if (S.data && S.data.qa_fix) S.data.qa_fix.batch = null;
+    renderBatch();
+  }
+  /** Оверлей «Fix all with AI»: идёт — лоадер с прогрессом по кейсам; закончено — итог (не блокирует, закрывается). */
+  function renderBatch() {
+    let o = $('qb-overlay');
+    const b = qbData();
+    if (!b || !S.data) { if (o) o.remove(); return; }
+    if (!o) { o = document.createElement('div'); o.id = 'qb-overlay'; document.body.append(o); }
+    const running = b.state === 'running', res = b.results || {}, run = qfRun();
+    const n = b.keys.length, done = Object.keys(res).length;
+    const changed = b.keys.filter(k => ['completed', 'partial'].includes((res[k] || {}).status));
+    const bad = b.keys.filter(k => ['failed', 'conflict'].includes((res[k] || {}).status));
+    const row = k => {
+      const r = res[k], cur = running && b.current === k, title = (cases()[indexOfKey(k)] || {}).title || '';
+      const st = r ? r.status : cur ? 'running' : 'waiting';
+      const ico = cur ? '<span class="rq-spin" aria-hidden="true"></span>' : r ? (['completed', 'partial'].includes(st) ? '✓' : st === 'no_changes' || st === 'skipped' ? '–' : '✗') : '○';
+      const txt = cur ? (QB_PHASE[(run && run.key === k && run.phase) || 'generating'] || 'Working') + '…' : r ? (QB_DONE[st] || st) : 'Waiting';
+      return '<li class="qb-row qb-' + esc(st) + '"><span class="qb-ico">' + ico + '</span><span class="qb-key mono">' + esc(k) + '</span><span class="qb-title">' + esc(title) + '</span><span class="qb-st">' + esc(txt) + '</span>' +
+        (r && r.error && !['completed', 'partial'].includes(st) ? '<span class="qb-err">' + esc(r.error) + '</span>' : '') + '</li>';
+    };
+    const pct = Math.round((done / Math.max(1, n)) * 100);
+    o.className = 'qb-overlay' + (running ? ' qb-blocking' : ' qb-summary');
+    o.innerHTML = '<div class="qb-card" role="' + (running ? 'alertdialog' : 'status') + '" aria-live="polite" aria-label="Fix all with AI">' +
+      '<div class="qb-head">' + (running ? '<span class="qb-spin" aria-hidden="true"></span>' : '<span class="qb-done-ico" aria-hidden="true">' + (bad.length ? '!' : '✓') + '</span>') +
+        '<div class="qb-htext"><h2>' + (running ? 'Fix with AI is updating test cases' : b.state === 'stopped' ? 'Fix all with AI stopped' : 'Fix all with AI finished') + '</h2>' +
+        '<p class="small">' + (running ? 'Test case ' + Math.min(done + 1, n) + ' of ' + n + ' · <span id="qb-elapsed"></span>. Editing is paused until it finishes — the page updates by itself.'
+          : plural(changed.length, 'test case') + ' changed' + (bad.length ? ', ' + bad.length + ' not changed (see below)' : '') + '. Changed test cases are in <b>Pending</b> — review and approve them.') + '</p></div></div>' +
+      '<div class="qb-bar" aria-hidden="true"><i style="width:' + pct + '%"></i></div>' +
+      '<ol class="qb-list">' + b.keys.map(row).join('') + '</ol>' +
+      '<div class="qb-foot">' + (running ? '<span class="small muted">Nothing is approved or sent to Qase.</span><span class="grow"></span><button class="btn sm" data-qb="stop"' + (b.stop ? ' disabled' : '') + '>' + (b.stop ? 'Stopping after this test case…' : 'Stop after this test case') + '</button>'
+        : '<span class="grow"></span><button class="btn sm" data-qb="close">Close</button>' + (changed.length ? '<button class="btn sm primary" data-qb="review">Review ' + plural(changed.length, 'changed test case') + '</button>' : '')) + '</div></div>';
+    o.querySelectorAll('[data-qb]').forEach(x => x.addEventListener('click', () => {
+      const a = x.dataset.qb;
+      if (a === 'stop') fixAllStop();
+      else if (a === 'close') fixAllDismiss();
+      else if (a === 'review') { const i = indexOfKey(changed[0]); fixAllDismiss(); S.filters.status = 'pending'; if (i >= 0) selectCase(i); render(); }
+    }));
+    qbTick();
+  }
+  function qbTick() { const e = $('qb-elapsed'), b = qbData(); if (e && b && b.started_at) e.textContent = fmtDur((Date.now() - Date.parse(b.started_at)) / 1000); }
+  let qbPollT = 0, qbSeen = null;
+  function pollQaBatch() {
+    const b = qbData();
+    if (b && b.state === 'running') qbSeen = b.batch_id;
+    if (qbPollT || !qbRunning()) return;
+    qbPollT = setTimeout(async () => {
+      qbPollT = 0;
+      try { await reload(); } catch (e) { /* сервер недоступен — следующая попытка */ }
+      const nb = qbData();
+      if (!qbRunning() && nb && nb.batch_id === qbSeen) {
+        // Готово: показать кейсы, доступные для ревью — фильтр Pending, открыт первый исправленный
+        qbSeen = null;
+        const ch = nb.keys.filter(k => ['completed', 'partial'].includes(((nb.results || {})[k] || {}).status));
+        if (ch.length) { S.filters.status = 'pending'; const i = indexOfKey(ch[0]); if (i >= 0) { S.selected = i; S.ws = {}; } }
+        toast('Fix all with AI finished: ' + plural(ch.length, 'test case') + ' changed and ready for your review.', ch.length ? 'success' : 'error', 10000);
+        render(); return;
+      }
+      renderBatch(); renderList(); renderActions(); pollQaBatch();
+    }, 1500);
+  }
+  setInterval(qbTick, 1000);
+
   /** Во время работы: обновить только панель, список и кнопки (без перерисовки полей, в которых QA может печатать). */
   function qfLive() {
     const i = S.selected, p = $('qf-panel');
@@ -1022,7 +1131,9 @@
       '<div class="ab-right"><button class="btn" data-act="prev"' + (prev == null || S.busy ? ' disabled' : '') + ' title="Previous (Alt+↑)" aria-label="Previous">←<span class="ab-t"> Previous</span></button>' +
       '<button class="btn" id="btn-save" data-act="save" title="' + (lock ? 'Fix with AI is running for this test case' : 'Ctrl/⌘+S') + '"' + (lock ? ' disabled' : '') + '>Save changes</button>' +
       '<span class="ab-gap"></span><button class="btn danger" data-act="needs-fix" aria-pressed="' + (st === 'needs_fix') + '"' + b + ' title="Mark: the test case needs rework">' + (st === 'needs_fix' ? '✗ Needs Fix' : 'Needs Fix') + '</button>' +
-      '<button class="btn success" data-act="approve-next" aria-pressed="' + (st === 'approved') + '"' + (errs.length || S.busy || lock ? ' disabled' : '') + ' title="' + esc(lock ? 'Fix with AI is running for this test case' : errs.length ? 'Fix validation errors first: ' + errs.join('; ') : 'Save the Approved decision and open the next test case') + '">' + (st === 'approved' ? '✓ Approved · Next' : 'Approve &amp; Next') + '</button>' +
+      (showFixAll() && !dirty(i)
+        ? '<button class="btn primary qb-btn" data-act="fix-all"' + (S.busy || baRunning() || qfRun() ? ' disabled' : '') + ' title="All test cases are reviewed. Let AI fix every Needs Fix test case by its QA comment; changed test cases return to Pending for your review.">✦ Fix all with AI (' + L.counts(cases(), reviews()).needs_fix + ')</button>'
+        : '<button class="btn success" data-act="approve-next" aria-pressed="' + (st === 'approved') + '"' + (errs.length || S.busy || lock || qbRunning() ? ' disabled' : '') + ' title="' + esc(lock ? 'Fix with AI is running for this test case' : errs.length ? 'Fix validation errors first: ' + errs.join('; ') : 'Save the Approved decision and open the next test case') + '">' + (st === 'approved' ? '✓ Approved · Next' : 'Approve &amp; Next') + '</button>') +
       '<span class="ab-gap"></span><button class="btn" data-act="next"' + (next == null || S.busy ? ' disabled' : '') + ' title="Next (Alt+↓)" aria-label="Next"><span class="ab-t">Next </span>→</button></div>';
     renderSaveState();
   }
@@ -1325,8 +1436,8 @@
     btn.disabled = true;
     try {
       const r = await api('requirements_apply', body);
-      delete S.rqEdit[id]; S.rqOpen[id] = true; await reload(); renderOverview(); renderQuestions();
-      toast(r.already ? id + ': this resolution is already applied to test cases.' : id + ': updating test cases… You can keep working.', 'success');
+      delete S.rqEdit[id]; S.rqOpen[id] = true; await reload(); renderOverview(); renderQuestions(); renderBaOverlay();
+      if (r.already) toast(id + ': this resolution is already applied to test cases.', 'success');
       pollBaUpdate();
     } catch (err) {
       btn.disabled = false;
@@ -1334,21 +1445,78 @@
       toast((err.data && err.data.errors || [err.message]).join('\n'), 'error', 8000);
     }
   }
-  let baPoll = 0;
+  // Лоадер Apply & Update Test Cases (2026-12-09): пока AI обновляет кейсы по решению BA — блокирующий оверлей с шагами;
+  // по окончании — итог (изменённые / новые кейсы) и переход к ним в Test Cases (фильтр Pending).
+  let baDone = null;
+  const BA_STEPS = ['preparing', 'generating', 'validating', 'reviewing', 'saving'];
+  function renderBaOverlay() {
+    let o = $('ba-overlay');
+    const run = S.data && S.data.ba_update && S.data.ba_update.running;
+    if (!run && !baDone) { if (o) o.remove(); return; }
+    if (!o) { o = document.createElement('div'); o.id = 'ba-overlay'; document.body.append(o); }
+    let html;
+    if (run) {
+      const g = questions().find(x => x.id === run.issue), tu = g ? L.testUpdateView(g) : null, step = (tu && tu.step) || 'preparing';
+      const at = BA_STEPS.indexOf(step), started = g && g.test_update && g.test_update.started_at;
+      o.className = 'qb-overlay qb-blocking';
+      html = '<div class="qb-card" role="alertdialog" aria-live="polite" aria-label="Updating test cases">' +
+        '<div class="qb-head"><span class="qb-spin" aria-hidden="true"></span><div class="qb-htext"><h2>Updating test cases by ' + esc(run.issue) + '</h2>' +
+        '<p class="small">' + esc(g ? g.title || '' : '') + '</p><p class="small">' + (started ? '<span id="ba-elapsed" data-since="' + esc(started) + '"></span> · ' : '') + 'Editing is paused until it finishes — the page updates by itself.</p></div></div>' +
+        '<div class="qb-bar" aria-hidden="true"><i style="width:' + Math.round((Math.max(0, at) / BA_STEPS.length) * 100) + '%"></i></div>' +
+        '<ol class="qb-list">' + BA_STEPS.map((s, n) => {
+          const st = n < at ? 'completed' : n === at ? 'running' : 'waiting';
+          return '<li class="qb-row qb-' + st + '"><span class="qb-ico">' + (st === 'running' ? '<span class="rq-spin" aria-hidden="true"></span>' : st === 'completed' ? '✓' : '○') + '</span><span class="qb-title">' + esc(L.BA_STEP_LABEL[s] || s) + '</span></li>';
+        }).join('') + '</ol>' +
+        '<div class="qb-foot"><span class="small muted">Changed test cases return to Pending. Nothing is approved or sent to Qase.</span></div></div>';
+    } else {
+      const d = baDone, keys = [...d.changed, ...d.created], bad = d.state === 'failed';
+      o.className = 'qb-overlay qb-summary';
+      const row = (k, kind) => '<li class="qb-row qb-completed"><span class="qb-ico">✓</span><span class="qb-key mono">' + esc(k) + '</span><span class="qb-title">' + esc((cases()[indexOfKey(k)] || {}).title || '') + '</span><span class="qb-st">' + kind + '</span></li>';
+      html = '<div class="qb-card" role="status" aria-live="polite" aria-label="Test case update finished">' +
+        '<div class="qb-head"><span class="qb-done-ico' + (bad ? ' qb-bad' : '') + '" aria-hidden="true">' + (bad ? '!' : '✓') + '</span><div class="qb-htext"><h2>' + esc(d.id) + ': ' +
+        (bad ? 'test case update failed' : keys.length ? 'test cases updated' : 'no test case changes needed') + '</h2><p class="small">' +
+        (bad ? 'Test cases were not changed. ' + esc((d.errors || []).slice(0, 2).join('; ')) : keys.length ? d.changed.length + ' changed, ' + d.created.length + ' new — they are in <b>Pending</b>, review and approve them.' : d.aiNoChanges ? 'AI found nothing to change. Confirm it in the Requirements Review card.' : 'See the Requirements Review card for details.') + '</p></div></div>' +
+        (keys.length ? '<ol class="qb-list">' + d.changed.map(k => row(k, 'Changed')).join('') + d.created.map(k => row(k, 'New')).join('') + '</ol>' : '') +
+        '<div class="qb-foot"><span class="grow"></span><button class="btn sm" data-bo="close">Close</button>' + (keys.length ? '<button class="btn sm primary" data-bo="review">Review ' + plural(keys.length, 'test case') + '</button>' : '') + '</div></div>';
+    }
+    o.innerHTML = html;
+    o.querySelectorAll('[data-bo]').forEach(x => x.addEventListener('click', () => {
+      const keys = baDone ? [...baDone.changed, ...baDone.created] : [];
+      baDone = null;
+      if (x.dataset.bo === 'review' && keys.length) { S.filters.status = 'pending'; const i = indexOfKey(keys[0]); if (i >= 0) openCase(i); }
+      render();
+    }));
+    baTick();
+  }
+  function baTick() { const e = $('ba-elapsed'); if (e) e.textContent = fmtDur((Date.now() - Date.parse(e.dataset.since)) / 1000); }
+  setInterval(baTick, 1000);
+  let baPoll = 0, baWatch = null;
   function pollBaUpdate() {
-    if (baPoll || !(S.data && S.data.ba_update && S.data.ba_update.running)) return;
-    const id = S.data.ba_update.running.issue;
+    const run = S.data && S.data.ba_update && S.data.ba_update.running;
+    if (run) baWatch = { id: run.issue, tries: 0 };
+    if (baPoll || !baWatch) return;
+    const id = baWatch.id;
     baPoll = setTimeout(async () => {
       baPoll = 0;
       try { await reload(); } catch (e) { /* сервер недоступен — следующая попытка */ }
       if (!(S.data.ba_update && S.data.ba_update.running)) {
         const g = questions().find(x => x.id === id), tu = g ? L.testUpdateView(g) : null;
-        if (tu && tu.state === 'updated') toast(id + ': test cases updated — ' + tu.changed.length + ' changed, ' + tu.created.length + ' new. Review them in Test Cases.', 'success', 10000);
+        // Итог — только когда вопрос уже показывает результат (не «updating»); иначе ещё пара попыток
+        if ((!tu || tu.state === 'updating') && ++baWatch.tries < 5) { pollBaUpdate(); return; }
+        baWatch = null;
+        const keys = tu && tu.state === 'updated' ? [...tu.changed, ...tu.created] : [];
+        baDone = { id, title: g ? (g.title || '') : '', state: tu ? tu.state : 'unknown', aiNoChanges: !!(tu && tu.aiNoChanges), changed: tu ? tu.changed : [], created: tu ? tu.created : [], errors: tu ? tu.errors : [] };
+        if (keys.length) {
+          // Готово: открыть Test Cases с фильтром Pending и первым изменённым кейсом — они ждут ревью QA
+          S.filters.status = 'pending'; const i = indexOfKey(keys[0]);
+          if (i >= 0) { openCase(i); }
+          toast(id + ': test cases updated — ' + tu.changed.length + ' changed, ' + tu.created.length + ' new. They are in Pending for your review.', 'success', 10000);
+        }
         else if (tu && tu.aiNoChanges) toast(id + ': AI found no test case changes needed. Confirm it in the card.', 'success', 10000);
         else if (tu && tu.state === 'failed') toast(id + ': test case update failed. Test cases were not changed.', 'error', 10000);
       }
       render(); pollBaUpdate();
-    }, 2000);
+    }, 1500);
   }
 
 
@@ -1400,7 +1568,7 @@
     $('f-status').value = S.filters.status; $('f-priority').value = S.filters.priority;
     if (S.tab === 'questions') renderQuestions();
     renderMain(); renderSide();
-    maybeAutoExport(); pollTranslation(); pollBaUpdate(); pollQaFix();
+    maybeAutoExport(); pollTranslation(); pollBaUpdate(); pollQaFix(); renderBatch(); pollQaBatch(); renderBaOverlay();
   }
 
   // ---------------- Workspace menu ----------------
@@ -1485,6 +1653,7 @@
       case 'retry-save': if (S.save.retry) S.save.retry(); break;
       case 'needs-fix': decide('needs_fix', false); break;
       case 'approve-next': decide('approved', true); break;
+      case 'fix-all': fixAll(); break;
       case 'add-step': editSteps(st => st.push(L.emptyStep()), null); { const n = work().case.steps.length - 1; const el = $('s' + n + '-action'); if (el) el.focus(); } break;
       case 'step-insert': { const at = +t.dataset.i; editSteps(st => st.splice(at, 0, L.emptyStep()), '#s' + at + '-action'); break; }
       case 'step-move': { const i = +t.dataset.i, d = +t.dataset.d; editSteps(st => { const m = L.moveItem(st, i, i + d); st.splice(0, st.length, ...m); }, '[data-act="step-move"][data-i="' + (i + d) + '"][data-d="' + d + '"]'); break; }
@@ -1670,6 +1839,7 @@
       head.append(ico, ht); box.append(head);
       if (o.warn) box.append(el('div', 'cdlg-warn', o.warn));
       if (o.note) box.append(el('p', 'cdlg-note', o.note));
+      if (Array.isArray(o.items) && o.items.length) { const ul = el('ul', 'cdlg-items'); o.items.forEach(x => ul.append(el('li', null, x))); box.append(ul); }
       const foot = el('div', 'cdlg-foot');
       const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button';
       const go = el('button', 'btn ' + (o.icon === 'check' ? 'primary' : 'cdlg-go'), o.confirmLabel || 'Confirm'); go.type = 'button';
