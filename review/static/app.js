@@ -832,15 +832,16 @@
       const ico = cur ? '<span class="rq-spin" aria-hidden="true"></span>' : r ? (['completed', 'partial'].includes(st) ? '✓' : st === 'no_changes' || st === 'skipped' ? '–' : '✗') : '○';
       const txt = cur ? (QB_PHASE[(run && run.key === k && run.phase) || 'generating'] || 'Working') + '…' : r ? (QB_DONE[st] || st) : 'Waiting';
       return '<li class="qb-row qb-' + esc(st) + '"><span class="qb-ico">' + ico + '</span><span class="qb-key mono">' + esc(k) + '</span><span class="qb-title">' + esc(title) + '</span><span class="qb-st">' + esc(txt) + '</span>' +
-        (r && r.error && !['completed', 'partial'].includes(st) ? '<span class="qb-err">' + esc(r.error) + '</span>' : '') + '</li>';
+        (r && !['completed', 'partial'].includes(st) && qbReason(r) ? '<span class="qb-err' + (st === 'no_changes' ? ' qb-why' : '') + '">' + esc(qbReason(r)) + '</span>' : '') + '</li>';
     };
     const pct = Math.round((done / Math.max(1, n)) * 100);
     o.className = 'qb-overlay' + (running ? ' qb-blocking' : ' qb-summary');
     o.innerHTML = '<div class="qb-card" role="' + (running ? 'alertdialog' : 'status') + '" aria-live="polite" aria-label="Fix all with AI">' +
-      '<div class="qb-head">' + (running ? '<span class="qb-spin" aria-hidden="true"></span>' : '<span class="qb-done-ico" aria-hidden="true">' + (bad.length ? '!' : '✓') + '</span>') +
+      '<div class="qb-head">' + (running ? '<span class="qb-spin" aria-hidden="true"></span>' : '<span class="qb-done-ico' + (bad.length || !changed.length ? ' qb-bad' : '') + '" aria-hidden="true">' + (bad.length || !changed.length ? '!' : '✓') + '</span>') +
         '<div class="qb-htext"><h2>' + (running ? 'Fix with AI is updating test cases' : b.state === 'stopped' ? 'Fix all with AI stopped' : 'Fix all with AI finished') + '</h2>' +
         '<p class="small">' + (running ? 'Test case ' + Math.min(done + 1, n) + ' of ' + n + ' · <span id="qb-elapsed"></span>. Editing is paused until it finishes — the page updates by itself.'
-          : plural(changed.length, 'test case') + ' changed' + (bad.length ? ', ' + bad.length + ' not changed (see below)' : '') + '. Changed test cases are in <b>Pending</b> — review and approve them.') + '</p></div></div>' +
+          : changed.length ? plural(changed.length, 'test case') + ' changed' + (n > changed.length ? ', ' + (n - changed.length) + ' not changed (see the reason below)' : '') + '. Changed test cases are in <b>Pending</b> — review and approve them.'
+          : 'No test cases were changed — see the reason below. They stay in Needs Fix.') + '</p></div></div>' +
       '<div class="qb-bar" aria-hidden="true"><i style="width:' + pct + '%"></i></div>' +
       '<ol class="qb-list">' + b.keys.map(row).join('') + '</ol>' +
       '<div class="qb-foot">' + (running ? '<span class="small muted">Nothing is approved or sent to Qase.</span><span class="grow"></span><button class="btn sm" data-qb="stop"' + (b.stop ? ' disabled' : '') + '>' + (b.stop ? 'Stopping after this test case…' : 'Stop after this test case') + '</button>'
@@ -852,6 +853,14 @@
       else if (a === 'review') { const i = indexOfKey(changed[0]); fixAllDismiss(); S.filters.status = 'pending'; if (i >= 0) selectCase(i); render(); }
     }));
     qbTick();
+  }
+  /** Почему кейс не изменён: ошибка или объяснение AI (unapplied / rationale) из истории Fix with AI. */
+  function qbReason(r) {
+    if (r.error) return r.error;
+    const run = (qfData().runs || []).find(x => x.run_id === r.run_id);
+    if (!run) return '';
+    const u = (run.unapplied || []).map(x => x.detail || x.request).filter(Boolean);
+    return (u.length ? u.join(' ') : run.rationale || '') + (r.status === 'no_changes' ? ' Update the QA comment and run Fix with AI again.' : '');
   }
   function qbTick() { const e = $('qb-elapsed'), b = qbData(); if (e && b && b.started_at) e.textContent = fmtDur((Date.now() - Date.parse(b.started_at)) / 1000); }
   let qbPollT = 0, qbSeen = null;
@@ -868,7 +877,8 @@
         qbSeen = null;
         const ch = nb.keys.filter(k => ['completed', 'partial'].includes(((nb.results || {})[k] || {}).status));
         if (ch.length) { S.filters.status = 'pending'; const i = indexOfKey(ch[0]); if (i >= 0) { S.selected = i; S.ws = {}; } }
-        toast('Fix all with AI finished: ' + plural(ch.length, 'test case') + ' changed and ready for your review.', ch.length ? 'success' : 'error', 10000);
+        toast(ch.length ? 'Fix all with AI finished: ' + plural(ch.length, 'test case') + ' changed and ready for your review.'
+          : 'Fix all with AI finished: no test cases changed. See the reason in the summary.', ch.length ? 'success' : 'warn', 10000);
         render(); return;
       }
       renderBatch(); renderList(); renderActions(); pollQaBatch();

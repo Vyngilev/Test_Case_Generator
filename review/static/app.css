@@ -1129,3 +1129,4 @@ body.density-compact .ch-compact .prop-v{min-height:0}
 .cdlg-items li{margin:2px 0}
 @media (max-width:640px){.qb-row{grid-template-columns:20px 1fr}.qb-title,.qb-st{grid-column:2}.qb-overlay.qb-summary{bottom:120px}}
 .qb-done-ico.qb-bad{background:var(--warning-weak);color:var(--warning)}
+.qb-err.qb-why{color:var(--text-2)}
