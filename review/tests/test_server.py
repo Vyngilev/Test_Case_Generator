@@ -744,7 +744,7 @@ class TestQaseImportSuites(TestQaseImport):
 
 
 class TestQaseCasePayload(unittest.TestCase):
-    """case_payload: Automation status всегда Manual (isManual = 1; true → 422, 0 → Automated); Platform пропускается в проекте без этого поля."""
+    """case_payload: Automation status — Manual по умолчанию (isManual = 1), Automated по выбору QA (0); true → 422; Platform пропускается в проекте без этого поля."""
     def test_payload(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import qase_import as QI
         maps = {'priority': {'high': 1}, 'isManual': {'manual': 0, 'automated': 1}}
@@ -756,7 +756,8 @@ class TestQaseCasePayload(unittest.TestCase):
         self.assertIs(type(b['isManual']), int)  # 1, не true (Qase → 422) и не 0 (Qase хранит как false → Automated)
         self.assertNotIn('isToBeAutomated', b)
         self.assertEqual(QI.case_payload(c, maps, {'Case Kind': kind, 'Platform': None}, 7)['custom_field'], {'3': '2'})
-        self.assertEqual(QI.case_payload(dict(c, automation='automated'), maps, {'Case Kind': kind}, 7)['isManual'], 1)  # всегда Manual
+        self.assertEqual(QI.case_payload(dict(c, automation='automated'), maps, {'Case Kind': kind}, 7)['isManual'], 0)  # выбор QA: Automated
+        self.assertEqual(QI.case_payload({k: v for k, v in c.items() if k != 'automation'}, maps, {'Case Kind': kind}, 7)['isManual'], 1)  # по умолчанию Manual
         with self.assertRaises(QI.QaseError): QI.case_payload(c, maps, {'Case Kind': None, 'Platform': plat}, 7)
         bad = dict(c, custom_fields=[{'title': 'Case Kind', 'value': ['Checklist']}, {'title': 'Platform', 'value': ['iOS']}])
         with self.assertRaises(QI.QaseError): QI.case_payload(bad, maps, {'Case Kind': kind, 'Platform': plat}, 7)
@@ -833,7 +834,7 @@ class TestQaseFieldsEditing(ServerCase):
         self.assertTrue(any('не подтверждён' in w for w in j['warnings']), j['warnings'])  # непроверенные slug — WARN, не ошибка
         s, _, b = self.raw('/api/export/download'); self.assertEqual(s, 200)
         q = self.qase_cases(json.loads(b))[0]
-        self.assertEqual((q['status'], q['priority'], q['type'], q['layer'], q['automation']), ('deprecated', 'undefined', 'other', 'contract', 'is-not-automated'))  # Automation всегда Manual
+        self.assertEqual((q['status'], q['priority'], q['type'], q['layer'], q['automation']), ('deprecated', 'undefined', 'other', 'contract', 'automated'))  # выбор QA Automated доходит до Qase JSON
         self.assertEqual([f['value'] for f in q['custom_fields'] if f['id'] == 3], [['Test case']])  # выбор QA не перезаписан на Checklist
         self.assertEqual(q['tags'], ['Extended', 'Contract', '46000', 'Feature', 'Mobile'])
 

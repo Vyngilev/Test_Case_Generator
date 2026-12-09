@@ -30,7 +30,8 @@ def approved():
         q['custom_fields'] = with_required_custom_fields(q.get('custom_fields'))
         # Статус Qase: выбор QA в Dashboard сохраняется; без значения — draft (агент сам Actual не ставит).
         q['status'] = c.get('status') or CONFIG['qase_defaults']['status']
-        q['automation'] = CONFIG['qase_defaults']['automation']  # Automation status всегда Manual (решение QA 2026-12-04)
+        # Automation status: выбор QA в Dashboard (Manual / Automated); без значения — Manual (решение QA 2026-12-09).
+        q['automation'] = c.get('automation') or CONFIG['qase_defaults']['automation']
         for i, s in enumerate(q['steps'] or [], 1):
             s['position'] = i
             # Test Data: заполненное значение — как есть, пустое (нет/None) — пустая строка (формат Qase, не null)

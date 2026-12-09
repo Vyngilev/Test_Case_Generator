@@ -198,7 +198,9 @@
     if (u.sections) Object.assign(S.sections, u.sections);
     if (u.collapsedSuites && typeof u.collapsedSuites === 'object') S.collapsedSuites = { ...u.collapsedSuites };
     if (u.oq) S.oq = L.reqFilter(u.oq);
-    if (u.filters) Object.assign(S.filters, u.filters);
+    // В списке кейсов только фильтры Review status и Priority: поиск и BA Changes убраны — сохранённые значения сбрасываются,
+    // иначе список фильтровался бы незаметно, без видимого поля.
+    if (u.filters) Object.assign(S.filters, u.filters, { q: '', ba: 'all' });
     if (u.panels) Object.assign(S.panels, u.panels);
     if (u.density === 'compact' || u.density === 'comfortable') S.density = u.density;
     S.overviewHidden = !!u.overviewHidden;
@@ -452,7 +454,8 @@
     // Готовность (всегда видна, в т.ч. после перевода): ошибки текущих проверок и нерешённые пункты, требующие подтверждения QA.
     let rdy = '';
     if (!qi.imported && !qi.running && !ex.invalid && !ex.failed && rd.problems.length) rdy += '<button class="pill err" data-act="readiness" title="' + esc(rd.problems.join('\n')) + '">Checks fail (' + rd.problems.length + ')</button>';
-    if (!qi.imported && !qi.running && rd.needsConfirm && !ex.unconfirmed) rdy += '<button class="pill warn" data-act="readiness" title="' + esc('Export needs explicit QA confirmation:\n' + wtext) + '">⚠ ' + rd.warnings.length + ' to confirm</button>';
+    // Нерешённые пункты (блокирующие вопросы, недоступные источники) в шапке не показываются: QA подтверждает их списком при Import / Export.
+    rdy += '<button class="btn sm" data-act="cases-download" title="Download the current test cases of this feature as JSON (output/draft/cases.json), as they are now — approved or not. Nothing is sent to Qase.">⤓ Download cases (JSON)</button>';
     let en = '';
     if (tr.running) en = '<span class="ex-st">' + esc(tr.step ? 'Translation: ' + tr.step : 'Translation started') + '…</span>';
     else if (tr.ready) en = '<span class="pill approved" title="' + esc('Translated ' + (t.finished_at || '') + ': ' + (t.count || '') + ' test cases. Structural, number and Qase checks passed; review the meaning before import.') + '">✓ EN ready</span><button class="btn sm" data-act="translate-download" title="Download ' + esc(t.path || 'English Qase JSON') + '">Download EN</button>';
@@ -848,7 +851,7 @@
         (edit ? '<div class="meta"><span class="pill ' + st + '" title="QA decision">' + L.STATUS_LABEL[st] + '</span></div>' : '<div class="props">' +
           prop('Status', c.status ? qLabel('status', c.status) : '', 's-draft') + prop('Priority', pr && pr !== 'undefined' ? cap(pr) : '', 'p-' + esc(pr)) +
           prop('Type', c.type ? qLabel('type', c.type) : '', 't-type') + prop('Level', level, 'l-level') + prop('Layer', c.layer ? qLabel('layer', c.layer) : '', 'y-layer') +
-          prop('Automation', 'Manual', '') + prop('Case Kind', L.caseKindOf(c, F().case_kind), '') + prop('Platform', L.customOf(c, F().platform), '') +
+          prop('Automation', qLabel('automation', c.automation || 'is-not-automated'), '') + prop('Case Kind', L.caseKindOf(c, F().case_kind), '') + prop('Platform', L.customOf(c, F().platform), '') +
           (tags.length ? '<span class="prop ch-tags"><span class="prop-k">Tags</span><span class="tags">' + tags.map(t => '<span class="tag">' + esc(t) + '</span>').join('') + '</span></span>' : '') + '</div>') +
       '</div>';
     let body = '';
@@ -922,7 +925,7 @@
     return '<section class="field qfields" aria-label="Qase fields"><div class="qf-grid">' +
       qSelect('status', 'Status', c.status) + qSelect('priority', 'Priority', c.priority || 'undefined') + qSelect('type', 'Type', c.type) +
       qSelect('level', 'Level', L.levelOf(c) || lv.find(t => (c.tags || []).includes(t)) || '', levelOpts) +
-      qSelect('layer', 'Layer', c.layer || '') + '<div class="qf"><span class="lbl">Automation status</span><span class="pill outline" title="Always Manual — the agent, export and import never change it">Manual</span></div>' + qSelect('case_kind', 'Case Kind', L.caseKindOf(c, fl.case_kind)) +
+      qSelect('layer', 'Layer', c.layer || '') + qSelect('automation', 'Automation status', c.automation || 'is-not-automated') + qSelect('case_kind', 'Case Kind', L.caseKindOf(c, fl.case_kind)) +
       qSelect('platform', 'Platform', L.customOf(c, fl.platform)) +
       '</div><p class="muted small">Level and Layer also set their tags. Changing Level does not change Priority / Type — set them yourself if needed.</p></section>';
   }
@@ -1107,7 +1110,7 @@
         '<div class="row rq-actions"><button class="btn sm" data-act="req-copy">Copy questions</button><button class="btn sm primary" data-act="req-export">Export Questions</button></div></div>' +
         '<div class="rq-filters">' + chips('Status', L.REQ_STATUS_FILTERS) + chips('Type', L.REQ_TYPE_FILTERS) +
           '<div class="rq-search"><label class="sr-only" for="oq-q">Search requirements findings</label><input class="input" id="oq-q" type="search" placeholder="Search ID, question, source, AC or story" value="' + esc(S.oq.q) + '" autocomplete="off"><span class="list-meta" id="oq-count"></span></div></div>' +
-        rqCoverage() + '</section>' +
+        '</section>' +
       '<div class="oq-scroll" id="oq-scroll"></div>';
     renderQuestionTable();
   }
@@ -1124,22 +1127,6 @@
     const r = L.reviewRun(S.data && S.data.discrepancies);
     if (!r.ran) return '<p class="rq-run warn-t small">Requirements Review not run for this feature. Findings appear after a Requirements Review run (Requirements Review Only or Full Analysis).</p>';
     return '<span class="rq-run small muted">Last run ' + esc(fmtDay(r.at) || '—') + (r.status && r.status !== 'completed' ? ' · ' + esc(r.status) : '') + '</span>';
-  }
-  /** Source coverage: which linked sources were read; unavailable ones are analysis limitations, not findings. */
-  function rqCoverage() {
-    const c = L.sourceCoverage(S.data && S.data.source_coverage);
-    if (!c.total) return '';
-    const row = s => { const url = safeUrl(s.ref); return '<li><b class="mono">' + esc(s.id) + '</b> <span class="pill">' + esc(String(s.type || '').replaceAll('_', ' ')) + '</span> ' +
-      (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Open ↗</a> ' : '<span class="mono">' + esc(s.ref || '') + '</span> ') + '<span class="muted">' + esc(s.status) + '</span>' +
-      (s.note ? '<div class="small">' + esc(s.note) + '</div>' : '') + (gap(s) ? '<div class="small warn-t">Not verified: ' + esc(gap(s)) + '</div>' : '') + '</li>'; };
-    // Что осталось неподтверждённым из-за источника (server export_warnings): AC без кейсов или «не сравнивался».
-    const gaps = ((S.data && S.data.export_readiness && S.data.export_readiness.warnings) || []).filter(w => w.kind !== 'blocking_question');
-    const gap = s => { const w = gaps.find(x => x.id === s.id); return w ? (w.ac && w.ac.length ? 'AC without test cases: ' + w.ac.join(', ') : w.text.replace(/^\S+ \([^)]*\) (unavailable: |not read yet: )?/, '')) : ''; };
-    const lim = c.unavailable.concat(c.other);
-    return '<details class="rq-cov"' + (gaps.length ? ' open' : '') + '><summary><b>Source coverage</b> <span class="muted small">Read ' + c.read + ' · Unavailable ' + c.unavailable.length + ' · Skipped ' + c.skipped + (c.other.length ? ' · Other ' + c.other.length : '') + '</span>' +
-      (gaps.length ? ' <span class="pill warn small">Export needs QA confirmation</span>' : '') + '</summary>' +
-      (lim.length ? '<p class="small muted">Analysis limitations: these sources were not compared. They are not findings, but the export of test cases needs explicit QA confirmation while they stay unavailable.</p><ul class="rq-cov-list">' + lim.map(row).join('') + '</ul>'
-        : '<p class="small muted">All relevant linked sources were read.</p>') + '</details>';
   }
   function renderQuestionTable() {
     const sc = $('oq-scroll'); if (!sc) return;
@@ -1410,7 +1397,7 @@
     }
     applyPanels(); renderTabs();
     if (S.data) { renderOverview(); renderList(); }
-    $('f-q').value = S.filters.q; $('f-status').value = S.filters.status; $('f-priority').value = S.filters.priority; $('f-ba').value = S.filters.ba || 'all';
+    $('f-status').value = S.filters.status; $('f-priority').value = S.filters.priority;
     if (S.tab === 'questions') renderQuestions();
     renderMain(); renderSide();
     maybeAutoExport(); pollTranslation(); pollBaUpdate(); pollQaFix();
@@ -1481,6 +1468,7 @@
       case 'toggle-data': setShowData(!S.showData); break;
       case 'stat-filter': { S.filters.status = t.dataset.v; persistUi(); const d = t.closest('details'); if (d) d.open = false; $('f-status').value = S.filters.status; renderList(); renderActions(); break; }
       case 'export-download': downloadExport(); break;
+      case 'cases-download': downloadFile('/api/cases/download', (activeJob() || 'feature') + '_cases.json', 'Downloaded {name}.'); break;
       case 'export-errors': toast('Qase JSON validation failed:\n' + ((S.data.export || {}).errors || []).join('\n'), 'error', 15000); break;
       case 'export-confirm': buildExport(false); break;
       case 'readiness': {
@@ -1535,7 +1523,6 @@
 
   document.addEventListener('input', e => {
     const t = e.target;
-    if (t.id === 'f-q') { S.filters.q = t.value; persistUi(); renderList(); renderActions(); return; }
     if (t.id === 'oq-q') { S.oq.q = t.value; persistUi(); renderQuestionTable(); return; }
     if (t.classList && (t.classList.contains('rq-decision') || t.classList.contains('rq-ref'))) {
       // Черновик решения хранится в памяти страницы, пока QA не нажмёт Apply & Update или Save resolution only.
@@ -1558,7 +1545,6 @@
   document.addEventListener('change', e => {
     const t = e.target;
     if (t.id === 'ba-diff-sel') { S.baDiff = Object.assign({}, S.baDiff, { [keyOf(S.selected)]: t.value === 'summary' ? 'summary' : +t.value }); renderMain(true); return; }
-    if (t.id === 'f-ba') { S.filters.ba = t.value; persistUi(); renderList(); renderActions(); return; }
     if (t.id === 'f-status' || t.id === 'f-priority') { S.filters[t.id === 'f-status' ? 'status' : 'priority'] = t.value; persistUi(); renderList(); renderActions(); }
     else if (t.dataset && t.dataset.qf) {
       const f = t.dataset.qf, v = t.value;

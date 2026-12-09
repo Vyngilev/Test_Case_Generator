@@ -129,7 +129,7 @@ STANDBY_ALLOWED_POST=('/api/ping','/api/start','/api/restart','/api/shutdown','/
 CSRF_TOKEN=os.environ.pop('QA_REVIEW_CSRF',None) or os.urandom(24).hex()
 CSRF_HEADER='X-QA-CSRF'
 JOB_HEADER='X-QA-Job'
-JOB_REQUIRED=('/api/export','/api/export_qase','/api/translate','/api/qase/import','/api/export/download','/api/translate/download')
+JOB_REQUIRED=('/api/export','/api/export_qase','/api/translate','/api/qase/import','/api/export/download','/api/translate/download','/api/cases/download')
 JOB_FREE=('/api/ping','/api/stop','/api/start','/api/restart','/api/shutdown','/api/extend','/api/job_select','/api/job_create','/api/job_delete',
           '/','/api/status','/api/csrf','/api/data','/api/qase/projects')
 # Запросы, которые выполняются целиком под _data_lock: записи данных, экспорт/перевод/импорт (проверка фичи и захват операции
@@ -1936,6 +1936,13 @@ class Handler(BaseHTTPRequestHandler):
             if st['state']!='ready': return self.reply({'error':'Qase JSON is not ready or outdated — build it again','export':st},409)
             b=QASE_JSON.read_bytes();self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)))
             self.send_header('Content-Disposition','attachment; filename="'+QASE_JSON.name+'"');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b)
+        elif path=='/api/cases/download':
+            # Текущий набор кейсов фичи как есть (output/draft/cases.json): только чтение, без проверок готовности к Qase.
+            if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
+            if not DRAFT.exists(): return self.reply({'error':'No test cases for this feature yet'},404)
+            b=DRAFT.read_bytes();name=f"{ACTIVE_JOB or 'feature'}_cases.json"
+            self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)))
+            self.send_header('Content-Disposition','attachment; filename="'+name+'"');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b)
         elif self.path=='/api/qase/projects':
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
             try: return self.reply({'ok':True,'projects':QI.projects(qase_hidden_projects()),'root_suite':QI.ROOT_SUITE})
