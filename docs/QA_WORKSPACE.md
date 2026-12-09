@@ -405,7 +405,7 @@ UI поверх backend Stage 6.1; новых страниц, сервисов �
 
 
 ## Fix all with AI и лоадер обновления кейсов (2026-12-09)
-- **Когда видна кнопка.** Pending = 0 и есть кейсы в Needs Fix → в панели действий вместо Approve & Next кнопка «✦ Fix all with AI (N)». Пока у текущего кейса есть несохранённые правки, остаётся Approve & Next.
+- **Когда видна кнопка.** Pending = 0 и есть кейсы в Needs Fix → в панели действий после Approve & Next появляется кнопка «✦ Fix all with AI (N)» (Approve & Next остаётся). Пока у текущего кейса есть несохранённые правки, остаётся Approve & Next.
 - **Запуск.** Несохранённые правки нужно сохранить. У каждого кейса Needs Fix должен быть сохранённый QA-комментарий — иначе диалог покажет список и откроет первый кейс без комментария. Подтверждение показывает кейсы и их комментарии.
 - **Сервер.** `qa_batch_start` (review/server.py) проверяет: нет другой операции (BA Update, Fix with AI, перевод, импорт), Pending = 0, список ключей совпадает с вкладкой (`stale`), комментарии есть (`missing_comment`). Поток `_qa_batch_worker` вызывает для каждого кейса обычный `qa_fix_action(start)` с `request_id=<batch_id>:<key>` и ждёт окончания. Пока пакет идёт, `busy_operation()` = «Fix all with AI» (смена фичи, Stop, Restart запрещены), ручной Fix with AI отклоняется, Gate содержит «Fix all with AI is running».
 - **Лоадер.** `#qb-overlay` блокирует страницу: кейс X из N, фаза текущего кейса, статус каждого, время, «Stop after this test case». Для Apply & Update Test Cases — `#ba-overlay` с шагами Preparing → Generator → Validation → Reviewer → Saving.
