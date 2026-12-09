@@ -1130,3 +1130,15 @@ body.density-compact .ch-compact .prop-v{min-height:0}
 @media (max-width:640px){.qb-row{grid-template-columns:20px 1fr}.qb-title,.qb-st{grid-column:2}.qb-overlay.qb-summary{bottom:120px}}
 .qb-done-ico.qb-bad{background:var(--warning-weak);color:var(--warning)}
 .qb-err.qb-why{color:var(--text-2)}
+
+/* Подтверждение экспорта с нерешёнными пунктами (2026-12-09) */
+.wdlg{width:min(600px,calc(100vw - 32px))}
+.cdlg-ico.warn{background:var(--warning-weak);color:var(--warning);font-size:22px;font-weight:800}
+.wdlg-body{display:flex;flex-direction:column;gap:var(--s3);max-height:min(52vh,460px);overflow:auto;margin-right:-6px;padding-right:6px}
+.wdlg-group h3{margin:0 0 2px;font-size:var(--fs-sm);font-weight:700;display:flex;align-items:center;gap:6px}
+.wdlg-group h3 .cnt{background:var(--muted-bg);border-radius:999px;padding:0 7px;font-size:var(--fs-xs);color:var(--text-2)}
+.wdlg-group ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.wdlg-item{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--warning-line);background:var(--warning-weak);border-radius:var(--r2);padding:10px 12px;font-size:var(--fs-sm);line-height:1.45}
+.wdlg-id{flex:none;font-weight:700;color:var(--warning);min-width:58px}
+.wdlg-text{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--text)}
+.wdlg-text a{color:var(--accent-strong);white-space:nowrap}

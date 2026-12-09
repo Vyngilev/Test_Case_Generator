@@ -372,7 +372,7 @@
     const prev = S.selected;
     if (cases()[prev] && dirty(prev)) {
       const ok = await autosave(prev);
-      if (!ok && !confirm('The draft could not be stored on the server (a copy is kept in this browser only). Switch to another test case anyway?')) return;
+      if (!ok && !(await confirmDialog({ title: 'Switch test case?', icon: 'check', warn: 'The draft could not be stored on the server.', note: 'A copy is kept in this browser only.', confirmLabel: 'Switch anyway' }))) return;
     }
     openCase(i); render(); resetScroll();
     if (opts.focusMain) $('main').focus({ preventScroll: true });
@@ -1668,7 +1668,13 @@
       case 'step-move': { const i = +t.dataset.i, d = +t.dataset.d; editSteps(st => { const m = L.moveItem(st, i, i + d); st.splice(0, st.length, ...m); }, '[data-act="step-move"][data-i="' + (i + d) + '"][data-d="' + d + '"]'); break; }
       case 'step-delete': {
         const i = +t.dataset.i, s = work().case.steps[i];
-        if ([s.action, s.data, s.expected_result].some(v => String(v ?? '').trim()) && !confirm('Delete step ' + (i + 1) + '?')) return;
+        if ([s.action, s.data, s.expected_result].some(v => String(v ?? '').trim())) {
+          const cut = v => { v = String(v ?? '').trim(); return v.length > 220 ? v.slice(0, 220) + '…' : v; };
+          const ok = await confirmDialog({ title: 'Delete step ' + (i + 1) + '?', note: 'The step is removed from the draft. Until you save, Discard draft brings it back.',
+            items: [['Action', s.action], ['Test data', s.data], ['Expected result', s.expected_result]].filter(x => String(x[1] ?? '').trim()).map(x => x[0] + ': ' + cut(x[1])),
+            confirmLabel: 'Delete step' });
+          if (!ok) return;
+        }
         editSteps(st => st.splice(i, 1), null); break;
       }
       case 'discard': discardDraft(); break;
@@ -1821,7 +1827,7 @@
   });
 
   async function discardDraft() {
-    if (!confirm('Discard the draft? Unsaved edits of this test case will be lost.')) return;
+    if (!(await confirmDialog({ title: 'Discard the draft?', note: 'Unsaved edits of this test case will be lost. The last saved version stays.', confirmLabel: 'Discard draft' }))) return;
     const i = S.selected, k = keyOf(i);
     clearTimeout(autoTimer);
     try { await enqueue(() => api('autosave', { index: i, clear: true, auto: true })); } catch (e) { toast('Server draft not removed: ' + e.message, 'error'); }
@@ -1866,6 +1872,41 @@
       document.body.append(d); d.showModal(); cancel.focus();
     });
   }
+  /** Подтверждение экспорта с нерешёнными пунктами (2026-12-09): диалог Dashboard вместо confirm() браузера.
+   *  Пункты сгруппированы (вопросы BA / источники), ссылки укорочены и кликабельны. true — QA подтвердил именно этот список. */
+  function confirmWarnings(warnings) {
+    return new Promise(resolve => {
+      const ws = (warnings || []).map(w => typeof w === 'string' ? { text: w } : w);
+      const url = s => (String(s).match(/https?:\/\/\S+/) || [''])[0];
+      const short = u => { try { const x = new URL(u); return x.host + (x.pathname.length > 1 ? '/…' : ''); } catch (e) { return u; } };
+      const item = w => {
+        const u = url(w.text || ''), id = w.id || (String(w.text).match(/^(\S+?)[:\s]/) || ['', ''])[1];
+        let body = String(w.text || '').replace(u, '').trim();
+        if (id && body.startsWith(id)) body = body.slice(id.length).replace(/^[:\s]+/, '');
+        body = body.replace(/^open blocking question —\s*/, '');
+        body = body.replace(/^\(([^)]+)\)\s*(unavailable|not read yet):?\s*(not compared;\s*)?/, (m, ty, st) => (st === 'unavailable' ? 'Unavailable' : 'Not read yet') + ' (' + ty.replace(/_/g, ' ') + '). ');
+        body = body.replace(/^(\S)/, c => c.toUpperCase());
+        return '<li class="wdlg-item"><span class="wdlg-id mono">' + esc(id || '•') + '</span><div class="wdlg-text">' + esc(body) +
+          (u ? ' <a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer" title="' + esc(u) + '">' + esc(short(u)) + ' ↗</a>' : '') + '</div></li>';
+      };
+      const qs = ws.filter(w => w.kind === 'blocking_question'), src = ws.filter(w => w.kind !== 'blocking_question');
+      const group = (title, hint, list) => list.length ? '<section class="wdlg-group"><h3>' + esc(title) + ' <span class="cnt">' + list.length + '</span></h3><p class="cdlg-note">' + esc(hint) + '</p><ul>' + list.map(item).join('') + '</ul></section>' : '';
+      const d = document.createElement('dialog'); d.className = 'cdlg wdlg'; d.setAttribute('aria-labelledby', 'wdlg-title');
+      d.innerHTML = '<div class="cdlg-box"><div class="cdlg-head"><div class="cdlg-ico warn" aria-hidden="true">!</div><div class="cdlg-htext">' +
+        '<h2 class="cdlg-title" id="wdlg-title">Continue with unresolved items?</h2><p class="cdlg-sub">' + plural(ws.length, 'item') + ' still need attention. Your confirmation is recorded.</p></div></div>' +
+        '<div class="wdlg-body">' +
+        group('Open blocking questions to BA', 'BA has not answered yet — expected results that depend on them are not confirmed.', qs) +
+        group('Sources not compared with the test cases', 'Behaviour described only in these sources is not checked.', src) + '</div>' +
+        '<p class="cdlg-note">The Qase JSON is marked <b>“confirmed with warnings”</b>. Nothing is sent to Qase at this step.</p>' +
+        '<div class="cdlg-foot"><button type="button" class="btn" data-w="0">Cancel</button><button type="button" class="btn primary" data-w="1">Continue with warnings</button></div></div>';
+      let done = false;
+      const close = v => { if (done) return; done = true; d.close(); d.remove(); resolve(v); };
+      d.querySelectorAll('[data-w]').forEach(b => b.addEventListener('click', () => close(b.dataset.w === '1')));
+      d.addEventListener('cancel', e => { e.preventDefault(); close(false); });
+      d.addEventListener('click', e => { if (e.target === d) close(false); });
+      document.body.append(d); d.showModal(); d.querySelector('[data-w="0"]').focus();
+    });
+  }
   async function deleteJob(id) {
     const j = ((S.data && S.data.jobs) || []).find(x => x.id === id);
     if (!j || j.legacy || S.busy) return;
@@ -1905,7 +1946,7 @@
     try { return await api(path, body); }
     catch (e) {
       if (!(e.data && e.data.needs_confirmation)) throw e;
-      if (auto || !confirm(L.confirmText(e.data.warnings))) return null;
+      if (auto || !(await confirmWarnings(e.data.warnings))) return null;
       return api(path, Object.assign({}, body, { acknowledge_warnings: e.data.warnings_sig }));
     }
   }
@@ -1915,7 +1956,7 @@
     if (S.exporting) return;
     if (dirtyIndexes().length) {
       if (auto) return; // автоматически — только когда все правки применены
-      if (!confirm('There are unsaved edits — the export uses the last saved version of each test case. Continue?')) return;
+      if (!(await confirmDialog({ title: 'Export with unsaved edits?', icon: 'check', warn: 'There are unsaved edits.', note: 'The export uses the last saved version of each test case.', confirmLabel: 'Continue' }))) return;
     }
     S.exporting = true; renderOverview();
     try {
@@ -2198,7 +2239,7 @@
   async function restartServer() {
     if (S.restarting) return;
     try { await flushAll(); }
-    catch (e) { if (!confirm('Could not save edits (' + e.message + '). The draft stays in autosave. Restart anyway?')) return; await autosave(); }
+    catch (e) { if (!(await confirmDialog({ title: 'Restart anyway?', icon: 'check', warn: 'Could not save edits: ' + e.message, note: 'The draft stays in autosave.', confirmLabel: 'Restart' }))) return; await autosave(); }
     S.restarting = true; drawSrv();
     try { await api('restart', {}); }
     catch (e) {
@@ -2224,7 +2265,7 @@
   // Любая ошибка сохранения — сервер НЕ останавливается, правки остаются в черновике/браузере.
   async function saveAndStop() {
     if (S.stopping) return;
-    if (!confirm('Save all edits and comments and stop the server?\nQA decisions are not changed — this pauses the review, it is not Approve.')) return;
+    if (!(await confirmDialog({ title: 'Save and stop the server?', icon: 'check', note: 'All edits and comments are saved, then the server stops. QA decisions are not changed — this pauses the review, it is not Approve.', confirmLabel: 'Save & stop' }))) return;
     S.stopping = true; clearTimeout(autoTimer); drawSrv(); setSave('saving');
     try {
       await flushAll();
