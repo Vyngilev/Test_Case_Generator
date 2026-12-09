@@ -26,6 +26,7 @@
     density: 'comfortable', overviewHidden: false,
     busy: false, save: { state: 'idle' },
     qf: { starting: false, req: {}, view: {}, full: false, hide: {}, runs: {}, loading: {} }, // Fix with AI (Stage 6.2): только UI; состояние — с сервера
+    collapsedSuites: {},  // {имя сьюта: true} — свёрнутые группы в списке кейсов (UI preference)
     pausedView: false, stopped: false, restarting: false, loaded: false, loadError: '',
   };
 
@@ -186,7 +187,7 @@
   // ---------------- UI prefs (только удобство) ----------------
   function persistUi() {
     store.set(UI_KEY, { selectedKey: cases()[S.selected] ? keyOf(S.selected) : null, tab: S.tab, filters: S.filters, panels: S.panels, density: S.density, overviewHidden: S.overviewHidden,
-      leftW: S.leftW, showData: S.showData, sections: S.sections, oq: S.oq, home: S.home });
+      leftW: S.leftW, showData: S.showData, sections: S.sections, oq: S.oq, home: S.home, collapsedSuites: S.collapsedSuites });
   }
   function restoreUi() {
     // v2: новые настройки панелей. Из v1 переносятся только фильтры, вкладка и плотность — Review Insights при первом открытии свёрнута.
@@ -195,6 +196,7 @@
     if (typeof u.leftW === 'number') S.leftW = Math.min(LEFT_W.max, Math.max(LEFT_W.min, u.leftW));
     S.showData = u.showData === true;
     if (u.sections) Object.assign(S.sections, u.sections);
+    if (u.collapsedSuites && typeof u.collapsedSuites === 'object') S.collapsedSuites = { ...u.collapsedSuites };
     if (u.oq) S.oq = L.reqFilter(u.oq);
     if (u.filters) Object.assign(S.filters, u.filters);
     if (u.panels) Object.assign(S.panels, u.panels);
@@ -363,6 +365,7 @@
   function resetScroll() { const sc = $('case-view'); if (sc) { ignoreScrollUntil = Date.now() + 300; sc.scrollTop = 0; } const sd = $('side'); if (sd) sd.scrollTop = 0; }
   async function selectCase(i, opts = {}) {
     if (!cases()[i]) return;
+    { const s = L.suiteOf(cases()[i]); if (S.collapsedSuites[s]) { delete S.collapsedSuites[s]; persistUi(); renderList(); } } // переход к кейсу свёрнутого сьюта раскрывает его
     if (i === S.selected && S.tab === 'cases') return;
     const prev = S.selected;
     if (cases()[prev] && dirty(prev)) {
@@ -470,8 +473,9 @@
     $('clear-filters').hidden = !(S.filters.q || S.filters.status !== 'all' || S.filters.priority !== 'all' || (S.filters.ba || 'all') !== 'all');
     if (!cs.length) { $('case-list').innerHTML = '<div class="empty">No test cases yet.<br>Create <code>output/draft/cases.json</code> with Claude Code and click ↻.</div>'; return; }
     if (!order.length) { $('case-list').innerHTML = '<div class="empty">No test cases match the filters.</div>'; return; }
-    $('case-list').innerHTML = L.withSuiteHeaders(cs, order).map(row => {
-      if (row.i === undefined) return '<div class="suite-head" title="Qase folder inside the feature folder">📁 ' + esc(row.suite || 'Feature folder') + ' <span class="count">' + row.count + '</span></div>';
+    $('case-list').innerHTML = L.withSuiteHeaders(cs, order, S.collapsedSuites).map(row => {
+      if (row.i === undefined) return '<button class="suite-head' + (row.collapsed ? ' collapsed' : '') + '" data-act="suite-toggle" data-suite="' + esc(row.suite) + '" aria-expanded="' + !row.collapsed + '" title="Qase folder inside the feature folder — click to ' + (row.collapsed ? 'expand' : 'collapse') + '">' +
+        '<span class="sh-icon" aria-hidden="true">📁</span><span class="sh-name">' + esc(row.suite || 'Feature folder') + '</span><span class="count">' + row.count + '</span><span class="sh-chevron" aria-hidden="true"></span></button>';
       const i = row.i, c = cs[i], st = statusOf(i), pr = String(c.priority || '').toLowerCase(), n = stepCount(peek(i) ? peek(i).case : c);
       return '<button class="case-item" data-act="select" data-i="' + i + '" aria-current="' + (i === S.selected) + '">' +
         '<div class="ci-top"><span>TC ' + (i + 1) + '</span><span aria-hidden="true">·</span><span class="ci-key">' + esc(c.case_key || '') + '</span><span class="ci-steps">' + plural(n, 'step') + '</span></div>' +
@@ -1437,6 +1441,7 @@
       case 'project-open': await switchJob(t.dataset.job, true); break;
       case 'project-delete': await deleteJob(t.dataset.job); break;
       case 'select': selectCase(+t.dataset.i); break;
+      case 'suite-toggle': { const s = t.dataset.suite || ''; if (S.collapsedSuites[s]) delete S.collapsedSuites[s]; else S.collapsedSuites[s] = true; persistUi(); renderList(); break; }
       case 'open-case': await selectCase(+t.dataset.i); break;
       case 'tab': setTab(t.dataset.tab); break;
       case 'mode': if (t.dataset.mode === 'edit' && qfRunningHere(S.selected)) { toast('Fix with AI is running for this test case. Edit it after it finishes.', 'error'); break; } S.mode = t.dataset.mode; renderMain(); if (S.mode === 'edit') { const f = $('e-title'); if (f) f.focus(); } break;

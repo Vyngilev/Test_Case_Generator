@@ -772,12 +772,17 @@
   const suiteOf = c => (Array.isArray(c && c.suite) ? c.suite.map(s => String(s ?? '').trim()).filter(Boolean).join(' / ') : '');
   /** Список кейсов с заголовками сьютов: [{suite, count}] перед первым кейсом каждой группы, иначе {i}.
    *  Заголовки только если у фичи есть сьюты; порядок кейсов не меняется (draft уже в порядке дерева). */
-  function withSuiteHeaders(cases, order) {
+  /** collapsed — {имя сьюта: true}: свёрнутый сьют даёт только заголовок (с collapsed: true), его кейсы не выводятся. */
+  function withSuiteHeaders(cases, order, collapsed) {
     if (!order.some(i => suiteOf(cases[i]))) return order.map(i => ({ i }));
-    const out = [], counts = {};
+    const out = [], counts = {}, cl = collapsed || {};
     order.forEach(i => { const s = suiteOf(cases[i]); counts[s] = (counts[s] || 0) + 1; });
     let prev = null;
-    order.forEach(i => { const s = suiteOf(cases[i]); if (s !== prev) { out.push({ suite: s, count: counts[s] }); prev = s; } out.push({ i }); });
+    order.forEach(i => {
+      const s = suiteOf(cases[i]);
+      if (s !== prev) { out.push(cl[s] ? { suite: s, count: counts[s], collapsed: true } : { suite: s, count: counts[s] }); prev = s; }
+      if (!cl[s]) out.push({ i });
+    });
     return out;
   }
   /** Запасной справочник полей Qase — копия qa_config.json → review_fields (тест сверяет их). Используется, если сервер
