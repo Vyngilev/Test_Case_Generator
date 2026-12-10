@@ -17,6 +17,9 @@ requirements/*/
 requirements/*
 !requirements/.gitkeep
 work_archive/
+# Legacy workspace with real task data (public repo)
+/work
+work/
 __pycache__/
 
 # Local backups of the project
