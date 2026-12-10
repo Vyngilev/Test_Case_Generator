@@ -8,7 +8,10 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 import json, copy, os, re, shutil, sys, threading, webbrowser, hashlib, hmac, tempfile, time
 ROOT=Path(__file__).resolve().parents[1]
-sys.path.append(str(ROOT/'scripts'))  # gen_lease (аренда данных фичи) и claude_cli — модули без зависимости от _common
+# В git worktree jobs/, output/, knowledge/, requirements/<TASK>/ — ссылки на основной checkout: все фичи в одном месте.
+sys.path.append(str(ROOT/'scripts'))  # gen_lease (аренда данных фичи), claude_cli и shared_data — модули без зависимости от _common
+from shared_data import ensure as _ensure_shared
+_ensure_shared(ROOT)
 import gen_lease as GL, claude_cli, socket
 JOBS_ROOT=ROOT/'jobs'
 JOBS_INDEX=JOBS_ROOT/'index.json'
@@ -147,7 +150,7 @@ STANDBY_ALLOWED_POST=('/api/ping','/api/start','/api/restart','/api/shutdown','/
 CSRF_TOKEN=os.environ.pop('QA_REVIEW_CSRF',None) or os.urandom(24).hex()
 CSRF_HEADER='X-QA-CSRF'
 JOB_HEADER='X-QA-Job'
-JOB_REQUIRED=('/api/export','/api/export_qase','/api/translate','/api/qase/import','/api/export/download','/api/translate/download')
+JOB_REQUIRED=('/api/export','/api/export_qase','/api/translate','/api/qase/import','/api/export/download','/api/translate/download','/api/cases/download')
 JOB_FREE=('/api/ping','/api/stop','/api/start','/api/restart','/api/shutdown','/api/extend','/api/job_select','/api/job_create','/api/job_delete',
           '/','/api/status','/api/csrf','/api/data','/api/qase/projects')
 # Запросы, которые выполняются целиком под _data_lock: записи данных, экспорт/перевод/импорт (проверка фичи и захват операции
@@ -167,6 +170,7 @@ def busy_operation():
     if q: return f"Qase import ({q})"
     if t: return f"translation ({t})"
     if b: return 'Fix with AI' if b.get('kind')=='qa_fix' else f"Apply & Update Test Cases ({b.get('issue')})"
+    if qa_batch_running(): return 'Fix all with AI'  # между кейсами пакета _ba свободен, но пакет нельзя прерывать
     return None
 
 def closing_error():
@@ -1651,6 +1655,7 @@ def qa_fix_gate(job=None):
     P=ba_paths(job or ACTIVE_JOB);doc=qa_runs(P);reasons=[]
     draft=load(P['draft'],{'cases':[]});rv=(load(P['state'],{'reviews':{}}).get('reviews') or {})
     cases={ckey(c,i):c for i,c in enumerate(draft.get('cases') or [])}
+    if qa_batch_running() and _qbatch['cur'].get('job')==(job or ACTIVE_JOB): reasons.append('Fix all with AI is running')
     for r in doc['runs']:
         if isinstance(r,dict) and r.get('status')=='running': reasons.append(f"{r.get('key')}: Fix with AI is running")
     for r in qa_unresolved(doc):
@@ -1670,7 +1675,7 @@ def qa_fix_status(key=None,history=False):
     for r in runs:
         latest[r.get('key')]=r
         hist.setdefault(r.get('key'),[]).append(qa_run_summary(r))
-    out={'running':run,'latest':latest,'history':hist,'unresolved':[r.get('run_id') for r in qa_unresolved(doc,key)],'gate':qa_fix_gate()}
+    out={'running':run,'latest':latest,'history':hist,'unresolved':[r.get('run_id') for r in qa_unresolved(doc,key)],'gate':qa_fix_gate(),'batch':qa_batch_status()}
     if history: out['runs']=list(reversed(runs))[:200]
     return out
 
@@ -1687,6 +1692,9 @@ def qa_run_summary(r):
 def qa_fix_action(payload):
     action=payload.get('action') or 'start'
     if action=='cancel': return cancel_qa_fix(payload)
+    if action=='batch_start': return qa_batch_start(payload)
+    if action=='batch_stop': return qa_batch_stop(payload)
+    if action=='batch_dismiss': return qa_batch_dismiss(payload)
     if action not in ('start','retry'): return 400,{'error':'action must be start, retry or cancel'}
     retry=action=='retry'
     with _data_lock:
@@ -1697,6 +1705,8 @@ def qa_fix_action(payload):
             prev=next((r for r in doc['runs'] if isinstance(r,dict) and r.get('request_id')==rid),None)
             if prev: return 200,{'ok':True,'already':True,'reason':'request_id','ai_called':False,'run':prev}
         if closing_error(): return 409,{'error':closing_error(),'saved':False,'ai_called':False}
+        if qa_batch_running() and not str(rid or '').startswith(_qbatch['cur']['batch_id']+':'):
+            return 409,{'error':'Fix all with AI is running. Wait until it finishes. Nothing was saved.','saved':False,'ai_called':False}
         if _ba['running']:
             what=f"Fix with AI ({_ba['running'].get('key')})" if _ba['running'].get('kind')=='qa_fix' else f"BA Update ({_ba['running'].get('issue')})"
             return 409,{'error':f'Another test case update is running: {what}. Wait until it finishes. Nothing was saved.','saved':False,'ai_called':False}
@@ -1853,6 +1863,102 @@ def _qa_fix_worker(job,run_id):
         if _ba['running'] and _ba['running'].get('run_id')==run_id: _ba['running']=None
         touch()
 
+# ---------------- Fix all with AI (пакетный QA FIX, 2026-12-09) ----------------
+# Когда все кейсы просмотрены (Pending = 0), а часть в Needs Fix: Fix with AI по очереди для каждого такого кейса
+# с его сохранённым комментарием QA. Каждый кейс — обычный запуск QA FIX (qa_fix_action → _qa_fix_worker: те же проверки,
+# lint, Reviewer, транзакция, история qa_fixes.json). Исправленный кейс → Pending (QA проверяет и одобряет заново);
+# пакет ничего не одобряет. Пока пакет идёт, переключение фичи, остановка и перезапуск сервера отклоняются (busy_operation).
+_qbatch={'cur':None}   # {'batch_id','job','keys','results':{key:{status,run_id,error}},'current','state','started_at','finished_at','stop'}
+QB_RUNNING='running'
+
+def needs_fix_targets(job):
+    """Кейсы в Needs Fix (с сохранённым комментарием QA) и число непросмотренных (Pending) кейсов фичи."""
+    P=ba_paths(job);draft=load(P['draft'],{'cases':[]});rv=(load(P['state'],{'reviews':{}}).get('reviews') or {})
+    out=[];pending=0
+    for i,c in enumerate(draft.get('cases') or []):
+        k=ckey(c,i);rec=rv.get(k) or {};st=effective_review(c,rec,job).get('status','pending')
+        if st=='needs_fix': out.append({'index':i,'key':k,'title':c.get('title'),'comment':str(rec.get('comment') or '').strip()})
+        elif st!='approved': pending+=1
+    return out,pending
+
+def qa_batch_status(job=None):
+    b=_qbatch['cur']
+    if not b or b.get('job')!=(job or ACTIVE_JOB): return None
+    return {k:(copy.deepcopy(v) if isinstance(v,(dict,list)) else v) for k,v in b.items()}
+
+def qa_batch_running():
+    b=_qbatch['cur'];return bool(b and b.get('state')==QB_RUNNING)
+
+def qa_batch_start(payload):
+    with _data_lock:
+        recover_ba_updates()
+        if closing_error(): return 409,{'error':closing_error(),'ai_called':False}
+        if qa_batch_running(): return 409,{'error':'Fix all with AI is already running. Wait until it finishes.','batch':qa_batch_status()}
+        if _ba['running']:
+            what=f"Fix with AI ({_ba['running'].get('key')})" if _ba['running'].get('kind')=='qa_fix' else f"BA Update ({_ba['running'].get('issue')})"
+            return 409,{'error':f'Another test case update is running: {what}. Wait until it finishes.','ai_called':False}
+        if _translate['running'] or _qimport['running']: return 409,{'error':'Translation or Qase import is running. Try again when it finishes.','ai_called':False}
+        targets,pending=needs_fix_targets(ACTIVE_JOB)
+        if not targets: return 409,{'error':'No test cases in Needs Fix.','ai_called':False}
+        if pending: return 409,{'error':f'Review all test cases first: {pending} still Pending.','pending':pending,'ai_called':False}
+        want=payload.get('keys')
+        if isinstance(want,list) and sorted(map(str,want))!=sorted(t['key'] for t in targets):
+            return 409,{'error':'The list of Needs Fix test cases changed (another tab). Reload the page.','stale':True,'ai_called':False}
+        missing=[t['key'] for t in targets if not t['comment']]
+        if missing: return 400,{'error':'Write a QA comment for every Needs Fix test case: it tells the AI what to fix. Missing: '+', '.join(missing),'missing_comment':missing,'ai_called':False}
+        P=ba_paths(ACTIVE_JOB);unresolved=[t['key'] for t in targets if qa_unresolved(qa_runs(P),t['key'])]
+        if unresolved: return 409,{'error':'Previous Fix with AI ended with an error for: '+', '.join(unresolved)+'. Open the test case and click Retry or Cancel first.','unresolved':unresolved,'ai_called':False}
+        if not COMPACT.exists(): return 409,{'error':'work/cases_compact.json not found: Fix with AI keeps cases.json and cases_compact.json in sync.','ai_called':False}
+        if not claude_bin(): return 409,{'error':'Claude Code CLI (claude) not found. Install Claude Code to run Fix with AI.','ai_called':False}
+        bid='qb-'+time.strftime('%Y%m%d%H%M%S')+'-'+os.urandom(3).hex()
+        _qbatch['cur']={'batch_id':bid,'job':ACTIVE_JOB,'keys':[t['key'] for t in targets],'results':{},'current':None,'state':QB_RUNNING,
+                        'started_at':now_iso(),'finished_at':None,'stop':False}
+    print(f'▶ Fix all with AI {bid}: {len(targets)} test case(s) — {", ".join(t["key"] for t in targets)}',flush=True)
+    threading.Thread(target=_qa_batch_worker,args=(bid,),daemon=True).start()
+    return 200,{'ok':True,'batch':qa_batch_status()}
+
+def qa_batch_stop(payload):
+    b=_qbatch['cur']
+    if not b or b.get('job')!=ACTIVE_JOB or b.get('state')!=QB_RUNNING: return 409,{'error':'Fix all with AI is not running.'}
+    if payload.get('batch_id') and payload['batch_id']!=b['batch_id']: return 409,{'error':'This Fix all with AI run has already finished. Reload the page.'}
+    b['stop']=True
+    return 200,{'ok':True,'batch':qa_batch_status()}
+
+def qa_batch_dismiss(payload):
+    b=_qbatch['cur']
+    if b and b.get('job')==ACTIVE_JOB and b.get('state')!=QB_RUNNING: _qbatch['cur']=None
+    return 200,{'ok':True}
+
+def _qa_batch_worker(bid):
+    b=_qbatch['cur'];job=b['job']
+    def res(key,**f): b['results'][key]=f;touch()
+    try:
+        for key in b['keys']:
+            if b.get('stop'): break
+            if ACTIVE_JOB!=job: b['stop']=True;break
+            b['current']=key;touch()
+            with _data_lock:
+                targets,_=needs_fix_targets(job);t=next((x for x in targets if x['key']==key),None)
+                if t is None: res(key,status='skipped',error='No longer in Needs Fix (QA changed the decision).');continue
+                if not t['comment']: res(key,status='skipped',error='The QA comment was removed.');continue
+                cur=load(DRAFT,{'cases':[]})['cases'][t['index']]
+                code,r=qa_fix_action({'action':'start','index':t['index'],'key':key,'base_fingerprint':case_fingerprint(cur),'comment':t['comment'],'request_id':f'{bid}:{key}'})
+            if code!=200: res(key,status='failed',error=str(r.get('error') or 'Fix with AI did not start')[:400]);continue
+            run=r.get('run') or {}
+            if r.get('already'): res(key,status=run.get('status') or 'no_changes',run_id=run.get('run_id'),error='This comment was already processed for this version — the AI was not called again.');continue
+            rid=run.get('run_id')
+            while (_ba['running'] or {}).get('run_id')==rid: time.sleep(0.5)
+            fin=next((x for x in qa_runs(ba_paths(job))['runs'] if isinstance(x,dict) and x.get('run_id')==rid),{})
+            res(key,status=fin.get('status') or 'failed',run_id=rid,error='; '.join(fin.get('errors') or [])[:400] or None)
+    except Exception as e:
+        print(f'✗ Fix all with AI {bid}: {e}',flush=True)
+        b['error']=str(e)[:400]
+    finally:
+        b['current']=None;b['state']='stopped' if b.get('stop') and len(b['results'])<len(b['keys']) else 'done';b['finished_at']=now_iso()
+        ok=sum(1 for v in b['results'].values() if v.get('status') in ('completed','partial'))
+        print(f'■ Fix all with AI {bid}: {b["state"]} — changed {ok} of {len(b["keys"])}. В Qase ничего не отправлено.',flush=True)
+        touch()
+
 # ---------------- Импорт в Qase (Import to Qase, шаг 2) ----------------
 # Только после перевода (EN ready) и явного подтверждения в модальном окне. Токен — QASE_API_TOKEN (только на сервере).
 # Структура: «Feature Testing — In Progress» / «<ID> | <Фича>» / <логическая подпапка>. Состояние: output/approved/qase_import.json
@@ -1870,12 +1976,25 @@ def qimport_path(job=None): return job_base(job or ACTIVE_JOB)/'output/approved/
 def qimport_status(draft,state,job=None):
     job=job or ACTIVE_JOB;m=load(qimport_path(job),{})
     if not m: return {'state':'none'}
-    info={k:m.get(k) for k in ('project','project_title','feature_title','feature_suite_url','started_at','finished_at','errors','step','groups')}
+    info={k:m.get(k) for k in ('project','project_title','feature_title','feature_suite_url','started_at','finished_at','errors','step','groups','last_run')}
     info['cases']=[{'case_key':k,**v} for k,v in (m.get('cases') or {}).items()]
     st=m.get('state')
     if st=='running' and _qimport['running']!=job: st='failed';info['errors']=['Import was interrupted (server restarted). Click Import to Qase to continue — already created cases are kept.']
     if st=='done' and m.get('fingerprint')!=export_fingerprint(draft,state,job): st='changed'
+    info['replace']=m.get('replace',True)
+    info.update(qimport_delta(draft,m))
     return {'state':st,**info}
+
+def qimport_fps(draft):
+    """case_key → case_fingerprint(RU-кейс) для текущего черновика."""
+    return {ckey(c,i):case_fingerprint(c) for i,c in enumerate(draft.get('cases',[]))}
+
+def qimport_delta(draft,m):
+    """Что изменилось после импорта: changed — кейс в Qase есть, но его содержание правилось (или журнал старый, без отпечатка);
+    new — кейса в Qase ещё нет; removed — кейс удалён локально, но остался в Qase (импорт его не удаляет)."""
+    done=m.get('cases') or {};cur=qimport_fps(draft)
+    return {'changed_keys':[k for k in cur if k in done and done[k].get('fp')!=cur[k]],
+            'new_keys':[k for k in cur if k not in done],'removed_keys':[k for k in done if k not in cur]}
 
 def _en_cases(job):
     """EN-кейсы + их case_key + путь сьюта внутри папки фичи (порядок approved_keys.json = порядок обхода qase_import_en.json)."""
@@ -1901,11 +2020,20 @@ def _qimport_worker(job,plan):
         triples=_en_cases(job);maps=QI.field_maps();customs=QI.project_custom_fields(code)
         groups=plan.get('groups') or {}  # старый формат диалога: case_key → одна подпапка
         rel={k:([groups[k]] if groups.get(k) else p) for k,_,p in triples}  # путь сьюта внутри папки фичи
-        todo=[(k,c) for k,c,_ in triples if k not in (m.get('cases') or {})]
+        fps=plan.get('fps') or {};replace=bool(plan.get('replace',True));prev=m.get('cases') or {}
+        # Повторный импорт (кейсы правились после импорта — требования изменились, ошибки, доработки):
+        # новые кейсы создаются; изменённые (отпечаток RU-кейса не совпадает с журналом) при «Replace matching test cases»
+        # обновляются в Qase на месте (PATCH /case/{code}/{id}, тот же Qase ID), без него — создаются заново как новые кейсы
+        # (старые остаются в Qase нетронутыми, их ID сохраняются в previous_qase_ids). Неизменённые кейсы не отправляются.
+        # Кейс с Qase ID из выгрузки Qase (поле id) при Replace обновляется по этому ID, без Replace — создаётся новый.
+        todo,upd=[],[]
+        for k,c,_ in triples:
+            if k in prev:
+                if prev[k].get('fp')!=fps.get(k): (upd if replace else todo).append((k,c))
+            elif c.get('id') is not None and replace: upd.append((k,c))
+            else: todo.append((k,c))
         # 1) Все кейсы проверяются ДО первой записи: неизвестное значение поля блокирует импорт целиком.
-        for k,c in todo:
-            if c.get('id') is not None: raise QI.QaseError(f'{k} already exists in Qase (id {c["id"]}); updating existing cases is not supported yet')
-            QI.case_payload(c,maps,customs,0)
+        for k,c in todo+upd: QI.case_payload(c,maps,customs,0)
         # 2) Папки: корневая → фича → дерево сьютов фичи (существующие переиспользуются, порядок = порядок тестирования).
         save(step='creating folders');created=list(m.get('created_suites') or [])
         root,new=QI.ensure_suite(code,QI.ROOT_SUITE,None)
@@ -1915,7 +2043,7 @@ def _qimport_worker(job,plan):
         feat,new=QI.ensure_suite(code,ft,root,desc)
         if new: created.append(ft)
         suites=dict(m.get('suites') or {})  # ' / '.join(путь) → id сьюта
-        need={' / '.join(rel[k][:d]) for k,_ in todo for d in range(1,len(rel[k])+1)}
+        need={' / '.join(rel[k][:d]) for k,_ in todo+[(k,c) for k,c in upd if k in prev] for d in range(1,len(rel[k])+1)}
         for k,_,_ in triples:
             parent=feat
             for d in range(1,len(rel[k])+1):
@@ -1943,8 +2071,21 @@ def _qimport_worker(job,plan):
             adopted=bool(hits)
             qid=hits[0]['id'] if hits else QI.call('POST',f'/case/{code}',body)['id']
             known.add(qid)
-            done[k]={'qase_id':qid,'title':c['title'],'suite':g,'url':QI.case_url(code,qid),**({'adopted':True} if adopted else {})};save(cases=done)
-        save(state='done',step='done',finished_at=now_iso(),errors=[])
+            old=done.get(k) or {};olds=list(old.get('previous_qase_ids') or [])+([old['qase_id']] if old.get('qase_id') and old.get('qase_id')!=qid else [])
+            done[k]={'qase_id':qid,'title':c['title'],'suite':g,'url':QI.case_url(code,qid),'fp':fps.get(k),'imported_at':now_iso(),
+                     **({'adopted':True} if adopted else {}),**({'previous_qase_ids':olds} if olds else {})};save(cases=done)
+        # 4) Обновление изменённых кейсов на месте (Replace matching test cases): тот же Qase ID, новое содержание.
+        for n,(k,c) in enumerate(upd,1):
+            save(step=f'updating cases {n}/{len(upd)}');touch()
+            if k in done:  # кейс создан этим импортом раньше — его папка наша, переносим в актуальную подпапку
+                qid=done[k]['qase_id'];g=' / '.join(rel[k]);body=QI.case_payload(c,maps,customs,suites[g] if g else feat)
+            else:  # кейс пришёл из выгрузки Qase (id) — обновляем содержание, папку не трогаем
+                qid=c['id'];g=None;body=QI.case_payload(c,maps,customs,0);body.pop('suite_id',None)
+            QI.call('PATCH',f'/case/{code}/{qid}',body)
+            old=done.get(k) or {}
+            done[k]={**old,'qase_id':qid,'title':c['title'],'suite':g if g is not None else old.get('suite',''),'url':QI.case_url(code,qid),
+                     'fp':fps.get(k),'updated_at':now_iso(),**({} if k in prev else {'external':True})};save(cases=done)
+        save(state='done',step='done',finished_at=now_iso(),errors=[],last_run={'created':len(todo),'updated':len(upd),'replace':replace})
         print(f'✓ Импорт в Qase: {len(done)} кейсов → {code} / {QI.ROOT_SUITE} / {ft}',flush=True)
     except Exception as e:
         save(state='failed',finished_at=now_iso(),errors=[str(e)[:2000]])
@@ -1980,18 +2121,18 @@ def _start_qase_import(payload):
     try: QI.token()
     except QI.QaseError as e: return {'ok':False,'error':str(e)}
     fp=export_fingerprint(draft,state);path=qimport_path();m=load(path,{})
+    replace=payload.get('replace',True) is not False  # «Replace matching test cases»: по умолчанию изменённые кейсы обновляются на месте
     if m.get('cases'):
         if m.get('fingerprint')==fp and m.get('state')=='done': return {'ok':False,'error':'These test cases are already in Qase'}
-        if m.get('fingerprint')!=fp: return {'ok':False,'error':'Test cases changed after they were imported to Qase. Updating imported cases is not supported yet — nothing was sent.'}
-        if m.get('project')!=code or m.get('feature_title')!=ft:
-            return {'ok':False,'error':f'Import into {m.get("project")} / {m.get("feature_title")} was interrupted. Continue it with the same project and folder.'}
+        if m.get('project')!=code or m.get('feature_title')!=ft:  # и продолжение прерванного, и повторный импорт — в ту же папку
+            return {'ok':False,'error':f'These test cases are already in {m.get("project")} / {m.get("feature_title")}. Import them again into the same project and folder.'}
     else: m={}
     m.update({'state':'running','step':'starting','project':code,'project_title':str(payload.get('project_title') or code)[:200],'feature_title':ft,
-              'groups':groups,'fingerprint':fp,'started_at':now_iso(),'finished_at':None,'errors':[]})
+              'groups':groups,'fingerprint':fp,'replace':replace,'started_at':now_iso(),'finished_at':None,'errors':[]})
     em=load(EXPORT_META,{})  # что QA подтвердил для этого набора кейсов — сохраняется вместе с записью об импорте
     m['confirmed_warnings']={'warnings_sig':em.get('warnings_ack'),'at':em.get('warnings_ack_at'),'items':em.get('acknowledged_items') or em.get('acknowledged_warnings') or []} if em.get('warnings_ack') else None
     write(path,m);job=ACTIVE_JOB  # _qimport['running'] уже захвачен в start_qase_import
-    spawn(job,'Qase import',_qimport_worker,(job,{'project':code,'feature_title':ft,'groups':groups}))
+    spawn(job,'Qase import',_qimport_worker,(job,{'project':code,'feature_title':ft,'groups':groups,'replace':replace,'fps':qimport_fps(draft)}))
     return {'ok':True,'qase_import':qimport_status(draft,state,job)}
 
 class Handler(BaseHTTPRequestHandler):
@@ -2066,6 +2207,13 @@ class Handler(BaseHTTPRequestHandler):
             if st['state']!='ready': return self.reply({'error':'Qase JSON is not ready or outdated — build it again','export':st},409)
             b=QASE_JSON.read_bytes();self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)))
             self.send_header('Content-Disposition','attachment; filename="'+QASE_JSON.name+'"');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b)
+        elif path=='/api/cases/download':
+            # Текущий набор кейсов фичи как есть (output/draft/cases.json): только чтение, без проверок готовности к Qase.
+            if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
+            if not DRAFT.exists(): return self.reply({'error':'No test cases for this feature yet'},404)
+            b=DRAFT.read_bytes();name=f"{ACTIVE_JOB or 'feature'}_cases.json"
+            self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Content-Length',str(len(b)))
+            self.send_header('Content-Disposition','attachment; filename="'+name+'"');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(b)
         elif self.path=='/api/qase/projects':
             if _standby['on']: return self.reply({'error':'Server is stopped. Click Start server.','standby':True},503)
             try: return self.reply({'ok':True,'projects':QI.projects(qase_hidden_projects()),'root_suite':QI.ROOT_SUITE})

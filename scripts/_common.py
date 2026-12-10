@@ -6,7 +6,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CONFIG = json.loads((ROOT / 'qa_config.json').read_text(encoding='utf-8'))
+# В git worktree jobs/, output/, knowledge/, requirements/<TASK>/ — ссылки на основной checkout (одно место данных).
+from shared_data import ensure as _ensure_shared, to_rel as _to_rel  # noqa: E402
+_ensure_shared(ROOT)
+CONFIG =json.loads((ROOT / 'qa_config.json').read_text(encoding='utf-8'))
 
 
 def _job_from_args():
@@ -91,10 +94,7 @@ def save(path, value, compact=False):
 
 
 def rel(path):
-    try:
-        return str(Path(path).relative_to(ROOT))
-    except ValueError:
-        return str(path)
+    return _to_rel(path, ROOT)
 
 
 def sentences(text):

@@ -320,6 +320,8 @@ test('Сьюты: заголовки групп в списке кейсов', (
     { suite: 'Member Area', count: 1 }, { i: 3 }]);
   assert.deepEqual(L.withSuiteHeaders(cs, [2]), [{ suite: 'Manager Area / Settings', count: 1 }, { i: 2 }]); // фильтр: счётчик по видимым
   assert.deepEqual(L.withSuiteHeaders([mk('A', 't'), mk('B', 't')], [0, 1]), [{ i: 0 }, { i: 1 }]); // фича без сьютов — без заголовков
+  assert.deepEqual(L.withSuiteHeaders(cs, [0, 1, 2, 3], { 'Manager Area / Settings': true }), [{ suite: '', count: 1 }, { i: 0 }, // свёрнутый сьют: только заголовок
+    { suite: 'Manager Area / Settings', count: 2, collapsed: true }, { suite: 'Member Area', count: 1 }, { i: 3 }]);
 });
 
 // ---------------- Requirements Review V2, Stage 2: card, resolution, linked cases ----------------

@@ -26,6 +26,7 @@
     density: 'comfortable', overviewHidden: false,
     busy: false, save: { state: 'idle' },
     qf: { starting: false, req: {}, view: {}, full: false, hide: {}, runs: {}, loading: {} }, // Fix with AI (Stage 6.2): только UI; состояние — с сервера
+    collapsedSuites: {},  // {имя сьюта: true} — свёрнутые группы в списке кейсов (UI preference)
     pausedView: false, stopped: false, restarting: false, loaded: false, loadError: '',
   };
 
@@ -73,7 +74,9 @@
         item.dataset.index = index; menu.appendChild(item);
       });
     };
-    const setOpen = on => { closePrettySelects(on ? wrap : null); wrap.classList.toggle('open', on); trigger.setAttribute('aria-expanded', String(on)); menu.hidden = !on; if (on) { const cur = menu.querySelector('[aria-selected=true]'); if (cur) { cur.classList.add('kbd'); cur.scrollIntoView({ block: 'nearest' }); } } };
+    // Прокрутка только внутри меню: scrollIntoView сдвигал по горизонтали всю панель списка (меню шире колонки фильтра).
+    const reveal = el => { if (!el) return; const t = el.offsetTop, b = t + el.offsetHeight; if (t < menu.scrollTop) menu.scrollTop = t; else if (b > menu.scrollTop + menu.clientHeight) menu.scrollTop = b - menu.clientHeight; };
+    const setOpen = on => { closePrettySelects(on ? wrap : null); wrap.classList.toggle('open', on); trigger.setAttribute('aria-expanded', String(on)); menu.hidden = !on; if (on) { const cur = menu.querySelector('[aria-selected=true]'); if (cur) { cur.classList.add('kbd'); reveal(cur); } } };
     trigger.addEventListener('click', e => { e.stopPropagation(); setOpen(!wrap.classList.contains('open')); });
     trigger.addEventListener('keydown', e => {
       if (e.key === 'Escape') { setOpen(false); return; }
@@ -82,7 +85,7 @@
       const items = [...menu.querySelectorAll('.ps-option:not(:disabled)')], cur = menu.querySelector('.ps-option.kbd') || menu.querySelector('[aria-selected=true]'); let i = Math.max(0, items.indexOf(cur));
       if (e.key === 'Enter' || e.key === ' ') { (cur || items[0]).click(); return; }
       i = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : Math.max(0, Math.min(items.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
-      items.forEach(x => x.classList.remove('kbd')); if (items[i]) { items[i].classList.add('kbd'); items[i].scrollIntoView({ block: 'nearest' }); }
+      items.forEach(x => x.classList.remove('kbd')); if (items[i]) { items[i].classList.add('kbd'); reveal(items[i]); }
     });
     sel.addEventListener('change', sync); sync();
   }
@@ -184,7 +187,7 @@
   // ---------------- UI prefs (только удобство) ----------------
   function persistUi() {
     store.set(UI_KEY, { selectedKey: cases()[S.selected] ? keyOf(S.selected) : null, tab: S.tab, filters: S.filters, panels: S.panels, density: S.density, overviewHidden: S.overviewHidden,
-      leftW: S.leftW, showData: S.showData, sections: S.sections, oq: S.oq, home: S.home });
+      leftW: S.leftW, showData: S.showData, sections: S.sections, oq: S.oq, home: S.home, collapsedSuites: S.collapsedSuites });
   }
   function restoreUi() {
     // v2: новые настройки панелей. Из v1 переносятся только фильтры, вкладка и плотность — Review Insights при первом открытии свёрнута.
@@ -193,8 +196,11 @@
     if (typeof u.leftW === 'number') S.leftW = Math.min(LEFT_W.max, Math.max(LEFT_W.min, u.leftW));
     S.showData = u.showData === true;
     if (u.sections) Object.assign(S.sections, u.sections);
+    if (u.collapsedSuites && typeof u.collapsedSuites === 'object') S.collapsedSuites = { ...u.collapsedSuites };
     if (u.oq) S.oq = L.reqFilter(u.oq);
-    if (u.filters) Object.assign(S.filters, u.filters);
+    // В списке кейсов только фильтры Review status и Priority: поиск и BA Changes убраны — сохранённые значения сбрасываются,
+    // иначе список фильтровался бы незаметно, без видимого поля.
+    if (u.filters) Object.assign(S.filters, u.filters, { q: '', ba: 'all' });
     if (u.panels) Object.assign(S.panels, u.panels);
     if (u.density === 'compact' || u.density === 'comfortable') S.density = u.density;
     S.overviewHidden = !!u.overviewHidden;
@@ -205,12 +211,15 @@
   }
 
   // ---------------- Toasts ----------------
-  function toast(msg, kind = 'info', ms = 4500) {
+  function toast(msg, kind = 'info', ms = 4500, host = 'toasts') {
     const t = document.createElement('div');
     t.className = 'toast ' + kind; t.setAttribute('role', kind === 'error' ? 'alert' : 'status');
     t.innerHTML = '<span style="flex:1">' + esc(msg) + '</span><button aria-label="Close">×</button>';
     t.querySelector('button').onclick = () => t.remove();
-    $('toasts').appendChild(t);
+    const box = $(host) || $('toasts');
+    box.appendChild(t);
+    // Тосты решений QA (Approved / Needs Fix) при быстром ревью не копятся: на экране не больше 3, самый старый убирается.
+    if (box.id === 'case-toasts') while (box.children.length > 3) box.firstElementChild.remove();
     if (ms) setTimeout(() => t.remove(), ms);
   }
 
@@ -334,9 +343,9 @@
       const label = L.STATUS_LABEL[status];
       if (advance) {
         const n = L.neighbor(order, i, 1);
-        if (n != null) { toast(label + ' saved. Next test case opened.', 'success'); openCase(n); resetScroll(); }
-        else toast(label + ' saved. This is the last test case in the list.', 'success');
-      } else toast(label + ' — QA decision saved.', 'success');
+        if (n != null) { toast(label + ' saved. Next test case opened.', 'success', 2000, 'case-toasts'); openCase(n); resetScroll(); }
+        else toast(label + ' saved. This is the last test case in the list.', 'success', 2000, 'case-toasts');
+      } else toast(label + ' — QA decision saved.', 'success', 2000, 'case-toasts');
     } catch (e) {
       try { await reload(); } catch (e2) { /* сервер недоступен */ }
       if (e.status === 409) { S.save = { state: 'idle' }; toast('Decision not saved. ' + e.message, 'error', 12000); }
@@ -358,11 +367,12 @@
   function resetScroll() { const sc = $('case-view'); if (sc) { ignoreScrollUntil = Date.now() + 300; sc.scrollTop = 0; } const sd = $('side'); if (sd) sd.scrollTop = 0; }
   async function selectCase(i, opts = {}) {
     if (!cases()[i]) return;
+    { const s = L.suiteOf(cases()[i]); if (S.collapsedSuites[s]) { delete S.collapsedSuites[s]; persistUi(); renderList(); } } // переход к кейсу свёрнутого сьюта раскрывает его
     if (i === S.selected && S.tab === 'cases') return;
     const prev = S.selected;
     if (cases()[prev] && dirty(prev)) {
       const ok = await autosave(prev);
-      if (!ok && !confirm('The draft could not be stored on the server (a copy is kept in this browser only). Switch to another test case anyway?')) return;
+      if (!ok && !(await confirmDialog({ title: 'Switch test case?', icon: 'check', warn: 'The draft could not be stored on the server.', note: 'A copy is kept in this browser only.', confirmLabel: 'Switch anyway' }))) return;
     }
     openCase(i); render(); resetScroll();
     if (opts.focusMain) $('main').focus({ preventScroll: true });
@@ -449,14 +459,14 @@
     const gtext = L.gateSummary(gate.reasons).map(g => g.label + ':\n  ' + g.items.join('\n  ')).join('\n');
     const tip = gate.blocked && !qi.imported && !qi.changed ? 'Export is blocked:\n' + gtext + '\nResolve these items first (Requirements Review, BA Update or Fix with AI in Review).'
       : qi.imported ? 'These test cases are in Qase: ' + (q.project || '') + ' / ' + (q.feature_title || '') + '. Click to see them.'
-      : qi.changed ? 'Test cases changed locally after the import. The copy in Qase is NOT updated (updating imported cases is not supported). Click to see what was imported.'
+      : qi.changed ? 'Test cases changed after the import (' + reimportText(q) + '). The copy in Qase is outdated. ' + (ex.allApproved && !gate.blocked ? 'Click to import again: translate, then update the changed cases in Qase (Replace matching test cases) and create the new ones.' : 'Approve all test cases (and resolve the export gate), then import again.')
       : !ex.allApproved ? 'Approve all test cases first: ' + n + ' of ' + c.total + ' approved'
       : qi.running ? 'Importing to Qase…' : tr.running ? 'Translating to English…'
       : 'All ' + c.total + ' test cases are approved. Choose a Qase project, translate to English, confirm and import into ' + QI_ROOT + '.';
     const label = qi.running ? '<span class="spin" aria-hidden="true"></span>Importing…'
       : tr.running || S.translating ? '<span class="spin" aria-hidden="true"></span>Translating…'
       : S.exporting ? '<span class="spin" aria-hidden="true"></span>Building…'
-      : qi.imported ? '✓ In Qase (' + (q.cases || []).length + ')' : qi.changed ? '⚠ Qase copy outdated'
+      : qi.imported ? '✓ In Qase (' + (q.cases || []).length + ')' : qi.changed ? '⤒ Import to Qase again (' + reimportText(q) + ')'
       : '⤒ Import to Qase (' + n + '/' + c.total + ')';
     const btn = '<button class="btn ' + (qi.imported ? 'success' : qi.changed ? 'warn' : 'primary') + '" data-act="export"' + (ok ? '' : ' disabled') + ' title="' + esc(tip) + '">' + label + '</button>';
     const rd = L.readinessView(S.data.export_readiness, e), wtext = rd.warnings.map(w => w.text).join('\n');
@@ -471,7 +481,8 @@
     // Готовность (всегда видна, в т.ч. после перевода): ошибки текущих проверок и нерешённые пункты, требующие подтверждения QA.
     let rdy = '';
     if (!qi.imported && !qi.running && !ex.invalid && !ex.failed && rd.problems.length) rdy += '<button class="pill err" data-act="readiness" title="' + esc(rd.problems.join('\n')) + '">Checks fail (' + rd.problems.length + ')</button>';
-    if (!qi.imported && !qi.running && rd.needsConfirm && !ex.unconfirmed) rdy += '<button class="pill warn" data-act="readiness" title="' + esc('Export needs explicit QA confirmation:\n' + wtext) + '">⚠ ' + rd.warnings.length + ' to confirm</button>';
+    // Нерешённые пункты (блокирующие вопросы, недоступные источники) в шапке не показываются: QA подтверждает их списком при Import / Export.
+    rdy += '<button class="btn sm" data-act="cases-download" title="Download the current test cases of this feature as JSON (output/draft/cases.json), as they are now — approved or not. Nothing is sent to Qase.">⤓ Download cases (JSON)</button>';
     let en = '';
     if (tr.running) en = '<span class="ex-st">' + esc(tr.step ? 'Translation: ' + tr.step : 'Translation started') + '…</span>';
     else if (tr.ready) en = '<span class="pill approved" title="' + esc('Translated ' + (t.finished_at || '') + ': ' + (t.count || '') + ' test cases. Structural, number and Qase checks passed; review the meaning before import.') + '">✓ EN ready</span><button class="btn sm" data-act="translate-download" title="Download ' + esc(t.path || 'English Qase JSON') + '">Download EN</button>';
@@ -492,9 +503,10 @@
     $('clear-filters').hidden = !(S.filters.q || S.filters.status !== 'all' || S.filters.priority !== 'all' || (S.filters.ba || 'all') !== 'all');
     if (!cs.length) { $('case-list').innerHTML = '<div class="empty">No test cases yet.<br>Create <code>output/draft/cases.json</code> with Claude Code and click ↻.</div>'; return; }
     if (!order.length) { $('case-list').innerHTML = '<div class="empty">No test cases match the filters.</div>'; return; }
-    $('case-list').innerHTML = L.withSuiteHeaders(cs, order).map(row => {
+    $('case-list').innerHTML = L.withSuiteHeaders(cs, order, S.collapsedSuites).map(row => {
       if (row.i === undefined) { const qf = currentQaseFolder(), p = L.qaseGroupPath(qf.feature, row.suite);
-        return '<div class="suite-head" title="' + esc('Destination in Qase' + (qf.planned ? ' (planned)' : '') + ': ' + L.QASE_ROOT + ' / ' + p) + '">📁 ' + esc(p) + ' <span class="count">' + row.count + '</span></div>'; }
+        return '<button class="suite-head' + (row.collapsed ? ' collapsed' : '') + '" data-act="suite-toggle" data-suite="' + esc(row.suite) + '" aria-expanded="' + !row.collapsed + '" title="' + esc('Destination in Qase' + (qf.planned ? ' (planned)' : '') + ': ' + L.QASE_ROOT + ' / ' + p + ' — click to ' + (row.collapsed ? 'expand' : 'collapse')) + '">' +
+          '<span class="sh-icon" aria-hidden="true">📁</span><span class="sh-name">' + esc(p) + '</span><span class="count">' + row.count + '</span><span class="sh-chevron" aria-hidden="true"></span></button>'; }
       const i = row.i, c = cs[i], st = statusOf(i), pr = String(c.priority || '').toLowerCase(), n = stepCount(peek(i) ? peek(i).case : c);
       return '<button class="case-item" data-act="select" data-i="' + i + '" aria-current="' + (i === S.selected) + '">' +
         '<div class="ci-top"><span>TC ' + (i + 1) + '</span><span aria-hidden="true">·</span><span class="ci-key">' + esc(c.case_key || '') + '</span><span class="ci-steps">' + plural(n, 'step') + '</span></div>' +
@@ -776,13 +788,132 @@
       try { await reload(); } catch (e) { /* сервер недоступен — следующая попытка */ }
       if (qfRun()) { qfLive(); pollQaFix(); return; }
       const done = qfWatch; qfWatch = null;
-      if (done) {
+      if (done && !qbData()) {
         const n = indexOfKey(done.key), l = n >= 0 ? qfLatest(n) : null, v = l && l.run_id === done.run_id ? L.qaFixView(l, F()) : null;
         if (v) toast(done.key + ': ' + v.title + (v.counts ? ' — ' + L.qaFixSummary(v.counts) + (v.unapplied.length ? ', ' + plural(v.unapplied.length, 'request') + ' not applied' : '') + '. Review and approve it.' : '.'), v.unresolved ? 'error' : 'success', 10000);
       }
       render();
     }, 1500);
   }
+  // ---------------- Fix all with AI (пакетный QA FIX, 2026-12-09) ----------------
+  // Кнопка заменяет Approve & Next, когда Pending = 0 и есть кейсы в Needs Fix. Сервер запускает Fix with AI по очереди
+  // для каждого такого кейса (qa_fix_action), состояние пакета — /api/data → qa_fix.batch. Пока пакет идёт — оверлей с прогрессом
+  // (редактирование закрыто); по окончании данные перезагружаются, список показывает кейсы в Pending, открыт первый исправленный.
+  const qbData = () => qfData().batch || null;
+  const qbRunning = () => { const b = qbData(); return !!(b && b.state === 'running'); };
+  const QB_PHASE = { generating: 'AI is rewriting the test case', validating: 'Checking the change (lint)', reviewing: 'AI Reviewer is checking the change', saving: 'Saving the test case' };
+  const QB_DONE = { completed: 'Fixed', partial: 'Partly fixed', no_changes: 'No changes needed', conflict: 'Conflict — not changed', failed: 'Failed — not changed', skipped: 'Skipped', cancelled: 'Cancelled' };
+  const needsFixIdx = () => cases().map((_, i) => i).filter(i => statusOf(i) === 'needs_fix');
+  const showFixAll = () => { const c = L.counts(cases(), reviews()); return !qbRunning() && c.pending === 0 && c.needs_fix > 0; };
+
+  async function fixAll() {
+    if (S.busy || qbRunning()) return;
+    if (dirtyIndexes().length) { toast('Save or discard your unsaved edits first.', 'error', 8000); return; }
+    const list = needsFixIdx();
+    if (!list.length) return;
+    const missing = list.filter(i => !savedComment(i).trim());
+    if (missing.length) {
+      const go = await confirmDialog({ title: 'Add QA comments first', icon: 'check', note: 'Fix with AI changes a test case by its QA comment. Write what to fix in Review → QA Comment and save it for:',
+        items: missing.map(i => keyOf(i) + ' — ' + (cases()[i].title || '')), confirmLabel: 'Open ' + keyOf(missing[0]) });
+      if (go) {
+        await selectCase(missing[0]);
+        const r = $('sec-review'); if (r) r.scrollIntoView({ block: 'center' });
+        const t = $('qa-comment'); if (t) t.focus(); else { const b = document.querySelector('[data-act="cmt-open"]'); if (b) b.click(); }
+      }
+      return;
+    }
+    const ok = await confirmDialog({ title: 'Fix all with AI?', icon: 'check',
+      note: 'AI updates ' + plural(list.length, 'test case') + ' in Needs Fix one by one, each by its QA comment. It can take a few minutes; the page shows the progress and updates by itself. Changed test cases return to Pending for your review — nothing is approved or sent to Qase.',
+      items: list.map(i => keyOf(i) + ': ' + savedComment(i).trim().slice(0, 160)), confirmLabel: 'Fix all with AI' });
+    if (!ok) return;
+    S.busy = true; render();
+    try { await api('qa_fix', { action: 'batch_start', keys: list.map(keyOf) }); qbSeen = null; }
+    catch (e) { toast('Fix all with AI not started: ' + e.message, 'error', 12000); }
+    finally { S.busy = false; }
+    try { await reload(); } catch (e) { /* */ }
+    render();
+  }
+  async function fixAllStop() {
+    const b = qbData(); if (!b) return;
+    try { await api('qa_fix', { action: 'batch_stop', batch_id: b.batch_id }); toast('Stopping after the current test case…', 'success'); } catch (e) { toast(e.message, 'error', 8000); }
+    try { await reload(); } catch (e) { /* */ }
+    render();
+  }
+  async function fixAllDismiss() {
+    try { await api('qa_fix', { action: 'batch_dismiss' }); } catch (e) { /* только скрыть итог */ }
+    if (S.data && S.data.qa_fix) S.data.qa_fix.batch = null;
+    renderBatch();
+  }
+  /** Оверлей «Fix all with AI»: идёт — лоадер с прогрессом по кейсам; закончено — итог (не блокирует, закрывается). */
+  function renderBatch() {
+    let o = $('qb-overlay');
+    const b = qbData();
+    if (!b || !S.data) { if (o) o.remove(); return; }
+    if (!o) { o = document.createElement('div'); o.id = 'qb-overlay'; document.body.append(o); }
+    const running = b.state === 'running', res = b.results || {}, run = qfRun();
+    const n = b.keys.length, done = Object.keys(res).length;
+    const changed = b.keys.filter(k => ['completed', 'partial'].includes((res[k] || {}).status));
+    const bad = b.keys.filter(k => ['failed', 'conflict'].includes((res[k] || {}).status));
+    const row = k => {
+      const r = res[k], cur = running && b.current === k, title = (cases()[indexOfKey(k)] || {}).title || '';
+      const st = r ? r.status : cur ? 'running' : 'waiting';
+      const ico = cur ? '<span class="rq-spin" aria-hidden="true"></span>' : r ? (['completed', 'partial'].includes(st) ? '✓' : st === 'no_changes' || st === 'skipped' ? '–' : '✗') : '○';
+      const txt = cur ? (QB_PHASE[(run && run.key === k && run.phase) || 'generating'] || 'Working') + '…' : r ? (QB_DONE[st] || st) : 'Waiting';
+      return '<li class="qb-row qb-' + esc(st) + '"><span class="qb-ico">' + ico + '</span><span class="qb-key mono">' + esc(k) + '</span><span class="qb-title">' + esc(title) + '</span><span class="qb-st">' + esc(txt) + '</span>' +
+        (r && !['completed', 'partial'].includes(st) && qbReason(r) ? '<span class="qb-err' + (st === 'no_changes' ? ' qb-why' : '') + '">' + esc(qbReason(r)) + '</span>' : '') + '</li>';
+    };
+    const pct = Math.round((done / Math.max(1, n)) * 100);
+    o.className = 'qb-overlay' + (running ? ' qb-blocking' : ' qb-summary');
+    o.innerHTML = '<div class="qb-card" role="' + (running ? 'alertdialog' : 'status') + '" aria-live="polite" aria-label="Fix all with AI">' +
+      '<div class="qb-head">' + (running ? '<span class="qb-spin" aria-hidden="true"></span>' : '<span class="qb-done-ico' + (bad.length || !changed.length ? ' qb-bad' : '') + '" aria-hidden="true">' + (bad.length || !changed.length ? '!' : '✓') + '</span>') +
+        '<div class="qb-htext"><h2>' + (running ? 'Fix with AI is updating test cases' : b.state === 'stopped' ? 'Fix all with AI stopped' : 'Fix all with AI finished') + '</h2>' +
+        '<p class="small">' + (running ? 'Test case ' + Math.min(done + 1, n) + ' of ' + n + ' · <span id="qb-elapsed"></span>. Editing is paused until it finishes — the page updates by itself.'
+          : changed.length ? plural(changed.length, 'test case') + ' changed' + (n > changed.length ? ', ' + (n - changed.length) + ' not changed (see the reason below)' : '') + '. Changed test cases are in <b>Pending</b> — review and approve them.'
+          : 'No test cases were changed — see the reason below. They stay in Needs Fix.') + '</p></div></div>' +
+      '<div class="qb-bar" aria-hidden="true"><i style="width:' + pct + '%"></i></div>' +
+      '<ol class="qb-list">' + b.keys.map(row).join('') + '</ol>' +
+      '<div class="qb-foot">' + (running ? '<span class="small muted">Nothing is approved or sent to Qase.</span><span class="grow"></span><button class="btn sm" data-qb="stop"' + (b.stop ? ' disabled' : '') + '>' + (b.stop ? 'Stopping after this test case…' : 'Stop after this test case') + '</button>'
+        : '<span class="grow"></span><button class="btn sm" data-qb="close">Close</button>' + (changed.length ? '<button class="btn sm primary" data-qb="review">Review ' + plural(changed.length, 'changed test case') + '</button>' : '')) + '</div></div>';
+    o.querySelectorAll('[data-qb]').forEach(x => x.addEventListener('click', () => {
+      const a = x.dataset.qb;
+      if (a === 'stop') fixAllStop();
+      else if (a === 'close') fixAllDismiss();
+      else if (a === 'review') { const i = indexOfKey(changed[0]); fixAllDismiss(); S.filters.status = 'pending'; if (i >= 0) selectCase(i); render(); }
+    }));
+    qbTick();
+  }
+  /** Почему кейс не изменён: ошибка или объяснение AI (unapplied / rationale) из истории Fix with AI. */
+  function qbReason(r) {
+    if (r.error) return r.error;
+    const run = (qfData().runs || []).find(x => x.run_id === r.run_id);
+    if (!run) return '';
+    const u = (run.unapplied || []).map(x => x.detail || x.request).filter(Boolean);
+    return (u.length ? u.join(' ') : run.rationale || '') + (r.status === 'no_changes' ? ' Update the QA comment and run Fix with AI again.' : '');
+  }
+  function qbTick() { const e = $('qb-elapsed'), b = qbData(); if (e && b && b.started_at) e.textContent = fmtDur((Date.now() - Date.parse(b.started_at)) / 1000); }
+  let qbPollT = 0, qbSeen = null;
+  function pollQaBatch() {
+    const b = qbData();
+    if (b && b.state === 'running') qbSeen = b.batch_id;
+    if (qbPollT || !qbRunning()) return;
+    qbPollT = setTimeout(async () => {
+      qbPollT = 0;
+      try { await reload(); } catch (e) { /* сервер недоступен — следующая попытка */ }
+      const nb = qbData();
+      if (!qbRunning() && nb && nb.batch_id === qbSeen) {
+        // Готово: показать кейсы, доступные для ревью — фильтр Pending, открыт первый исправленный
+        qbSeen = null;
+        const ch = nb.keys.filter(k => ['completed', 'partial'].includes(((nb.results || {})[k] || {}).status));
+        if (ch.length) { S.filters.status = 'pending'; const i = indexOfKey(ch[0]); if (i >= 0) { S.selected = i; S.ws = {}; } }
+        toast(ch.length ? 'Fix all with AI finished: ' + plural(ch.length, 'test case') + ' changed and ready for your review.'
+          : 'Fix all with AI finished: no test cases changed. See the reason in the summary.', ch.length ? 'success' : 'warn', 10000);
+        render(); return;
+      }
+      renderBatch(); renderList(); renderActions(); pollQaBatch();
+    }, 1500);
+  }
+  setInterval(qbTick, 1000);
+
   /** Во время работы: обновить только панель, список и кнопки (без перерисовки полей, в которых QA может печатать). */
   function qfLive() {
     const i = S.selected, p = $('qf-panel');
@@ -867,7 +998,7 @@
         (edit ? '<div class="meta"><span class="pill ' + st + '" title="QA decision">' + L.STATUS_LABEL[st] + '</span></div>' : '<div class="props">' +
           prop('Status', c.status ? qLabel('status', c.status) : '', 's-draft') + prop('Priority', pr && pr !== 'undefined' ? cap(pr) : '', 'p-' + esc(pr)) +
           prop('Type', c.type ? qLabel('type', c.type) : '', 't-type') + prop('Level', level, 'l-level') + prop('Layer', c.layer ? qLabel('layer', c.layer) : '', 'y-layer') +
-          prop('Automation', 'Manual', '') + prop('Case Kind', L.caseKindOf(c, F().case_kind), '') + prop('Platform', L.customOf(c, F().platform), '') +
+          prop('Automation', qLabel('automation', c.automation || 'is-not-automated'), '') + prop('Case Kind', L.caseKindOf(c, F().case_kind), '') + prop('Platform', L.customOf(c, F().platform), '') +
           (tags.length ? '<span class="prop ch-tags"><span class="prop-k">Tags</span><span class="tags">' + tags.map(t => '<span class="tag">' + esc(t) + '</span>').join('') + '</span></span>' : '') + '</div>') +
       '</div>';
     let body = '';
@@ -941,7 +1072,7 @@
     return '<section class="field qfields" aria-label="Qase fields"><div class="qf-grid">' +
       qSelect('status', 'Status', c.status) + qSelect('priority', 'Priority', c.priority || 'undefined') + qSelect('type', 'Type', c.type) +
       qSelect('level', 'Level', L.levelOf(c) || lv.find(t => (c.tags || []).includes(t)) || '', levelOpts) +
-      qSelect('layer', 'Layer', c.layer || '') + '<div class="qf"><span class="lbl">Automation status</span><span class="pill outline" title="Always Manual — the agent, export and import never change it">Manual</span></div>' + qSelect('case_kind', 'Case Kind', L.caseKindOf(c, fl.case_kind)) +
+      qSelect('layer', 'Layer', c.layer || '') + qSelect('automation', 'Automation status', c.automation || 'is-not-automated') + qSelect('case_kind', 'Case Kind', L.caseKindOf(c, fl.case_kind)) +
       qSelect('platform', 'Platform', L.customOf(c, fl.platform)) +
       '</div><p class="muted small">Level and Layer also set their tags. Changing Level does not change Priority / Type — set them yourself if needed.</p></section>';
   }
@@ -1038,7 +1169,8 @@
       '<div class="ab-right"><button class="btn" data-act="prev"' + (prev == null || S.busy ? ' disabled' : '') + ' title="Previous (Alt+↑)" aria-label="Previous">←<span class="ab-t"> Previous</span></button>' +
       '<button class="btn" id="btn-save" data-act="save" title="' + (lock ? 'Fix with AI is running for this test case' : 'Ctrl/⌘+S') + '"' + (lock ? ' disabled' : '') + '>Save changes</button>' +
       '<span class="ab-gap"></span><button class="btn danger" data-act="needs-fix" aria-pressed="' + (st === 'needs_fix') + '"' + b + ' title="Mark: the test case needs rework">' + (st === 'needs_fix' ? '✗ Needs Fix' : 'Needs Fix') + '</button>' +
-      '<button class="btn success" data-act="approve-next" aria-pressed="' + (st === 'approved') + '"' + (errs.length || S.busy || lock ? ' disabled' : '') + ' title="' + esc(lock ? 'Fix with AI is running for this test case' : errs.length ? 'Fix validation errors first: ' + errs.join('; ') : 'Save the Approved decision and open the next test case') + '">' + (st === 'approved' ? '✓ Approved · Next' : 'Approve &amp; Next') + '</button>' +
+      '<button class="btn success" data-act="approve-next" aria-pressed="' + (st === 'approved') + '"' + (errs.length || S.busy || lock || qbRunning() ? ' disabled' : '') + ' title="' + esc(lock ? 'Fix with AI is running for this test case' : errs.length ? 'Fix validation errors first: ' + errs.join('; ') : 'Save the Approved decision and open the next test case') + '">' + (st === 'approved' ? '✓ Approved · Next' : 'Approve &amp; Next') + '</button>' +
+      (showFixAll() && !dirty(i) ? '<button class="btn primary qb-btn" data-act="fix-all"' + (S.busy || baRunning() || qfRun() ? ' disabled' : '') + ' title="All test cases are reviewed. Let AI fix every Needs Fix test case by its QA comment; changed test cases return to Pending for your review.">✦ Fix all with AI (' + L.counts(cases(), reviews()).needs_fix + ')</button>' : '') +
       '<span class="ab-gap"></span><button class="btn" data-act="next"' + (next == null || S.busy ? ' disabled' : '') + ' title="Next (Alt+↓)" aria-label="Next"><span class="ab-t">Next </span>→</button></div>';
     renderSaveState();
   }
@@ -1126,7 +1258,7 @@
         '<div class="row rq-actions"><button class="btn sm" data-act="req-copy">Copy questions</button><button class="btn sm primary" data-act="req-export">Export Questions</button></div></div>' +
         '<div class="rq-filters">' + chips('Status', L.REQ_STATUS_FILTERS) + chips('Type', L.REQ_TYPE_FILTERS) +
           '<div class="rq-search"><label class="sr-only" for="oq-q">Search requirements findings</label><input class="input" id="oq-q" type="search" placeholder="Search ID, question, source, AC or story" value="' + esc(S.oq.q) + '" autocomplete="off"><span class="list-meta" id="oq-count"></span></div></div>' +
-        rqCoverage() + '</section>' +
+        '</section>' +
       '<div class="oq-scroll" id="oq-scroll"></div>';
     renderQuestionTable();
   }
@@ -1143,22 +1275,6 @@
     const r = L.reviewRun(S.data && S.data.discrepancies);
     if (!r.ran) return '<p class="rq-run warn-t small">Requirements Review not run for this feature. Findings appear after a Requirements Review run (Requirements Review Only or Full Analysis).</p>';
     return '<span class="rq-run small muted">Last run ' + esc(fmtDay(r.at) || '—') + (r.status && r.status !== 'completed' ? ' · ' + esc(r.status) : '') + '</span>';
-  }
-  /** Source coverage: which linked sources were read; unavailable ones are analysis limitations, not findings. */
-  function rqCoverage() {
-    const c = L.sourceCoverage(S.data && S.data.source_coverage);
-    if (!c.total) return '';
-    const row = s => { const url = safeUrl(s.ref); return '<li><b class="mono">' + esc(s.id) + '</b> <span class="pill">' + esc(String(s.type || '').replaceAll('_', ' ')) + '</span> ' +
-      (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">Open ↗</a> ' : '<span class="mono">' + esc(s.ref || '') + '</span> ') + '<span class="muted">' + esc(s.status) + '</span>' +
-      (s.note ? '<div class="small">' + esc(s.note) + '</div>' : '') + (gap(s) ? '<div class="small warn-t">Not verified: ' + esc(gap(s)) + '</div>' : '') + '</li>'; };
-    // Что осталось неподтверждённым из-за источника (server export_warnings): AC без кейсов или «не сравнивался».
-    const gaps = ((S.data && S.data.export_readiness && S.data.export_readiness.warnings) || []).filter(w => w.kind !== 'blocking_question');
-    const gap = s => { const w = gaps.find(x => x.id === s.id); return w ? (w.ac && w.ac.length ? 'AC without test cases: ' + w.ac.join(', ') : w.text.replace(/^\S+ \([^)]*\) (unavailable: |not read yet: )?/, '')) : ''; };
-    const lim = c.unavailable.concat(c.other);
-    return '<details class="rq-cov"' + (gaps.length ? ' open' : '') + '><summary><b>Source coverage</b> <span class="muted small">Read ' + c.read + ' · Unavailable ' + c.unavailable.length + ' · Skipped ' + c.skipped + (c.other.length ? ' · Other ' + c.other.length : '') + '</span>' +
-      (gaps.length ? ' <span class="pill warn small">Export needs QA confirmation</span>' : '') + '</summary>' +
-      (lim.length ? '<p class="small muted">Analysis limitations: these sources were not compared. They are not findings, but the export of test cases needs explicit QA confirmation while they stay unavailable.</p><ul class="rq-cov-list">' + lim.map(row).join('') + '</ul>'
-        : '<p class="small muted">All relevant linked sources were read.</p>') + '</details>';
   }
   function renderQuestionTable() {
     const sc = $('oq-scroll'); if (!sc) return;
@@ -1357,8 +1473,8 @@
     btn.disabled = true;
     try {
       const r = await api('requirements_apply', body);
-      delete S.rqEdit[id]; S.rqOpen[id] = true; await reload(); renderOverview(); renderQuestions();
-      toast(r.already ? id + ': this resolution is already applied to test cases.' : id + ': updating test cases… You can keep working.', 'success');
+      delete S.rqEdit[id]; S.rqOpen[id] = true; await reload(); renderOverview(); renderQuestions(); renderBaOverlay();
+      if (r.already) toast(id + ': this resolution is already applied to test cases.', 'success');
       pollBaUpdate();
     } catch (err) {
       btn.disabled = false;
@@ -1366,21 +1482,78 @@
       toast((err.data && err.data.errors || [err.message]).join('\n'), 'error', 8000);
     }
   }
-  let baPoll = 0;
+  // Лоадер Apply & Update Test Cases (2026-12-09): пока AI обновляет кейсы по решению BA — блокирующий оверлей с шагами;
+  // по окончании — итог (изменённые / новые кейсы) и переход к ним в Test Cases (фильтр Pending).
+  let baDone = null;
+  const BA_STEPS = ['preparing', 'generating', 'validating', 'reviewing', 'saving'];
+  function renderBaOverlay() {
+    let o = $('ba-overlay');
+    const run = S.data && S.data.ba_update && S.data.ba_update.running;
+    if (!run && !baDone) { if (o) o.remove(); return; }
+    if (!o) { o = document.createElement('div'); o.id = 'ba-overlay'; document.body.append(o); }
+    let html;
+    if (run) {
+      const g = questions().find(x => x.id === run.issue), tu = g ? L.testUpdateView(g) : null, step = (tu && tu.step) || 'preparing';
+      const at = BA_STEPS.indexOf(step), started = g && g.test_update && g.test_update.started_at;
+      o.className = 'qb-overlay qb-blocking';
+      html = '<div class="qb-card" role="alertdialog" aria-live="polite" aria-label="Updating test cases">' +
+        '<div class="qb-head"><span class="qb-spin" aria-hidden="true"></span><div class="qb-htext"><h2>Updating test cases by ' + esc(run.issue) + '</h2>' +
+        '<p class="small">' + esc(g ? g.title || '' : '') + '</p><p class="small">' + (started ? '<span id="ba-elapsed" data-since="' + esc(started) + '"></span> · ' : '') + 'Editing is paused until it finishes — the page updates by itself.</p></div></div>' +
+        '<div class="qb-bar" aria-hidden="true"><i style="width:' + Math.round((Math.max(0, at) / BA_STEPS.length) * 100) + '%"></i></div>' +
+        '<ol class="qb-list">' + BA_STEPS.map((s, n) => {
+          const st = n < at ? 'completed' : n === at ? 'running' : 'waiting';
+          return '<li class="qb-row qb-' + st + '"><span class="qb-ico">' + (st === 'running' ? '<span class="rq-spin" aria-hidden="true"></span>' : st === 'completed' ? '✓' : '○') + '</span><span class="qb-title">' + esc(L.BA_STEP_LABEL[s] || s) + '</span></li>';
+        }).join('') + '</ol>' +
+        '<div class="qb-foot"><span class="small muted">Changed test cases return to Pending. Nothing is approved or sent to Qase.</span></div></div>';
+    } else {
+      const d = baDone, keys = [...d.changed, ...d.created], bad = d.state === 'failed';
+      o.className = 'qb-overlay qb-summary';
+      const row = (k, kind) => '<li class="qb-row qb-completed"><span class="qb-ico">✓</span><span class="qb-key mono">' + esc(k) + '</span><span class="qb-title">' + esc((cases()[indexOfKey(k)] || {}).title || '') + '</span><span class="qb-st">' + kind + '</span></li>';
+      html = '<div class="qb-card" role="status" aria-live="polite" aria-label="Test case update finished">' +
+        '<div class="qb-head"><span class="qb-done-ico' + (bad ? ' qb-bad' : '') + '" aria-hidden="true">' + (bad ? '!' : '✓') + '</span><div class="qb-htext"><h2>' + esc(d.id) + ': ' +
+        (bad ? 'test case update failed' : keys.length ? 'test cases updated' : 'no test case changes needed') + '</h2><p class="small">' +
+        (bad ? 'Test cases were not changed. ' + esc((d.errors || []).slice(0, 2).join('; ')) : keys.length ? d.changed.length + ' changed, ' + d.created.length + ' new — they are in <b>Pending</b>, review and approve them.' : d.aiNoChanges ? 'AI found nothing to change. Confirm it in the Requirements Review card.' : 'See the Requirements Review card for details.') + '</p></div></div>' +
+        (keys.length ? '<ol class="qb-list">' + d.changed.map(k => row(k, 'Changed')).join('') + d.created.map(k => row(k, 'New')).join('') + '</ol>' : '') +
+        '<div class="qb-foot"><span class="grow"></span><button class="btn sm" data-bo="close">Close</button>' + (keys.length ? '<button class="btn sm primary" data-bo="review">Review ' + plural(keys.length, 'test case') + '</button>' : '') + '</div></div>';
+    }
+    o.innerHTML = html;
+    o.querySelectorAll('[data-bo]').forEach(x => x.addEventListener('click', () => {
+      const keys = baDone ? [...baDone.changed, ...baDone.created] : [];
+      baDone = null;
+      if (x.dataset.bo === 'review' && keys.length) { S.filters.status = 'pending'; const i = indexOfKey(keys[0]); if (i >= 0) openCase(i); }
+      render();
+    }));
+    baTick();
+  }
+  function baTick() { const e = $('ba-elapsed'); if (e) e.textContent = fmtDur((Date.now() - Date.parse(e.dataset.since)) / 1000); }
+  setInterval(baTick, 1000);
+  let baPoll = 0, baWatch = null;
   function pollBaUpdate() {
-    if (baPoll || !(S.data && S.data.ba_update && S.data.ba_update.running)) return;
-    const id = S.data.ba_update.running.issue;
+    const run = S.data && S.data.ba_update && S.data.ba_update.running;
+    if (run) baWatch = { id: run.issue, tries: 0 };
+    if (baPoll || !baWatch) return;
+    const id = baWatch.id;
     baPoll = setTimeout(async () => {
       baPoll = 0;
       try { await reload(); } catch (e) { /* сервер недоступен — следующая попытка */ }
       if (!(S.data.ba_update && S.data.ba_update.running)) {
         const g = questions().find(x => x.id === id), tu = g ? L.testUpdateView(g) : null;
-        if (tu && tu.state === 'updated') toast(id + ': test cases updated — ' + tu.changed.length + ' changed, ' + tu.created.length + ' new. Review them in Test Cases.', 'success', 10000);
+        // Итог — только когда вопрос уже показывает результат (не «updating»); иначе ещё пара попыток
+        if ((!tu || tu.state === 'updating') && ++baWatch.tries < 5) { pollBaUpdate(); return; }
+        baWatch = null;
+        const keys = tu && tu.state === 'updated' ? [...tu.changed, ...tu.created] : [];
+        baDone = { id, title: g ? (g.title || '') : '', state: tu ? tu.state : 'unknown', aiNoChanges: !!(tu && tu.aiNoChanges), changed: tu ? tu.changed : [], created: tu ? tu.created : [], errors: tu ? tu.errors : [] };
+        if (keys.length) {
+          // Готово: открыть Test Cases с фильтром Pending и первым изменённым кейсом — они ждут ревью QA
+          S.filters.status = 'pending'; const i = indexOfKey(keys[0]);
+          if (i >= 0) { openCase(i); }
+          toast(id + ': test cases updated — ' + tu.changed.length + ' changed, ' + tu.created.length + ' new. They are in Pending for your review.', 'success', 10000);
+        }
         else if (tu && tu.aiNoChanges) toast(id + ': AI found no test case changes needed. Confirm it in the card.', 'success', 10000);
         else if (tu && tu.state === 'failed') toast(id + ': test case update failed. Test cases were not changed.', 'error', 10000);
       }
       render(); pollBaUpdate();
-    }, 2000);
+    }, 1500);
   }
 
 
@@ -1434,10 +1607,10 @@
     }
     applyPanels(); renderTabs();
     if (S.data) { renderOverview(); renderList(); }
-    $('f-q').value = S.filters.q; $('f-status').value = S.filters.status; $('f-priority').value = S.filters.priority; $('f-ba').value = S.filters.ba || 'all';
+    $('f-status').value = S.filters.status; $('f-priority').value = S.filters.priority;
     if (S.tab === 'questions') renderQuestions();
     renderMain(); renderSide();
-    maybeAutoExport(); pollTranslation(); pollBaUpdate(); pollQaFix();
+    maybeAutoExport(); pollTranslation(); pollBaUpdate(); pollQaFix(); renderBatch(); pollQaBatch(); renderBaOverlay();
   }
 
   // ---------------- Workspace menu ----------------
@@ -1465,6 +1638,7 @@
       case 'project-open': await switchJob(t.dataset.job, true); break;
       case 'project-delete': await deleteJob(t.dataset.job); break;
       case 'select': selectCase(+t.dataset.i); break;
+      case 'suite-toggle': { const s = t.dataset.suite || ''; if (S.collapsedSuites[s]) delete S.collapsedSuites[s]; else S.collapsedSuites[s] = true; persistUi(); renderList(); break; }
       case 'open-case': await selectCase(+t.dataset.i); break;
       case 'tab': setTab(t.dataset.tab); break;
       case 'mode': if (t.dataset.mode === 'edit' && qfRunningHere(S.selected)) { toast('Fix with AI is running for this test case. Edit it after it finishes.', 'error'); break; } S.mode = t.dataset.mode; renderMain(); if (S.mode === 'edit') { const f = $('e-title'); if (f) f.focus(); } break;
@@ -1504,6 +1678,7 @@
       case 'toggle-data': setShowData(!S.showData); break;
       case 'stat-filter': { S.filters.status = t.dataset.v; persistUi(); const d = t.closest('details'); if (d) d.open = false; $('f-status').value = S.filters.status; renderList(); renderActions(); break; }
       case 'export-download': downloadExport(); break;
+      case 'cases-download': downloadFile('/api/cases/download', (activeJob() || 'feature') + '_cases.json', 'Downloaded {name}.'); break;
       case 'export-errors': toast('Qase JSON validation failed:\n' + ((S.data.export || {}).errors || []).join('\n'), 'error', 15000); break;
       case 'export-confirm': buildExport(false); break;
       case 'readiness': {
@@ -1520,12 +1695,19 @@
       case 'retry-save': if (S.save.retry) S.save.retry(); break;
       case 'needs-fix': decide('needs_fix', false); break;
       case 'approve-next': decide('approved', true); break;
+      case 'fix-all': fixAll(); break;
       case 'add-step': editSteps(st => st.push(L.emptyStep()), null); { const n = work().case.steps.length - 1; const el = $('s' + n + '-action'); if (el) el.focus(); } break;
       case 'step-insert': { const at = +t.dataset.i; editSteps(st => st.splice(at, 0, L.emptyStep()), '#s' + at + '-action'); break; }
       case 'step-move': { const i = +t.dataset.i, d = +t.dataset.d; editSteps(st => { const m = L.moveItem(st, i, i + d); st.splice(0, st.length, ...m); }, '[data-act="step-move"][data-i="' + (i + d) + '"][data-d="' + d + '"]'); break; }
       case 'step-delete': {
         const i = +t.dataset.i, s = work().case.steps[i];
-        if ([s.action, s.data, s.expected_result].some(v => String(v ?? '').trim()) && !confirm('Delete step ' + (i + 1) + '?')) return;
+        if ([s.action, s.data, s.expected_result].some(v => String(v ?? '').trim())) {
+          const cut = v => { v = String(v ?? '').trim(); return v.length > 220 ? v.slice(0, 220) + '…' : v; };
+          const ok = await confirmDialog({ title: 'Delete step ' + (i + 1) + '?', note: 'The step is removed from the draft. Until you save, Discard draft brings it back.',
+            items: [['Action', s.action], ['Test data', s.data], ['Expected result', s.expected_result]].filter(x => String(x[1] ?? '').trim()).map(x => x[0] + ': ' + cut(x[1])),
+            confirmLabel: 'Delete step' });
+          if (!ok) return;
+        }
         editSteps(st => st.splice(i, 1), null); break;
       }
       case 'discard': discardDraft(); break;
@@ -1558,7 +1740,6 @@
 
   document.addEventListener('input', e => {
     const t = e.target;
-    if (t.id === 'f-q') { S.filters.q = t.value; persistUi(); renderList(); renderActions(); return; }
     if (t.id === 'oq-q') { S.oq.q = t.value; persistUi(); renderQuestionTable(); return; }
     if (t.classList && (t.classList.contains('rq-decision') || t.classList.contains('rq-ref'))) {
       // Черновик решения хранится в памяти страницы, пока QA не нажмёт Apply & Update или Save resolution only.
@@ -1581,7 +1762,6 @@
   document.addEventListener('change', e => {
     const t = e.target;
     if (t.id === 'ba-diff-sel') { S.baDiff = Object.assign({}, S.baDiff, { [keyOf(S.selected)]: t.value === 'summary' ? 'summary' : +t.value }); renderMain(true); return; }
-    if (t.id === 'f-ba') { S.filters.ba = t.value; persistUi(); renderList(); renderActions(); return; }
     if (t.id === 'f-status' || t.id === 'f-priority') { S.filters[t.id === 'f-status' ? 'status' : 'priority'] = t.value; persistUi(); renderList(); renderActions(); }
     else if (t.dataset && t.dataset.qf) {
       const f = t.dataset.qf, v = t.value;
@@ -1680,7 +1860,7 @@
   });
 
   async function discardDraft() {
-    if (!confirm('Discard the draft? Unsaved edits of this test case will be lost.')) return;
+    if (!(await confirmDialog({ title: 'Discard the draft?', note: 'Unsaved edits of this test case will be lost. The last saved version stays.', confirmLabel: 'Discard draft' }))) return;
     const i = S.selected, k = keyOf(i);
     clearTimeout(autoTimer);
     try { await enqueue(() => api('autosave', { index: i, clear: true, auto: true })); } catch (e) { toast('Server draft not removed: ' + e.message, 'error'); }
@@ -1707,6 +1887,7 @@
       head.append(ico, ht); box.append(head);
       if (o.warn) box.append(el('div', 'cdlg-warn', o.warn));
       if (o.note) box.append(el('p', 'cdlg-note', o.note));
+      if (Array.isArray(o.items) && o.items.length) { const ul = el('ul', 'cdlg-items'); o.items.forEach(x => ul.append(el('li', null, x))); box.append(ul); }
       const foot = el('div', 'cdlg-foot');
       const cancel = el('button', 'btn', 'Cancel'); cancel.type = 'button';
       const go = el('button', 'btn ' + (o.icon === 'check' ? 'primary' : 'cdlg-go'), o.confirmLabel || 'Confirm'); go.type = 'button';
@@ -1722,6 +1903,41 @@
       d.addEventListener('cancel', e => { e.preventDefault(); close(false); });
       d.addEventListener('click', e => { if (e.target === d) close(false); });
       document.body.append(d); d.showModal(); cancel.focus();
+    });
+  }
+  /** Подтверждение экспорта с нерешёнными пунктами (2026-12-09): диалог Dashboard вместо confirm() браузера.
+   *  Пункты сгруппированы (вопросы BA / источники), ссылки укорочены и кликабельны. true — QA подтвердил именно этот список. */
+  function confirmWarnings(warnings) {
+    return new Promise(resolve => {
+      const ws = (warnings || []).map(w => typeof w === 'string' ? { text: w } : w);
+      const url = s => (String(s).match(/https?:\/\/\S+/) || [''])[0];
+      const short = u => { try { const x = new URL(u); return x.host + (x.pathname.length > 1 ? '/…' : ''); } catch (e) { return u; } };
+      const item = w => {
+        const u = url(w.text || ''), id = w.id || (String(w.text).match(/^(\S+?)[:\s]/) || ['', ''])[1];
+        let body = String(w.text || '').replace(u, '').trim();
+        if (id && body.startsWith(id)) body = body.slice(id.length).replace(/^[:\s]+/, '');
+        body = body.replace(/^open blocking question —\s*/, '');
+        body = body.replace(/^\(([^)]+)\)\s*(unavailable|not read yet):?\s*(not compared;\s*)?/, (m, ty, st) => (st === 'unavailable' ? 'Unavailable' : 'Not read yet') + ' (' + ty.replace(/_/g, ' ') + '). ');
+        body = body.replace(/^(\S)/, c => c.toUpperCase());
+        return '<li class="wdlg-item"><span class="wdlg-id mono">' + esc(id || '•') + '</span><div class="wdlg-text">' + esc(body) +
+          (u ? ' <a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer" title="' + esc(u) + '">' + esc(short(u)) + ' ↗</a>' : '') + '</div></li>';
+      };
+      const qs = ws.filter(w => w.kind === 'blocking_question'), src = ws.filter(w => w.kind !== 'blocking_question');
+      const group = (title, hint, list) => list.length ? '<section class="wdlg-group"><h3>' + esc(title) + ' <span class="cnt">' + list.length + '</span></h3><p class="cdlg-note">' + esc(hint) + '</p><ul>' + list.map(item).join('') + '</ul></section>' : '';
+      const d = document.createElement('dialog'); d.className = 'cdlg wdlg'; d.setAttribute('aria-labelledby', 'wdlg-title');
+      d.innerHTML = '<div class="cdlg-box"><div class="cdlg-head"><div class="cdlg-ico warn" aria-hidden="true">!</div><div class="cdlg-htext">' +
+        '<h2 class="cdlg-title" id="wdlg-title">Continue with unresolved items?</h2><p class="cdlg-sub">' + plural(ws.length, 'item') + ' still need attention. Your confirmation is recorded.</p></div></div>' +
+        '<div class="wdlg-body">' +
+        group('Open blocking questions to BA', 'BA has not answered yet — expected results that depend on them are not confirmed.', qs) +
+        group('Sources not compared with the test cases', 'Behaviour described only in these sources is not checked.', src) + '</div>' +
+        '<p class="cdlg-note">The Qase JSON is marked <b>“confirmed with warnings”</b>. Nothing is sent to Qase at this step.</p>' +
+        '<div class="cdlg-foot"><button type="button" class="btn" data-w="0">Cancel</button><button type="button" class="btn primary" data-w="1">Continue with warnings</button></div></div>';
+      let done = false;
+      const close = v => { if (done) return; done = true; d.close(); d.remove(); resolve(v); };
+      d.querySelectorAll('[data-w]').forEach(b => b.addEventListener('click', () => close(b.dataset.w === '1')));
+      d.addEventListener('cancel', e => { e.preventDefault(); close(false); });
+      d.addEventListener('click', e => { if (e.target === d) close(false); });
+      document.body.append(d); d.showModal(); d.querySelector('[data-w="0"]').focus();
     });
   }
   async function deleteJob(id) {
@@ -1763,7 +1979,7 @@
     try { return await api(path, body); }
     catch (e) {
       if (!(e.data && e.data.needs_confirmation)) throw e;
-      if (auto || !confirm(L.confirmText(e.data.warnings))) return null;
+      if (auto || !(await confirmWarnings(e.data.warnings))) return null;
       return api(path, Object.assign({}, body, { acknowledge_warnings: e.data.warnings_sig }));
     }
   }
@@ -1773,7 +1989,7 @@
     if (S.exporting) return;
     if (dirtyIndexes().length) {
       if (auto) return; // автоматически — только когда все правки применены
-      if (!confirm('There are unsaved edits — the export uses the last saved version of each test case. Continue?')) return;
+      if (!(await confirmDialog({ title: 'Export with unsaved edits?', icon: 'check', warn: 'There are unsaved edits.', note: 'The export uses the last saved version of each test case.', confirmLabel: 'Continue' }))) return;
     }
     S.exporting = true; renderOverview();
     try {
@@ -1795,6 +2011,11 @@
   // Шаги: setup (проект, папка фичи, подпапки) → translating → confirm (явное подтверждение) → importing → result.
   // Импорт выполняет сервер (токен QASE_API_TOKEN только там); окно лишь показывает состояние из /api/data.
   const QI_ROOT = 'Feature Testing — In Progress';
+  // Что уйдёт в Qase при повторном импорте: изменённые после импорта кейсы (правки по новым требованиям, ошибки, доработки) и новые.
+  function reimportText(q) {
+    const ch = (q.changed_keys || []).length, nw = (q.new_keys || []).length;
+    return [ch ? ch + ' changed' : '', nw ? nw + ' new' : ''].filter(Boolean).join(', ') || 'QA decisions changed';
+  }
   function defaultFeatureTitle() {
     const meta = L.deriveMeta(S.data && S.data.draft, S.data && S.data.requirements);
     const job = ((S.data && S.data.jobs) || []).find(j => j.id === (S.data && S.data.active_job));
@@ -1805,14 +2026,17 @@
   function openImport() {
     const q = S.data.qase_import || {}, qi = L.qaseImportView(q);
     const resume = qi.failed && (q.cases || []).length;
-    S.qi = { open: true, step: qi.imported || qi.changed ? 'result' : qi.running ? 'importing' : 'setup', projects: null, error: '',
+    // Повторный импорт (кейсы правились после импорта): та же папка в том же проекте; обновлять ли кейсы на месте — выбор QA (Replace matching).
+    const again = qi.changed && L.progress(cases(), reviews()).allApproved && !(S.data.requirements_gate || {}).blocked;
+    S.qi = { open: true, step: qi.imported || (qi.changed && !again) ? 'result' : qi.running ? 'importing' : 'setup', projects: null, error: '',
       project: q.project || '', projectTitle: q.project_title || '', feature: q.feature_title || defaultFeatureTitle(),
-      groups: Object.assign({}, q.groups || {}), resume }; // подпапки пока не задаются в окне (отдельная фича); при продолжении — как в прерванном импорте
+      groups: Object.assign({}, q.groups || {}), resume: resume || again, again, replace: resume ? q.replace === true : false }; // Replace matching выключен по умолчанию (2026-12-09); прерванный импорт продолжается с прежним выбором // подпапки пока не задаются в окне (отдельная фича); при продолжении — как в прерванном импорте
     let d = $('qdlg');
     if (!d) { d = document.createElement('dialog'); d.id = 'qdlg'; d.className = 'cdlg qdlg'; d.setAttribute('aria-labelledby', 'qdlg-title');
       d.addEventListener('cancel', e => { e.preventDefault(); closeImport(); });
       d.addEventListener('input', e => { const f = e.target;
         if (f.id === 'qi-feature') S.qi.feature = f.value;
+        if (f.id === 'qi-replace') { S.qi.replace = f.checked; return renderImport(); }
         const p = $('qi-path'); if (p) p.textContent = pathText(); });
       document.body.append(d); }
     renderImport(); d.showModal();
@@ -1846,7 +2070,7 @@
   async function confirmImport() {
     S.qi.step = 'importing'; S.qi.error = ''; renderImport();
     try {
-      await api('qase/import', { confirm: true, project: S.qi.project, project_title: S.qi.projectTitle, feature_title: S.qi.feature, groups: S.qi.groups });
+      await api('qase/import', { confirm: true, project: S.qi.project, project_title: S.qi.projectTitle, feature_title: S.qi.feature, groups: S.qi.groups, replace: S.qi.replace });
       await reload(); render(); syncImportStep();
     } catch (e) { S.qi.step = 'confirm'; S.qi.error = e.message; renderImport(); }
   }
@@ -1867,7 +2091,11 @@
         '<section class="qdlg-sec"><h3>1. Qase project</h3>' + plist + '</section>' +
         '<section class="qdlg-sec"><h3>2. Feature folder</h3><input id="qi-feature" class="input" value="' + esc(S.qi.feature) + '" maxlength="255" placeholder="45957 | Compromised accounts"' + (S.qi.resume ? ' readonly' : '') + '>' +
           '<p class="cdlg-note">Format «ID | Feature». The ready feature folder is created inside ' + esc(QI_ROOT) + ' (the root folder is created if the project has none).</p>' +
-          '<p class="qdlg-path" id="qi-path">' + esc(pathText()) + '</p></section>';
+          '<p class="qdlg-path" id="qi-path">' + esc(pathText()) + '</p></section>' +
+        '<section class="qdlg-sec"><label class="qdlg-check"><input type="checkbox" id="qi-replace"' + (S.qi.replace ? ' checked' : '') + '> Replace matching test cases</label>' +
+          '<p class="cdlg-note">' + (S.qi.replace ? 'Test cases already in Qase (imported before, or with a Qase ID) are updated in place — same Qase ID, new content. Unchanged ones are not sent.'
+            : 'Changed test cases are created in Qase as NEW cases; the old ones stay in Qase unchanged. Unchanged ones are not sent.') + '</p>' +
+          (S.qi.again ? '<p class="cdlg-note">Import again: ' + esc(reimportText(q)) + ' since the last import.</p>' : '') + '</section>';
       // Разбивка по подпапкам (логические сьюты) — отдельная будущая фича; сейчас все кейсы идут прямо в папку фичи.
       foot = '<button class="btn" data-act="qi-close">Cancel</button><button class="btn primary" data-act="qi-next"' + (ps && ps.length ? '' : ' disabled') + '>' + (L.translationView(tr).ready ? 'Next' : 'Translate to English') + '</button>';
     } else if (st === 'translating') {
@@ -1879,13 +2107,19 @@
       const ordered = (tr.titles || []).length ? (tr.titles || []).map(x => cs.find(c => c.case_key === x.case_key)).filter(Boolean) : cs;
       ordered.forEach(c => { const g = ((S.qi.groups || {})[c.case_key] || suiteOf.get(c.case_key) || '').trim(); (groups[g] = groups[g] || []).push(c); });
       const order = Object.keys(groups);
-      body = head('Confirm import', 'Check where the test cases go. This sends data to Qase.') + err +
-        '<dl class="qdlg-sum"><dt>Project</dt><dd>' + esc(S.qi.projectTitle) + ' <small>' + esc(S.qi.project) + '</small></dd><dt>Folder</dt><dd>' + esc(QI_ROOT) + ' / <b>' + esc(S.qi.feature) + '</b></dd><dt>Test cases</dt><dd>' + cs.length + ' · English · status Draft</dd></dl>' +
+      const done = new Set((q.cases || []).map(x => x.case_key)), chg = new Set(q.changed_keys || []);
+      const act = k => !done.has(k) ? 'new' : chg.has(k) ? (S.qi.replace ? 'update' : 'new copy') : 'unchanged';
+      const cnt = a => cs.filter(c => act(c.case_key) === a).length;
+      const plan = done.size ? [['new', 'create'], ['update', 'update'], ['new copy', 'create as new'], ['unchanged', 'not sent']].filter(x => cnt(x[0])).map(x => cnt(x[0]) + ' ' + x[1]).join(' · ') : '';
+      body = head(S.qi.again ? 'Confirm import again' : 'Confirm import', 'Check where the test cases go. This sends data to Qase.') + err +
+        '<dl class="qdlg-sum"><dt>Project</dt><dd>' + esc(S.qi.projectTitle) + ' <small>' + esc(S.qi.project) + '</small></dd><dt>Folder</dt><dd>' + esc(QI_ROOT) + ' / <b>' + esc(S.qi.feature) + '</b></dd><dt>Test cases</dt><dd>' + cs.length + ' · English · status Draft</dd>' +
+          '<dt>Replace matching</dt><dd>' + (S.qi.replace ? 'Yes — update in place' : 'No — changed cases are created as new') + '</dd>' + (plan ? '<dt>Changes</dt><dd>' + esc(plan) + '</dd>' : '') + '</dl>' +
         '<div class="qdlg-tree">' + order.map(g => '<div class="qdlg-g"><div class="qdlg-gname">' + '📁 ' + esc(g ? S.qi.feature + ' / ' + g : S.qi.feature) + '</div><ul>' +
-          groups[g].map(c => '<li><span class="qdlg-key">' + esc(c.case_key) + '</span>' + esc(titles.get(c.case_key) || c.title || '') + '</li>').join('') + '</ul></div>').join('') + '</div>' +
-        '<p class="cdlg-note">Existing folders with the same names are reused. Already imported test cases are not created again.</p>' +
+          groups[g].map(c => '<li><span class="qdlg-key">' + esc(c.case_key) + '</span>' + esc(titles.get(c.case_key) || c.title || '') + (done.size ? ' <small class="qdlg-act">' + esc(act(c.case_key)) + '</small>' : '') + '</li>').join('') + '</ul></div>').join('') + '</div>' +
+        '<p class="cdlg-note">Existing folders with the same names are reused. Unchanged test cases already in Qase are not sent again.</p>' +
         '<p class="cdlg-note"><a href="/api/translate/download?job=' + encodeURIComponent(activeJob() || '') + '" download>Download English JSON</a> to review the full text.</p>';
-      foot = '<button class="btn" data-act="qi-back">Back</button><button class="btn primary" data-act="qi-confirm">Import ' + cs.length + ' test cases</button>';
+      const sendN = done.size ? cs.length - cnt('unchanged') : cs.length;
+      foot = '<button class="btn" data-act="qi-back">Back</button><button class="btn primary" data-act="qi-confirm">' + (done.size ? 'Send ' + sendN + ' test case' + (sendN === 1 ? '' : 's') + ' to Qase' : 'Import ' + cs.length + ' test cases') + '</button>';
     } else if (st === 'importing') {
       body = head('Importing to Qase', S.qi.projectTitle + ' / ' + QI_ROOT + ' / ' + S.qi.feature) + loader(q.step ? 'Import: ' + q.step + '…' : 'Starting…') + '<p class="cdlg-note">Do not close Dashboard until the import finishes.</p>';
       foot = '<button class="btn" data-act="qi-close">Close</button>';
@@ -1894,7 +2128,9 @@
       list.forEach(x => (byG[x.suite || ''] = byG[x.suite || ''] || []).push(x));
       const ok = qi.imported || qi.changed;
       body = head(ok ? 'Test cases are in Qase' : 'Import failed', (q.project_title || q.project || '') + ' / ' + QI_ROOT + ' / ' + (q.feature_title || '')) +
-        (qi.changed ? '<div class="cdlg-warn">Test cases changed after the import. Updating cases already in Qase is not supported yet — nothing will be sent again.</div>' : '') +
+        (qi.changed ? '<div class="cdlg-warn">Test cases changed after the import (' + esc(reimportText(q)) + '). Approve all test cases, then click Import to Qase again to update them.</div>' : '') +
+        (qi.imported && q.last_run && (q.last_run.updated || q.last_run.created) ? '<p class="cdlg-note">Last run: ' + q.last_run.created + ' created, ' + q.last_run.updated + ' updated.</p>' : '') +
+        ((q.removed_keys || []).length ? '<p class="cdlg-note">Removed locally but still in Qase (not deleted by import): ' + esc(q.removed_keys.join(', ')) + '.</p>' : '') +
         (qi.failed ? '<div class="cdlg-warn qdlg-err">' + esc((q.errors || []).join(' ')) + '</div><p class="cdlg-note">' + list.length + ' of ' + cs.length + ' test cases were created. Retry continues with the missing ones (same project and folder).</p>' : '') +
         (q.feature_suite_url ? '<p class="cdlg-note"><a href="' + esc(q.feature_suite_url) + '" target="_blank" rel="noopener">Open the feature folder in Qase ↗</a></p>' : '') +
         '<div class="qdlg-tree">' + Object.keys(byG).map(g => '<div class="qdlg-g"><div class="qdlg-gname">📁 ' + esc(g ? (q.feature_title || '') + ' / ' + g : q.feature_title || '') + '</div><ul>' +
@@ -2036,7 +2272,7 @@
   async function restartServer() {
     if (S.restarting) return;
     try { await flushAll(); }
-    catch (e) { if (!confirm('Could not save edits (' + e.message + '). The draft stays in autosave. Restart anyway?')) return; await autosave(); }
+    catch (e) { if (!(await confirmDialog({ title: 'Restart anyway?', icon: 'check', warn: 'Could not save edits: ' + e.message, note: 'The draft stays in autosave.', confirmLabel: 'Restart' }))) return; await autosave(); }
     S.restarting = true; drawSrv();
     try { await api('restart', {}); }
     catch (e) {
@@ -2062,7 +2298,7 @@
   // Любая ошибка сохранения — сервер НЕ останавливается, правки остаются в черновике/браузере.
   async function saveAndStop() {
     if (S.stopping) return;
-    if (!confirm('Save all edits and comments and stop the server?\nQA decisions are not changed — this pauses the review, it is not Approve.')) return;
+    if (!(await confirmDialog({ title: 'Save and stop the server?', icon: 'check', note: 'All edits and comments are saved, then the server stops. QA decisions are not changed — this pauses the review, it is not Approve.', confirmLabel: 'Save & stop' }))) return;
     S.stopping = true; clearTimeout(autoTimer); drawSrv(); setSave('saving');
     try {
       await flushAll();

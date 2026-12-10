@@ -35,6 +35,9 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'scripts'))
+from shared_data import ensure as _ensure_shared, to_rel as _to_rel  # noqa: E402  (одно место данных для worktree)
+_ensure_shared(ROOT)
 ORG, PROJECT, WIKI = 'valetax', 'Valetax', 'Valetax.wiki'
 ADO_RESOURCE = '499b84ac-1321-427f-aa17-267ca6975798'
 API = '7.1'
@@ -212,7 +215,7 @@ def fetch_all(entries, out, prefix, tok, org, project):
 
 def _rel(p):
     try:
-        return str(p.resolve().relative_to(ROOT))
+        return _to_rel(p.resolve(), ROOT)
     except ValueError:
         return str(p)
 

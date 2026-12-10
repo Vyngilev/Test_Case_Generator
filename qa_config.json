@@ -75,7 +75,7 @@
     ]
   },
   "_comment_case_kind": "Case Kind (Qase custom field id 3) = Checklist — обязателен для всех кейсов агента. validate_qase_cases.py проверяет, dashboard_adapter.py дописывает, если поля нет.",
-  "_comment_automation": "Automation status всегда Manual (is-not-automated; в Qase isManual = 0) — решение QA 2026-12-04. Dashboard его не меняет, экспорт и импорт всегда ставят Manual.",
+  "_comment_automation": "Automation status: по умолчанию Manual (is-not-automated) — агент и экспорт ставят его, если поле пустое; QA может выбрать Automated в Dashboard (решение QA 2026-12-09, заменяет «всегда Manual» от 2026-12-04). В Qase API isManual = 1 — Manual, 0 — Automated; true/false дают HTTP 422.",
   "_comment_platform": "Platform (Qase custom field id 4, сейчас включено только в VALETAX; 2026-12-04) — фильтр для сборки регресс-рана. Генератор ставит platform (slug: all-web-mobile / web / mobile) по фиче: веб и мобильное приложение → all-web-mobile, только веб → web, только приложение → mobile; кейс, который проверяет одну платформу, может указать свою. build_qase.py превращает slug в custom field. Импорт пропускает поле, если в проекте Qase его нет.",
   "platform_field": {"id": 4, "internal_id": 4, "title": "Platform", "type": 3},
   "qase_defaults": {
@@ -322,6 +322,11 @@
       {
         "value": "is-not-automated",
         "label": "Manual",
+        "verified": true
+      },
+      {
+        "value": "automated",
+        "label": "Automated",
         "verified": true
       }
     ],

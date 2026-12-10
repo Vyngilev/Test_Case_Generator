@@ -542,6 +542,7 @@ class FakeQase:
                 return fake.route(self, method, u.path, q, body)
             def do_GET(self): self.handle_any('GET')
             def do_POST(self): self.handle_any('POST')
+            def do_PATCH(self): self.handle_any('PATCH')
         self.httpd = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.url = f'http://127.0.0.1:{self.httpd.server_address[1]}/v1'
@@ -579,14 +580,20 @@ class FakeQase:
             off, lim = int(q.get('offset', 0)), min(int(q.get('limit', 10)), 100)
             return ok({'total': len(hits), 'filtered': len(hits), 'count': len(hits[off:off + lim]), 'entities': hits[off:off + lim]})
         if path.startswith('/v1/case/') and method == 'POST':
-            if not isinstance(body.get('isManual', 0), int) or isinstance(body.get('isManual'), bool) or body.get('isManual', 0) not in (0, 1):
-                return h.send({'status': False, 'errorMessage': 'The selected field value is invalid. Allowed values: 0, 1.'}, 422)  # как реальный Qase
+            im = body.get('isManual', 1); im_s = None if isinstance(im, bool) else str(im)
+            if im_s not in ('0', '1'):  # как реальный Qase: JSON true/false отклоняется (422 при импорте 2026-12-08) …
+                return h.send({'status': False, 'errorMessage': 'The selected field value is invalid. Allowed values: 0, 1.'}, 422)
+            body = dict(body, isManual=im_s == '1')  # … а хранится boolean: 0 → false = Automated (баг до 2026-12-08)
             if self.fail_case_at is not None and len(self.cases) == self.fail_case_at:
                 self.fail_case_at = None; return h.send({'status': False, 'errorMessage': 'Temporary failure'}, 500)
             self.next_id += 1; self.cases.append({'id': self.next_id, 'project': path.split('/')[3], **body}); return ok({'id': self.next_id})
+        if path.startswith('/v1/case/') and method == 'PATCH':  # Update test case: PATCH /case/{code}/{id}
+            cid = int(path.split('/')[4]); hit = next((c for c in self.cases if c['id'] == cid), None)
+            if hit is None: return h.send({'status': False, 'errorMessage': 'Test case not found'}, 404)
+            hit.update(dict(body, isManual=str(body.get('isManual', 1)) == '1')); return ok({'id': cid})
         return h.send({'status': False, 'errorMessage': 'not found'}, 404)
 
-    def writes(self): return [r for r in self.requests if r[0] == 'POST']
+    def writes(self): return [r for r in self.requests if r[0] in ('POST', 'PATCH')]
     def close(self): self.httpd.shutdown(); self.httpd.server_close()
 
 
@@ -650,7 +657,7 @@ class TestQaseImport(TestTranslation):
         self.assertEqual([c['suite_id'] for c in self.qase.cases], [sub['id'], sub['id'], feat['id']])
         c = self.qase.cases[0]
         self.assertEqual((c['priority'], c['severity'], c['type'], c['layer'], c['status'], c['is_flaky']), (1, 4, 2, 4, 0, 0))  # status actual → 0
-        self.assertEqual(c['custom_field'], {'3': '2', '4': '3'}); self.assertEqual(c['isManual'], 0)  # Platform Mobile → 3; 0 = Manual (int, не boolean)
+        self.assertEqual(c['custom_field'], {'3': '2', '4': '3'}); self.assertIs(c['isManual'], True)  # Platform Mobile → 3; в Qase сохраняется Manual
         self.assertEqual(self.qase.cases[1]['custom_field'], {'3': '2'})  # без Platform — поле не передаётся
         self.assertNotRegex(c['title'], '[а-яА-Я]'); self.assertIn('46000', c['tags'])
         self.assertEqual(c['steps'][1]['data'], 'X')
@@ -664,6 +671,38 @@ class TestQaseImport(TestTranslation):
         self.post('/api/decision', {'index': 0, 'status': 'needs_fix', 'comment': ''})
         self.assertEqual(self.get('/api/data')['qase_import']['state'], 'changed')
         self.assertEqual(len(self.qase.writes()), n)  # повторно ничего не отправлено
+
+    def edit_and_retranslate(self, i, title):
+        c = self.get('/api/data')['draft']['cases'][i]; c['title'] = title
+        self.post('/api/save', {'index': i, 'case': c})
+        q = self.get('/api/data')['qase_import']; self.assertEqual(q['state'], 'changed'); self.assertEqual(q['changed_keys'], [c['case_key']])
+        self.translated()
+
+    def test_reimport_replaces_changed_cases_in_place(self):
+        if self.token != 'test-token' or self.fail_case_at is not None: self.skipTest('base Qase setup only')
+        self.translated(); self.post('/api/qase/import', self.body()); q = self.wait_import()
+        ids = {x['case_key']: x['qase_id'] for x in q['cases']}; n = len(self.qase.cases)
+        self.edit_and_retranslate(0, 'Изменённый заголовок кейса 1')
+        s, j = self.post('/api/qase/import', self.body(project='ST'), ok=False); self.assertEqual(s, 409)  # только тот же проект и папка
+        before = len(self.qase.writes())
+        self.post('/api/qase/import', self.body()); q = self.wait_import(); self.assertEqual(q['state'], 'done', q)
+        sent = self.qase.writes()[before:]
+        self.assertEqual([(r[0], r[1]) for r in sent], [('PATCH', '/v1/case/VALETAX/' + str(ids['K-001']))])  # только изменённый кейс
+        self.assertEqual(len(self.qase.cases), n)  # дубликаты не созданы
+        self.assertEqual({x['case_key']: x['qase_id'] for x in q['cases']}, ids)
+        self.assertEqual((q['changed_keys'], q['last_run']), ([], {'created': 0, 'updated': 1, 'replace': True}))
+        self.assertIs(next(c for c in self.qase.cases if c['id'] == ids['K-001'])['isManual'], True)
+
+    def test_reimport_without_replace_creates_new_case(self):
+        if self.token != 'test-token' or self.fail_case_at is not None: self.skipTest('base Qase setup only')
+        self.translated(); self.post('/api/qase/import', self.body()); q = self.wait_import()
+        old = next(x['qase_id'] for x in q['cases'] if x['case_key'] == 'K-002'); n = len(self.qase.cases)
+        self.edit_and_retranslate(1, 'Изменённый заголовок кейса 2')
+        self.post('/api/qase/import', self.body(replace=False)); q = self.wait_import(); self.assertEqual(q['state'], 'done', q)
+        self.assertEqual(len(self.qase.cases), n + 1)
+        row = next(x for x in q['cases'] if x['case_key'] == 'K-002')
+        self.assertNotEqual(row['qase_id'], old); self.assertEqual(row['previous_qase_ids'], [old])
+        self.assertFalse(any(r[0] == 'PATCH' for r in self.qase.requests))
 
     def test_unknown_value_blocks_before_any_write(self):
         c = self.get('/api/data')['draft']['cases'][2]; c['severity'] = 'blocker'
@@ -705,7 +744,7 @@ class TestQaseImportSuites(TestQaseImport):
 
 
 class TestQaseCasePayload(unittest.TestCase):
-    """case_payload: Automation status всегда Manual (isManual 0); Platform пропускается в проекте без этого поля."""
+    """case_payload: Automation status — Manual по умолчанию (isManual = 1), Automated по выбору QA (0); true → 422; Platform пропускается в проекте без этого поля."""
     def test_payload(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import qase_import as QI
         maps = {'priority': {'high': 1}, 'isManual': {'manual': 0, 'automated': 1}}
@@ -713,9 +752,12 @@ class TestQaseCasePayload(unittest.TestCase):
         c = {'title': 'T', 'priority': 'high', 'automation': 'is-not-automated',
              'custom_fields': [{'title': 'Case Kind', 'value': ['Checklist']}, {'title': 'Platform', 'value': ['Web']}]}
         b = QI.case_payload(c, maps, {'Case Kind': kind, 'Platform': plat}, 7)
-        self.assertEqual((b['isManual'], b['custom_field'], b['suite_id']), (0, {'3': '2', '4': '2'}, 7))
+        self.assertEqual((b['isManual'], b['custom_field'], b['suite_id']), (1, {'3': '2', '4': '2'}, 7))
+        self.assertIs(type(b['isManual']), int)  # 1, не true (Qase → 422) и не 0 (Qase хранит как false → Automated)
+        self.assertNotIn('isToBeAutomated', b)
         self.assertEqual(QI.case_payload(c, maps, {'Case Kind': kind, 'Platform': None}, 7)['custom_field'], {'3': '2'})
-        self.assertEqual(QI.case_payload(dict(c, automation='automated'), maps, {'Case Kind': kind}, 7)['isManual'], 0)  # всегда Manual
+        self.assertEqual(QI.case_payload(dict(c, automation='automated'), maps, {'Case Kind': kind}, 7)['isManual'], 0)  # выбор QA: Automated
+        self.assertEqual(QI.case_payload({k: v for k, v in c.items() if k != 'automation'}, maps, {'Case Kind': kind}, 7)['isManual'], 1)  # по умолчанию Manual
         with self.assertRaises(QI.QaseError): QI.case_payload(c, maps, {'Case Kind': None, 'Platform': plat}, 7)
         bad = dict(c, custom_fields=[{'title': 'Case Kind', 'value': ['Checklist']}, {'title': 'Platform', 'value': ['iOS']}])
         with self.assertRaises(QI.QaseError): QI.case_payload(bad, maps, {'Case Kind': kind, 'Platform': plat}, 7)
@@ -792,7 +834,7 @@ class TestQaseFieldsEditing(ServerCase):
         self.assertTrue(any('не подтверждён' in w for w in j['warnings']), j['warnings'])  # непроверенные slug — WARN, не ошибка
         s, _, b = self.raw('/api/export/download'); self.assertEqual(s, 200)
         q = self.qase_cases(json.loads(b))[0]
-        self.assertEqual((q['status'], q['priority'], q['type'], q['layer'], q['automation']), ('deprecated', 'undefined', 'other', 'contract', 'is-not-automated'))  # Automation всегда Manual
+        self.assertEqual((q['status'], q['priority'], q['type'], q['layer'], q['automation']), ('deprecated', 'undefined', 'other', 'contract', 'automated'))  # выбор QA Automated доходит до Qase JSON
         self.assertEqual([f['value'] for f in q['custom_fields'] if f['id'] == 3], [['Test case']])  # выбор QA не перезаписан на Checklist
         self.assertEqual(q['tags'], ['Extended', 'Contract', '46000', 'Feature', 'Mobile'])
 

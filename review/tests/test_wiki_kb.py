@@ -87,6 +87,19 @@ class TestInitAndIndex(WikiKbCase):
         r = self.run_kb('knowledge/modules/wiki.md', 'IB', script='kb_extract.py')
         self.assertClearFailure(r, 'Конспектов модулей нет', 'find')
 
+    def test_extract_puts_wiki_updates_first(self):
+        """Раздел «Изменения Wiki» в конце конспекта попадает в ответ первым и только подходящими подразделами."""
+        doc = self.tmp / 'm.md'
+        old = '\n'.join(f'## {i}. Old {i}\n' + 'Entry Fee non-refundable. ' * 40 for i in range(1, 6))
+        doc.write_text(old + '\n## 11. Изменения Wiki a → b\n> note\n\n### 11.1 Fee\n- Entry Fee refunded on cancel\n\n'
+                       '### 11.2 Other\n- unrelated\n', encoding='utf-8')
+        r = self.run_kb(str(doc), 'Entry Fee', '--max-chars', '2500', script='kb_extract.py')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(r.stdout.startswith('## 11. Изменения Wiki'), r.stdout[:200])
+        self.assertIn('refunded on cancel', r.stdout)
+        self.assertNotIn('11.2 Other', r.stdout)
+        self.assertIn('обрезано', r.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

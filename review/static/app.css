@@ -98,6 +98,10 @@ label.lbl{display:block;font-size:var(--fs-xs);font-weight:650;color:var(--text-
 .toast{background:var(--primary);color:#fff;padding:10px 14px;border-radius:var(--r2);box-shadow:0 8px 24px #20294633;font-size:var(--fs-sm);display:flex;gap:10px;align-items:flex-start;overflow-wrap:anywhere}
 .toast.success{background:var(--success)}.toast.error{background:var(--error)}.toast.warn{background:var(--warning)}
 .toast button{background:none;border:0;color:inherit;cursor:pointer;font-weight:700;padding:0 2px}
+/* Решение QA: уведомление в верху карточки тест-кейса, не перекрывает кнопки панели действий */
+#main{position:relative}
+.case-toasts{position:absolute;top:52px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:40;max-width:calc(100% - 32px);pointer-events:none}
+.case-toasts .toast{pointer-events:auto}
 /* Overview */
 .overview{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,2fr) auto;gap:var(--s4);align-items:center;padding:var(--s4) var(--s6) var(--s2)}
 .ov-title .eyebrow{font-size:var(--fs-xs);color:var(--text-2);display:flex;gap:6px;flex-wrap:wrap;align-items:center}
@@ -138,7 +142,6 @@ label.lbl{display:block;font-size:var(--fs-xs);font-weight:650;color:var(--text-
 .case-item{display:block;width:100%;text-align:left;border:1px solid transparent;background:none;border-radius:var(--r2);padding:9px 10px;cursor:pointer;margin-bottom:2px}
 .case-item:hover{background:var(--surface-2);border-color:var(--border)}
 .case-item[aria-current=true]{background:var(--accent-weak);border-color:var(--accent-line)}
-.suite-head{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--text-2);padding:10px 10px 4px;border-top:1px solid var(--border);margin-top:4px;overflow-wrap:anywhere}
 .where-strip{margin:var(--s2) var(--s3) 0;padding:6px 12px;border:1px solid var(--border);border-radius:var(--r2);background:var(--surface);font-size:12px;line-height:1.45;color:var(--text-2);display:flex;flex-direction:column;gap:2px}
 .where-strip .ws-row{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
 .where-strip b{color:var(--text);font-weight:600}
@@ -150,8 +153,15 @@ label.lbl{display:block;font-size:var(--fs-xs);font-weight:650;color:var(--text-
 .project-gen{font-size:11px;font-weight:600;border-radius:8px;padding:1px 7px}.project-gen.ok{background:var(--success-weak);color:var(--success)}.project-gen.warn{background:var(--warning-weak);color:var(--warning)}.project-gen.error{background:var(--error-weak);color:var(--error)}
 .project-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.project-sub{display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}
 .project-where{display:block;font-size:11px;color:var(--text-2);margin-top:2px;overflow-wrap:anywhere}
-.suite-head:first-child{border-top:0;margin-top:0;padding-top:4px}
-.suite-head .count{font-weight:500;color:var(--text-2);background:var(--muted-bg);border-radius:8px;padding:0 6px}
+.suite-head{display:flex;align-items:center;gap:8px;width:100%;text-align:left;font:inherit;font-size:12px;font-weight:650;letter-spacing:.01em;color:var(--primary);background:var(--surface-2);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:var(--r2);padding:8px 8px 8px 10px;margin:12px 0 6px;cursor:pointer;position:sticky;top:-6px;z-index:2;box-shadow:0 1px 0 var(--surface)}
+.suite-head:first-child{margin-top:0}
+.suite-head:hover{background:var(--accent-weak);border-color:var(--accent-line);border-left-color:var(--accent)}
+.suite-head:focus-visible{outline:none;box-shadow:var(--focus)}
+.suite-head .sh-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.suite-head .count{flex:none;font-size:11px;font-weight:600;color:var(--accent-strong);background:var(--accent-weak);border:1px solid var(--accent-line);border-radius:8px;padding:0 6px}
+.suite-head .sh-chevron{flex:none;width:8px;height:8px;margin:0 4px 3px 2px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);transition:transform .15s;color:var(--text-2)}
+.suite-head.collapsed .sh-chevron{transform:rotate(-45deg);margin-bottom:0}
+.suite-head.collapsed{background:var(--surface);border-left-color:var(--border-strong);color:var(--text-2)}
 .case-item .ci-top{display:flex;align-items:center;gap:6px;font-size:var(--fs-xs);color:var(--text-2);margin-bottom:3px}
 .case-item .ci-key{font-family:var(--mono);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .case-item .ci-title{font-size:var(--fs-sm);font-weight:550;line-height:1.4;overflow-wrap:anywhere}
@@ -1091,3 +1101,55 @@ textarea[readonly]#qa-comment{background:var(--muted-bg);cursor:not-allowed}
 .ch-compact .ch-tags{margin:0}.ch-compact .ch-tags .tags{display:inline-flex;flex-wrap:wrap;gap:4px;margin:0;padding:0;border:0;background:none}
 .ch-compact .ch-tags .tag{font-size:11px;padding:1px 7px}
 body.density-compact .ch-compact .prop-v{min-height:0}
+.qdlg-check{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer}
+.qdlg-check input{width:16px;height:16px;margin:0}
+.qdlg-act{margin-left:6px;padding:0 6px;border-radius:999px;background:var(--accent-weak);color:var(--text-2);font-size:11px}
+/* Фильтр в правой колонке списка: меню открывается влево, не выходя за край панели (иначе панель прокручивалась вбок и список «сужался») */
+.list-tools .row .pretty-select:last-child .ps-menu{left:auto;right:0}
+.list-tools .ps-menu{max-width:calc(100vw - 24px)}
+
+/* ---------------- Fix all with AI (пакетный QA FIX, 2026-12-09) ---------------- */
+.qb-btn{white-space:nowrap}
+.qb-overlay{position:fixed;z-index:900;display:flex;justify-content:center;pointer-events:none}
+.qb-overlay.qb-blocking{inset:0;align-items:center;background:rgba(32,41,64,.38);backdrop-filter:blur(1.5px);pointer-events:auto}
+.qb-overlay.qb-summary{left:0;right:0;bottom:84px;align-items:flex-end;padding:0 var(--s4)}
+.qb-card{pointer-events:auto;width:min(620px,calc(100vw - 32px));max-height:min(78vh,640px);overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:var(--r3);box-shadow:0 18px 48px rgba(32,41,64,.22);padding:var(--s5);display:flex;flex-direction:column;gap:var(--s3)}
+.qb-head{display:flex;gap:var(--s3);align-items:flex-start}
+.qb-htext h2{margin:0 0 2px;font-size:var(--fs-lg)}
+.qb-htext p{margin:0;color:var(--text-2)}
+.qb-spin{flex:none;width:28px;height:28px;border:3px solid var(--accent-weak);border-top-color:var(--accent);border-radius:50%;animation:spin .9s linear infinite}
+.qb-done-ico{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:var(--success-weak);color:var(--success)}
+.qb-summary .qb-card:has(.qb-failed,.qb-conflict) .qb-done-ico{background:var(--warning-weak);color:var(--warning)}
+.qb-bar{height:6px;border-radius:3px;background:var(--muted-bg);overflow:hidden}
+.qb-bar i{display:block;height:100%;background:var(--accent);transition:width .4s ease}
+.qb-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.qb-row{display:grid;grid-template-columns:20px auto 1fr auto;gap:4px 10px;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r2);font-size:var(--fs-sm)}
+.qb-row.qb-running{border-color:var(--accent-line);background:var(--accent-weak)}
+.qb-row.qb-completed,.qb-row.qb-partial{border-color:#BFE1D2}
+.qb-row.qb-failed,.qb-row.qb-conflict{border-color:var(--error-line);background:var(--error-weak)}
+.qb-ico{text-align:center;font-weight:700}
+.qb-completed .qb-ico,.qb-partial .qb-ico{color:var(--success)}
+.qb-failed .qb-ico,.qb-conflict .qb-ico{color:var(--error)}
+.qb-waiting{color:var(--text-2)}
+.qb-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.qb-st{color:var(--text-2);white-space:nowrap}
+.qb-running .qb-st{color:var(--accent-strong);font-weight:600}
+.qb-err{grid-column:2/-1;color:var(--error);font-size:var(--fs-xs)}
+.qb-foot{display:flex;align-items:center;gap:var(--s2)}
+.cdlg-items{margin:0 0 var(--s3);padding-left:18px;font-size:var(--fs-sm);color:var(--text);max-height:220px;overflow:auto}
+.cdlg-items li{margin:2px 0}
+@media (max-width:640px){.qb-row{grid-template-columns:20px 1fr}.qb-title,.qb-st{grid-column:2}.qb-overlay.qb-summary{bottom:120px}}
+.qb-done-ico.qb-bad{background:var(--warning-weak);color:var(--warning)}
+.qb-err.qb-why{color:var(--text-2)}
+
+/* Подтверждение экспорта с нерешёнными пунктами (2026-12-09) */
+.wdlg{width:min(600px,calc(100vw - 32px))}
+.cdlg-ico.warn{background:var(--warning-weak);color:var(--warning);font-size:22px;font-weight:800}
+.wdlg-body{display:flex;flex-direction:column;gap:var(--s3);max-height:min(52vh,460px);overflow:auto;margin-right:-6px;padding-right:6px}
+.wdlg-group h3{margin:0 0 2px;font-size:var(--fs-sm);font-weight:700;display:flex;align-items:center;gap:6px}
+.wdlg-group h3 .cnt{background:var(--muted-bg);border-radius:999px;padding:0 7px;font-size:var(--fs-xs);color:var(--text-2)}
+.wdlg-group ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.wdlg-item{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--warning-line);background:var(--warning-weak);border-radius:var(--r2);padding:10px 12px;font-size:var(--fs-sm);line-height:1.45}
+.wdlg-id{flex:none;font-weight:700;color:var(--warning);min-width:58px}
+.wdlg-text{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--text)}
+.wdlg-text a{color:var(--accent-strong);white-space:nowrap}

@@ -249,6 +249,8 @@ def lint(compact, ac_doc, req_text, only=None):
             warns.append(f'{k}: description — {n} предл. (норма {L["description_sentences_min"]}–{L["description_sentences_max"]})')
         if d and CONFIG['description_expected_marker'].lower() not in d.lower():
             warns.append(f'{k}: в description нет «{CONFIG["description_expected_marker"]}: …»')
+        elif d and not re.search(r'(^|\n)[ \t]*' + re.escape(CONFIG['description_expected_marker']), d, re.I):
+            warns.append(f'{k}: в description «{CONFIG["description_expected_marker"]}» должен начинаться с новой строки')
         texts = [('title', c.get('title')), ('description', d), ('preconditions', c.get('preconditions')), ('postconditions', c.get('postconditions'))]
         texts += [(f'шаг {j}', ' / '.join(map(str, s))) for j, s in enumerate(steps, 1) if isinstance(s, list)]
         for name, t in texts:

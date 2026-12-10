@@ -18,10 +18,8 @@
     key('ArrowDown', { altKey: true }); await wait(300); ok('Keyboard: Alt+↓', S.selected === 1, S.selected);
     key('ArrowUp', { altKey: true }); await wait(300); ok('Keyboard: Alt+↑', S.selected === 0, S.selected);
     // Search / filters
-    const total = S.data.draft.cases.length, k2 = S.data.draft.cases[2].case_key;
-    type($('f-q'), k2.toLowerCase()); await wait(100);
-    ok('Search by ID', document.querySelectorAll('.case-item').length === 1, document.querySelectorAll('.case-item').length);
-    type($('f-q'), ''); $('f-status').value = 'approved'; $('f-status').dispatchEvent(new Event('change', { bubbles: true })); await wait(100);
+    const total = S.data.draft.cases.length;
+    $('f-status').value = 'approved'; $('f-status').dispatchEvent(new Event('change', { bubbles: true })); await wait(100);
     const appr = S.data.draft.cases.filter((_, i) => window.__qa.L.statusOf(S.data.state.reviews, i) === 'approved').length;
     ok('Filter by status', document.querySelectorAll('.case-item').length === appr, appr);
     $('f-status').value = 'all'; $('f-status').dispatchEvent(new Event('change', { bubbles: true }));

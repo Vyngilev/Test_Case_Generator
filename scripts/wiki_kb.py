@@ -31,6 +31,9 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'scripts'))
+from shared_data import ensure as _ensure_shared, to_rel as _to_rel  # noqa: E402  (одно место данных для worktree)
+_ensure_shared(ROOT)
 KB = ROOT / 'knowledge'
 RAW = KB / '_raw'
 REPO = RAW / 'wiki_repo'
@@ -120,6 +123,32 @@ def _web_url(remote_url):
     return remote_url
 
 
+FRONT_WIKI = re.compile(r'^wiki:\s*\S+\s*@\s*([0-9a-f]{7,40})\b', re.M)
+
+
+def _summary_baseline(mod, st):
+    """Дата коммита Wiki, на котором написан конспект модуля.
+
+    Источник — summary_built_at (ставит mark-module). Если его нет, берём коммит из front matter
+    конспекта (`wiki: Valetax.wiki @ <hash> (...)`) и его дату из клона. Без базы модуль раньше
+    молча считался актуальным: changed_since_summary был пуст при любых изменениях в Wiki.
+    """
+    if st.get('summary_built_at'):
+        return st['summary_built_at']
+    doc = KB / 'modules' / f'{mod}.md'
+    if not doc.exists():
+        return None
+    m = FRONT_WIKI.search(doc.read_text(encoding='utf-8')[:2000])
+    if not m:
+        return None
+    date = _git('log', '-1', '--format=%cI', m.group(1), check=False).strip()
+    if not date:
+        return None
+    st['summary_built_at'] = date
+    st['summary_wiki_commit'] = _git('rev-parse', m.group(1), check=False).strip() or m.group(1)
+    return date
+
+
 def build_index():
     _require(MODULE_MAP, TREE, REPO)
     pages = json.loads(TREE.read_text(encoding='utf-8'))
@@ -165,7 +194,8 @@ def build_index():
         st['pages'] = len(by_mod.get(mod, []))
         st['bytes'] = sum(p.get('bytes', 0) for p in by_mod.get(mod, []))
         st['doc'] = f'knowledge/modules/{mod}.md'
-        built = st.get('summary_built_at')
+        built = _summary_baseline(mod, st)
+        st['summary_baseline_unknown'] = built is None and (KB / 'modules' / f'{mod}.md').exists()
         st['changed_since_summary'] = sorted(
             p['path'] for p in by_mod.get(mod, []) if built and (p.get('lastModified') or '') > built)
     manifest = {
@@ -260,6 +290,9 @@ def cmd_sync(_):
         print('Конспекты устарели (перечитать эти страницы и обновить modules/<m>.md, затем mark-module):')
         for k, v in stale.items():
             print(f'  {k}: {len(v)} стр.')
+    unknown = [k for k, v in manifest['modules'].items() if v.get('summary_baseline_unknown')]
+    if unknown:
+        print('Актуальность конспектов не определена (нет mark-module и коммита в front matter): ' + ', '.join(unknown))
     print('Индекс:', manifest['stats'])
 
 

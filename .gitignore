@@ -8,7 +8,18 @@ jobs/
 
 # Task data stays local (public repo)
 requirements/*/
+# In a git worktree these are symlinks to the main checkout (scripts/shared_data.py);
+# "dir/" patterns do not match symlinks, so ignore the names too.
+/jobs
+/output
+/knowledge
+/work_archive
+requirements/*
+!requirements/.gitkeep
 work_archive/
+# Legacy workspace with real task data (public repo)
+/work
+work/
 __pycache__/
 
 # Local backups of the project
