@@ -125,7 +125,7 @@ class TestModePrompts(unittest.TestCase):
     SECTIONS = {'GENERATE': 'GENERATE mode (inputs', 'FIX': '\nFIX mode (', 'BA_UPDATE_GENERATOR': 'BA UPDATE mode (',
                 'BA_UPDATE_REVIEWER': 'BA UPDATE REVIEW mode (', 'QA_FIX': 'QA FIX mode (', 'QA_FIX_REVIEW': 'QA FIX REVIEW mode (',
                 # генерация порциями (scripts/batch_gen.py)
-                'PLAN_STRUCTURE': 'PLAN STRUCTURE mode (', 'PLAN_ITEMS': 'PLAN ITEMS mode (', 'BATCH': '\nBATCH mode (',
+                'PLAN_STRUCTURE': 'PLAN STRUCTURE mode (', 'PLAN_ITEMS': 'PLAN ITEMS mode (', 'PLAN_CONSOLIDATE': 'PLAN CONSOLIDATE mode (', 'BATCH': '\nBATCH mode (',
                 'BATCH_FIX': 'BATCH FIX mode (', 'REVIEW_PASS': 'REVIEW PASS mode (', 'DUPLICATE_CHECK': 'DUPLICATE CHECK mode ('}
 
     def test_each_mode_gets_only_its_section(self):
@@ -142,9 +142,11 @@ class TestModePrompts(unittest.TestCase):
         for mode, (agent, _) in Q.TOOLLESS_MODES.items():
             p = Q.toolless_prompt(mode)
             with self.subTest(mode=mode):
-                for must in ('# QA_AGENT_RULES.md (excerpt)', '## Business rules', '## Case granularity', '## Suite structure', '## Case quality',
-                             'reply with exactly one JSON object', 'Tool-less call'):
+                for must in ('# QA_AGENT_RULES.md (excerpt)', '## Business rules', 'reply with exactly one JSON object', 'Tool-less call'):
                     self.assertIn(must, p)
+                wanted = Q.MODE_RULES.get(mode, Q.RULE_SECTIONS)  # только разделы правил своего режима
+                for sec in Q.RULE_SECTIONS:
+                    (self.assertIn if sec in wanted else self.assertNotIn)('## ' + sec, p)
                 if agent == 'test-case-generator':
                     self.assertIn('You are a Valetax Senior Manual QA engineer', p); self.assertIn('Tags: write one feature tag', p)
                     self.assertIn('Never invent behavior, messages, limits or IDs', p)

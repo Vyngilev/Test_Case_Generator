@@ -30,6 +30,7 @@ from gen_lease import LeaseBusy  # базовый класс: и занятос�
 import claude_cli
 from claude_cli import CliError
 import qa_fix
+import redundancy
 import source_links
 
 G = gen.G
@@ -294,6 +295,81 @@ def plan_problems(items, ac_ids, uncovered):
     return errs
 
 
+def validate_consolidation(out, refs, platform=None):
+    """Ответ PLAN_CONSOLIDATE: ссылки существуют, каждая в одном объединении, объединяются пункты одного suite и платформы."""
+    merges = out.get('merges')
+    if not isinstance(merges, list):
+        return ['merges: нужен список (пустой, если объединять нечего)']
+    errs, used = [], set()
+    for i, mg in enumerate(merges, 1):
+        if not isinstance(mg, dict):
+            errs.append(f'merges[{i}]: объект')
+            continue
+        group = [mg.get('keep')] + (mg.get('absorb') if isinstance(mg.get('absorb'), list) else [None])
+        if not mg.get('absorb'):
+            errs.append(f'merges[{i}].absorb: непустой список ref')
+        bad = [r for r in group if r not in refs]
+        if bad:
+            errs.append(f'merges[{i}]: неизвестные ref {bad}')
+            continue
+        again = [r for r in group if r in used]
+        if again or len(set(group)) != len(group):
+            errs.append(f'merges[{i}]: ref уже участвует в другом объединении {again or group}')
+        used.update(group)
+        if len({tuple(refs[r]['suite']) for r in group}) > 1:
+            errs.append(f'merges[{i}]: пункты разных сьютов не объединяются')
+        if len({refs[r].get('platform') or platform for r in group}) > 1:
+            errs.append(f'merges[{i}]: пункты разных платформ не объединяются')
+        for f in ('title', 'goal', 'initial_state', 'reason'):
+            if not str(mg.get(f) or '').strip():
+                errs.append(f'merges[{i}].{f}: обязательно')
+        if mg.get('level') not in E['level']:
+            errs.append(f'merges[{i}].level: {mg.get("level")!r} ∉ {E["level"]}')
+        if mg.get('layer') not in LAYERS:
+            errs.append(f'merges[{i}].layer: {mg.get("layer")!r} ∉ {sorted(LAYERS)}')
+    return errs
+
+
+def consolidate(m, lease, items, ctx, feature, feedback, ac_ids, unc_ids):
+    """Проверка всего плана на избыточность (QA_AGENT_RULES «Case granularity»): один вызов PLAN_CONSOLIDATE объединяет
+    пункты-варианты одного правила. Не блокирует план: при сбое или нарушении покрытия план остаётся без объединений.
+    → (items, заметка для «Объединения» или None)."""
+    if not G.get('plan_consolidate', True) or len(items) < 2:
+        return items, None
+    refs = {f'T-{n:03d}': it for n, it in enumerate(items, 1)}
+    entries = [{'ref': r, **{k: it.get(k) for k in ('suite', 'title', 'ac', 'goal', 'initial_state', 'level', 'layer', 'platform')}}
+               for r, it in refs.items()]
+    hints = [{'refs': [a, b], 'signal': s} for a, b, s in redundancy.candidates(entries, feature.get('platform'))]
+    payload = {'acceptance_criteria': ctx['acceptance_criteria'], 'feature': ctx['feature'], 'items': entries, 'candidates': hints,
+               'feedback': feedback}
+    out, errs = ask_valid(m, lease, 'PLAN_CONSOLIDATE', payload, 'plan consolidate', lambda o: validate_consolidation(o, refs, feature.get('platform')))
+    if errs:
+        return items, 'Проверка плана на избыточность не выполнена (ответ модели не прошёл проверку) — план без объединений.'
+    merges = out['merges']
+    if not merges:
+        return items, None
+    gone, lines = set(), []
+    merged = {r: dict(it) for r, it in refs.items()}
+    for mg in merges:
+        group = [mg['keep']] + mg['absorb']
+        base = merged[mg['keep']]
+        base.update(title=mg['title'].strip(), goal=mg['goal'].strip(), initial_state=mg['initial_state'].strip(),
+                    reason=mg['reason'].strip(), level=mg['level'], layer=mg['layer'],
+                    ac=list(dict.fromkeys(a for r in group for a in refs[r]['ac'])),
+                    visual_refs=sorted({v for r in group for v in refs[r].get('visual_refs') or []}),
+                    id=next((refs[r]['id'] for r in group if refs[r].get('id')), None))
+        gone.update(mg['absorb'])
+        lines.append(f'Проверка плана: «{base["title"]}» ← ' + '; '.join(f'«{refs[r]["title"]}»' for r in group) + f' — {base["reason"]}')
+    result = [merged[r] for r in refs if r not in gone]
+    problems = plan_problems(result, ac_ids, unc_ids)
+    if problems:
+        return items, 'Объединения проверки плана отклонены (' + '; '.join(p[0] for p in problems[:3]) + ') — план без них.'
+    note = '\n'.join(lines)
+    if str(out.get('note') or '').strip():
+        note += f'\nПроверка плана: {out["note"].strip()}'
+    return result, note
+
+
 def assign_ids(m, items, prev_plan, retired):
     prev = {it['id']: it for it in (prev_plan or {}).get('items') or []}
     prefix = m['key_prefix']
@@ -342,6 +418,17 @@ def render_plan_md(plan, sha):
     out += ['', '## Suite Structure Rationale', '', plan.get('suite_rationale') or '—', '', '## Объединения', '', plan.get('merges') or '—', '',
             '## Удалённые дубли', '', plan.get('removed_duplicates') or '—', '', '## Не покрыто', '']
     out += [f'- {u["id"]}: {u["reason"]}' for u in plan.get('uncovered') or []] or ['—']
+    out += ['', '## Возможная избыточность', '',
+            'Группы пунктов, которые могут быть вариантами одного правила (один кейс с наборами данных) или фрагментами одного '
+            'сценария. Это сигнал для проверки, не ошибка: если объединение нужно — передайте замечание в --feedback.', '']
+    by_key = {it['key']: it for it in plan['items']}
+    ordered = order_by_suite(plan['items'])
+    grp = redundancy.groups(redundancy.candidates([{'ref': it['key'], **it} for it in ordered], f.get('platform')),
+                            [it['key'] for it in ordered])
+    titles = {k: it['title'] for k, it in by_key.items()}
+    out += [f'- {redundancy.describe(refs, sigs, titles)}' for refs, sigs in grp[:redundancy.R['max_listed']]] or ['—']
+    if len(grp) > redundancy.R['max_listed']:
+        out.append(f'- … и ещё {len(grp) - redundancy.R["max_listed"]} групп')
     return '\n'.join(out) + '\n'
 
 
@@ -448,6 +535,9 @@ def cmd_plan(a):
                 problems = plan_problems(items, ac_ids, unc_ids)
                 if problems:
                     raise GenerationError('план не прошёл проверку: ' + '; '.join(p[0] for p in problems[:8]))
+            items, c_note = consolidate(m, lease, items, ctx, feature, a.feedback, ac_ids, unc_ids)
+            if c_note:
+                notes['merges'].append(c_note)
         except (GenerationError, LeaseBusy) as e:
             m.update(state='failed', blocked_reason=f'plan: {e}')
             gen.save_manifest(m)

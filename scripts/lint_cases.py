@@ -29,6 +29,7 @@ import re
 import sys
 from pathlib import Path
 from _common import ROOT, PATHS, CONFIG, load, rel, sentences, english_lines, norm, suite_problems
+import redundancy
 import source_links
 import requirements_review
 
@@ -244,6 +245,8 @@ def lint(compact, ac_doc, req_text, only=None):
         if steps and not any(isinstance(s, list) and len(s) == 3 and str(s[2]).strip() for s in steps):
             errs.append(f'{k}: нет ни одного expected result')
         d = c.get('description') or ''
+        if not isinstance(d, str):
+            d = ''
         n = len(sentences(d))
         if d and not L['description_sentences_min'] <= n <= L['description_sentences_max']:
             warns.append(f'{k}: description — {n} предл. (норма {L["description_sentences_min"]}–{L["description_sentences_max"]})')
@@ -251,15 +254,20 @@ def lint(compact, ac_doc, req_text, only=None):
             warns.append(f'{k}: в description нет «{CONFIG["description_expected_marker"]}: …»')
         elif d and not re.search(r'(^|\n)[ \t]*' + re.escape(CONFIG['description_expected_marker']), d, re.I):
             warns.append(f'{k}: в description «{CONFIG["description_expected_marker"]}» должен начинаться с новой строки')
-        texts = [('title', c.get('title')), ('description', d), ('preconditions', c.get('preconditions')), ('postconditions', c.get('postconditions'))]
+        texts = [('title', c.get('title')), ('description', c.get('description')), ('preconditions', c.get('preconditions')), ('postconditions', c.get('postconditions'))]
         texts += [(f'шаг {j}', ' / '.join(map(str, s))) for j, s in enumerate(steps, 1) if isinstance(s, list)]
         for name, t in texts:
+            if t is not None and not isinstance(t, str):
+                errs.append(f'{k}: {name} должно быть строкой, получено {type(t).__name__}')
+                continue
             for line in english_lines(t, min_words=4):
                 errs.append(f'{k}: {name} — строка на английском до approval: "{line[:70]}"')
-        for phrase in has_phrase(c.get('preconditions'), CONFIG['vague_precondition_phrases']):
+        pre = c.get('preconditions')
+        for phrase in has_phrase(pre if isinstance(pre, str) else '', CONFIG['vague_precondition_phrases']):
             warns.append(f'{k}: preconditions — неконкретно («{phrase}»): укажи, как именно подготовить состояние')
     # дубли
     items = list(keys.items())
+    dup_pairs = set()
     for a in range(len(items)):
         for b in range(a + 1, len(items)):
             (ka, ca), (kb, cb) = items[a], items[b]
@@ -271,6 +279,22 @@ def lint(compact, ac_doc, req_text, only=None):
             rs = difflib.SequenceMatcher(None, sa, sb).ratio()
             if rt >= L['duplicate_title_ratio'] and rs >= L['duplicate_steps_ratio']:
                 warns.append(f'{ka} ~ {kb}: возможный дубль (title {rt:.2f}, steps {rs:.2f})')
+                dup_pairs.add((ka, kb))
+    # избыточность: варианты одного правила отдельными кейсами (QA_AGENT_RULES «Parameterize, do not multiply») — сигнал, не ошибка
+    entries = [{'ref': k, 'suite': c.get('suite') if isinstance(c.get('suite'), list) else [], 'ac': c.get('ac') if isinstance(c.get('ac'), list) else [],
+                'title': c.get('title') if isinstance(c.get('title'), str) else '', 'platform': c.get('platform')} for k, c in items]
+    pairs = [p for p in redundancy.candidates(entries, compact.get('platform'))
+             if (p[0], p[1]) not in dup_pairs and (not only or p[0] in only or p[1] in only)]
+    grp = redundancy.groups(pairs, [k for k, _ in items])
+    for refs, sigs in grp[:redundancy.R['max_listed']]:
+        warns.append(f'{" ~ ".join(refs)}: возможная избыточность — {"; ".join(sigs[:2])}{" …" if len(sigs) > 2 else ""}; '
+                     'если это варианты одного правила, объедините в один кейс с наборами данных')
+    if len(grp) > redundancy.R['max_listed']:
+        warns.append(f'возможная избыточность: ещё {len(grp) - redundancy.R["max_listed"]} групп не показано')
+    if not only:
+        ratio_warn = redundancy.cases_per_ac(len(items), sum(1 for ks in coverage.values() if ks))
+        if ratio_warn:
+            warns.append('Набор: ' + ratio_warn)
     uncovered = {aid for aid, ks in coverage.items() if not ks}
     declared = {u.get('id') for u in (ac_doc or {}).get('uncovered', [])}
     for aid in sorted(declared - uncovered):

@@ -41,6 +41,20 @@ FRAGMENT_PAD = 2          # строк требования вокруг стр�
 FRAGMENTS_MAX = 8000      # символов фрагментов требования на один вызов
 OTHER_CASES_MAX = 60
 RULE_SECTIONS = ('Business rules', 'Case granularity', 'Suite structure', 'Case quality')
+# Разделы QA_AGENT_RULES.md по режимам tool-less вызова: каждый режим получает только то, что применяет (меньше текста —
+# меньше посторонних правил). Business rules — всем. Режим без записи здесь получает все RULE_SECTIONS.
+_B, _G, _S, _Q = RULE_SECTIONS
+MODE_RULES = {
+    'PLAN_STRUCTURE': (_B, _S),             # сьюты, платформа, uncovered — без правил текста кейса
+    'PLAN_ITEMS': (_B, _G, _Q),             # пункты: гранулярность, заголовок, level/layer; suite уже задан
+    'PLAN_CONSOLIDATE': (_B, _G, _Q),
+    'BATCH': (_B, _G, _Q),                  # suite берётся из пункта плана
+    'BATCH_FIX': (_B, _G, _Q),
+    'DUPLICATE_CHECK': (_B, _G),            # сравнение целей кейсов
+    'QA_FIX': (_B, _G, _Q),                 # suite не меняется
+    'QA_FIX_REVIEW': (_B, _G, _Q),
+    # REVIEW_PASS, BA_UPDATE_GENERATOR, BA_UPDATE_REVIEWER — все разделы (проверяют/создают suite)
+}
 
 # Запросы на поля, которые QA FIX не меняет (их QA меняет вручную в Edit). Только названия полей Dashboard / Qase
 # (с заглавной, как в интерфейсе) или явное «… кейса»: слово «статус» в тексте шага («статус заявки») запросом не считается.
@@ -214,6 +228,7 @@ TOOLLESS_MODES = {
     # Генерация большого набора порциями (scripts/batch_gen.py, docs/BATCH_GENERATION_SPEC.md)
     'PLAN_STRUCTURE': ('test-case-generator', 'PLAN STRUCTURE'),
     'PLAN_ITEMS': ('test-case-generator', 'PLAN ITEMS'),
+    'PLAN_CONSOLIDATE': ('test-case-generator', 'PLAN CONSOLIDATE'),
     'BATCH': ('test-case-generator', 'BATCH'),
     'BATCH_FIX': ('test-case-generator', 'BATCH FIX'),
     'REVIEW_PASS': ('test-case-reviewer', 'REVIEW PASS'),
@@ -228,9 +243,9 @@ FILE_WORKFLOW_BLOCKS = ('Check semantically', 'Write `work/review.md`', 'Also wr
 FILE_WORKFLOW_LINES = ('Workspace:', 'Read:', 'Reply ≤10 lines:')
 
 
-def rules_excerpt():
+def rules_excerpt(sections=RULE_SECTIONS):
     rules = (ROOT / 'QA_AGENT_RULES.md').read_text(encoding='utf-8')
-    return '\n\n'.join(p.strip() for p in re.split(r'(?m)^(?=## )', rules) if any(p.startswith('## ' + h) for h in RULE_SECTIONS))
+    return '\n\n'.join(p.strip() for p in re.split(r'(?m)^(?=## )', rules) if any(p.startswith('## ' + h) for h in sections))
 
 
 def agent_mode_body(agent, section):
@@ -261,7 +276,7 @@ def toolless_prompt(mode):
     agent, section = TOOLLESS_MODES[mode]
     return (f'MODE: {mode}. Tool-less call: you cannot read files, run scripts or contact any service (Qase included); everything you need '
             f'is in the input JSON. Follow the «{section}» section of the instructions below and reply with exactly one JSON object, no prose.\n\n'
-            + agent_mode_body(agent, section) + '\n\n# QA_AGENT_RULES.md (excerpt)\n\n' + rules_excerpt())
+            + agent_mode_body(agent, section) + '\n\n# QA_AGENT_RULES.md (excerpt)\n\n' + rules_excerpt(MODE_RULES.get(mode, RULE_SECTIONS)))
 
 
 def build_prompt(agent, mode):

@@ -2,7 +2,8 @@
 """Mock Claude CLI для тестов генерации порциями (review/tests/test_batch_gen.py). Платных вызовов нет.
 Сценарий — JSON-файл в QA_MOCK_SCENARIO; счётчики и журнал вызовов — в QA_MOCK_STATE. Ключи сценария:
   suites (int) · truncate {batch: n} · wrong_key {batch: n} · sleep {batch: s} · dup_pair [k1, k2] · visual {AC: path}
-  rename_on_feedback (AC) — при feedback переименовать пункт этого AC · plan_dup_once — первый ответ PLAN_ITEMS с дублем."""
+  rename_on_feedback (AC) — при feedback переименовать пункт этого AC · plan_dup_once — первый ответ PLAN_ITEMS с дублем ·
+  consolidate: same_suite | cross_suite — PLAN_CONSOLIDATE объединяет первые два пункта (одного сьюта / разных сьютов)."""
 import json, os, sys, time
 from pathlib import Path
 
@@ -63,6 +64,23 @@ if mode == 'PLAN_ITEMS':
     if sc.get('plan_dup_once') and not payload.get('errors') and items:
         items.append(dict(items[0], id=None))
     out({'items': items, 'merges': '', 'removed_duplicates': ''})
+
+
+if mode == 'PLAN_CONSOLIDATE':
+    items = payload['items']
+    log(candidates=len(payload.get('candidates') or []))
+    how = sc.get('consolidate')
+    pair = None
+    if how == 'same_suite':
+        pair = next(((a, b) for i, a in enumerate(items) for b in items[i + 1:] if a['suite'] == b['suite']), None)
+    elif how == 'cross_suite':
+        pair = next(((a, b) for i, a in enumerate(items) for b in items[i + 1:] if a['suite'] != b['suite']), None)
+    if not pair:
+        out({'merges': [], 'note': 'Объединять нечего.'})
+    a, b = pair
+    out({'merges': [{'keep': a['ref'], 'absorb': [b['ref']], 'title': f'Тестовая фича: проверить правила {a["ac"][0]} и {b["ac"][0]}',
+                     'goal': 'Проверить оба правила как варианты данных', 'initial_state': 'Админ авторизован',
+                     'reason': 'Варианты одного правила', 'level': 'critical_path', 'layer': 'functional'}], 'note': ''})
 
 
 def case(it, p, extra_step=False):

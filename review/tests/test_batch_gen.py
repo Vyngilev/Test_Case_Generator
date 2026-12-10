@@ -378,6 +378,26 @@ class TestProtection(BatchTest):
         self.assertEqual(len(p.read('work/generation/plan.json')['items']), 4)
 
 
+    def test_plan_consolidation_merges_variants_and_keeps_ac(self):
+        p = self.mk(n_ac=6, batch_size=6, scenario={'suites': 2, 'consolidate': 'same_suite'})
+        ok(self, p.plan())
+        plan = p.read('work/generation/plan.json')
+        self.assertEqual(len(plan['items']), 5)
+        self.assertEqual(plan['items'][0]['ac'], ['AC-01', 'AC-02'])
+        self.assertEqual({a for it in plan['items'] for a in it['ac']}, {f'AC-{i:02d}' for i in range(1, 7)})
+        self.assertIn('Проверка плана:', plan['merges'])
+        self.assertEqual(len(p.calls('PLAN_CONSOLIDATE')), 1)
+        self.assertIn('## Возможная избыточность', (p.work / 'test_plan.md').read_text(encoding='utf-8'))
+
+    def test_plan_consolidation_rejects_cross_suite_merge(self):
+        p = self.mk(n_ac=4, batch_size=4, scenario={'suites': 2, 'consolidate': 'cross_suite'})
+        ok(self, p.plan())
+        plan = p.read('work/generation/plan.json')
+        self.assertEqual(len(plan['items']), 4)
+        self.assertIn('не выполнена', plan['merges'])
+        self.assertEqual(len(p.calls('PLAN_CONSOLIDATE')), 2)
+
+
 class TestReview(BatchTest):
     def test_p13_cross_suite_duplicate_found_confirmed_fixed_single_review(self):
         p = self.mk(n_ac=8, batch_size=4, scenario={'suites': 2, 'dup_pair': ['TST-001', 'TST-005']})

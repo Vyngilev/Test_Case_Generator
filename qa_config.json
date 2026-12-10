@@ -154,7 +154,17 @@
     "description_sentences_min": 2,
     "description_sentences_max": 5,
     "duplicate_title_ratio": 0.9,
-    "duplicate_steps_ratio": 0.85
+    "duplicate_steps_ratio": 0.85,
+    "_comment_redundancy": "Сигналы избыточности (scripts/redundancy.py): подсказки для проверки плана и WARN в lint, не лимит кейсов. Пара в одном suite и платформе — кандидат при одинаковом наборе AC и заголовках, похожих хотя бы на same_ac_title_ratio, при общих AC (доля ≥ ac_overlap) и похожих заголовках (≥ title_ratio) или при очень похожих заголовках (≥ title_ratio_alone). cases_per_ac_warn — WARN, если кейсов на покрытый AC больше (фичи от cases_per_ac_min_ac AC). max_listed — сколько групп показывать (пары сводятся в группы).",
+    "redundancy": {
+      "title_ratio": 0.6,
+      "same_ac_title_ratio": 0.5,
+      "ac_overlap": 0.5,
+      "title_ratio_alone": 0.8,
+      "cases_per_ac_warn": 1.5,
+      "cases_per_ac_min_ac": 5,
+      "max_listed": 15
+    }
   },
   "description_expected_marker": "Ожидаемый результат",
   "vague_phrases": [
@@ -372,7 +382,8 @@
     "timeout_s": 900,
     "model": "sonnet",
     "image_mode": "read_tool",
-    "plan_ac_per_call": 25
+    "plan_ac_per_call": 25,
+    "plan_consolidate": true
   },
   "_comment_review": "pass_size — число кейсов в одном проходе ревьюера драйвера (проходы по сьютам сводятся в один work/review.md и work/ai_review.json).",
   "review": {
